@@ -20,6 +20,7 @@ use std::fs::{self, OpenOptions};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -39,6 +40,10 @@ const PREFERRED_PORT: u16 = 8420;
 /// on macOS while the system checks every file in it.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(90);
 const ALERT_POLL: Duration = Duration::from_secs(20);
+/// How many times the window is pointed at the notebook before giving up,
+/// and how long each try is given to arrive.
+const LANDING_TRIES: usize = 3;
+const LANDING_WAIT: Duration = Duration::from_secs(3);
 /// Passed by the "start at login" entry, so logging in does not throw a
 /// window at you: the app just appears in the tray.
 const HIDDEN_FLAG: &str = "--hidden";
@@ -52,6 +57,10 @@ struct Server {
     child: Mutex<Option<Child>>,
     base: String,
     data_dir: PathBuf,
+    /// Set once `/health` has answered. Until then the window belongs on
+    /// the bootstrap page and must not be sent to an address that would
+    /// only give it a connection error.
+    ready: AtomicBool,
 }
 
 fn main() {
@@ -78,14 +87,19 @@ fn main() {
             build_tray(&handle)?;
 
             thread::spawn(move || {
-                if wait_until_healthy(&base) {
-                    note(&handle, &format!("server ready at {base}"));
-                    go_to(&handle, &base, "/");
+                if !wait_until_healthy(&base) {
+                    say_it_failed(&handle, &log);
+                    return;
+                }
+                note(&handle, &format!("server ready at {base}"));
+                if let Some(server) = handle.try_state::<Server>() {
+                    server.ready.store(true, Ordering::Release);
+                }
+                if open_notebook(&handle, &base) {
                     watch_alerts(&handle, &base);
-                } else if let Some(window) = handle.get_webview_window("main") {
-                    let path = serde_json::to_string(&log.to_string_lossy()).unwrap_or_default();
-                    let _ = window.eval(&format!("window.zakvaskaFailed({path})"));
-                    let _ = window.show();
+                } else {
+                    note(&handle, "the window would not go to the notebook");
+                    say_it_failed(&handle, &log);
                 }
             });
             Ok(())
@@ -184,6 +198,7 @@ fn start_server(app: &AppHandle) -> Result<Server, Box<dyn std::error::Error>> {
         child: Mutex::new(Some(child)),
         base: format!("http://127.0.0.1:{port}"),
         data_dir,
+        ready: AtomicBool::new(false),
     })
 }
 
@@ -307,18 +322,115 @@ fn free_name(folder: &Path, name: &str) -> PathBuf {
 }
 
 fn show_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
+    show_window_at(app, None);
 }
 
-fn go_to(app: &AppHandle, base: &str, path: &str) {
-    if let Some(window) = app.get_webview_window("main") {
-        let target = serde_json::to_string(&format!("{base}{path}")).unwrap_or_default();
-        let _ = window.eval(&format!("window.location.replace({target})"));
+/// Bring the window up, optionally sending it to a page on the way.
+///
+/// Closing the window only hides it, so the webview that comes back is the
+/// same one that went away, still showing whatever it was showing. If that
+/// is not the notebook — an empty document left behind by a navigation that
+/// never landed, say — then opening the window again is the moment to put
+/// it right, because otherwise nothing ever does and the app stays blank
+/// until it is quit from the tray.
+///
+/// `going_to` is a page the caller is itself about to ask for. It takes the
+/// place of that repair rather than racing it: two navigations at once are
+/// what leaves a webview with no page in the first place.
+fn show_window_at(app: &AppHandle, going_to: Option<&str>) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    if let Some(server) = app.try_state::<Server>() {
+        if server.ready.load(Ordering::Acquire) {
+            let base = server.base.clone();
+            match going_to {
+                Some(path) => {
+                    go_to(app, &base, path);
+                }
+                None if !showing_notebook(app, &base) => {
+                    note(app, "the window had lost the notebook; sending it back");
+                    go_to(app, &base, "/");
+                }
+                None => {}
+            }
+        }
     }
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+}
+
+/// Point the window at a page of the notebook.
+///
+/// A navigation request to the webview, not `location.replace` evaluated
+/// inside whatever document happens to be loaded. The two are not the same
+/// thing: the window is built before the server is known to be up, so this
+/// used to run against a bootstrap page that was itself still arriving, and
+/// a script navigating away from a document mid-load can leave the webview
+/// on no document at all — a white window, for as long as the app lives.
+fn go_to(app: &AppHandle, base: &str, path: &str) -> bool {
+    let Some(window) = app.get_webview_window("main") else { return false };
+    let Ok(url) = Url::parse(&format!("{base}{path}")) else { return false };
+    window.navigate(url).is_ok()
+}
+
+/// Whether the window is showing the notebook rather than the bootstrap
+/// page, an error page, or an empty document.
+fn showing_notebook(app: &AppHandle, base: &str) -> bool {
+    let Some(window) = app.get_webview_window("main") else { return false };
+    let Ok(home) = Url::parse(base) else { return false };
+    window
+        .url()
+        .map(|url| url.host_str() == home.host_str() && url.port() == home.port())
+        .unwrap_or(false)
+}
+
+/// Send the window to the notebook and wait until it is actually there.
+///
+/// Asking is not arriving. Nothing downstream would notice an empty window,
+/// so the landing is checked here and the ask repeated, rather than assumed.
+fn open_notebook(app: &AppHandle, base: &str) -> bool {
+    for _ in 0..LANDING_TRIES {
+        go_to(app, base, "/");
+        let asked = Instant::now();
+        while asked.elapsed() < LANDING_WAIT {
+            if showing_notebook(app, base) {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    false
+}
+
+/// Explain, in the window, that the notebook did not open and where to read
+/// why.
+///
+/// The bootstrap page carries the wording, but the webview may no longer be
+/// on it — that is one of the failures this exists for — so the message is
+/// written in place when the page that knew it has gone. Built as nodes
+/// with `textContent`, because a path is not markup.
+fn say_it_failed(app: &AppHandle, log: &Path) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    let path = serde_json::to_string(&log.to_string_lossy()).unwrap_or_default();
+    let _ = window.eval(&format!(
+        r#"(function (path) {{
+  if (typeof window.zakvaskaFailed === "function") return window.zakvaskaFailed(path);
+  document.title = "zakvaska";
+  var main = document.createElement("main");
+  main.style.cssText = "font:16px/1.5 system-ui,sans-serif;padding:2rem;text-align:center";
+  var head = document.createElement("h1");
+  head.textContent = "zakvaska";
+  var said = document.createElement("p");
+  said.textContent = "The notebook did not open.";
+  var how = document.createElement("p");
+  how.textContent = "Quit zakvaska from its tray icon and start it again. If it keeps happening, the reason is written in this file:";
+  var where = document.createElement("code");
+  where.textContent = path;
+  main.append(head, said, how, where);
+  document.body.replaceChildren(main);
+}})({path})"#
+    ));
+    let _ = window.show();
 }
 
 // --- The tray ----------------------------------------------------------------
@@ -350,12 +462,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(true)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => show_window(app),
-            "updates" => {
-                if let Some(server) = app.try_state::<Server>() {
-                    go_to(app, &server.base, "/about?check-updates=1#updates");
-                }
-                show_window(app);
-            }
+            "updates" => show_window_at(app, Some("/about?check-updates=1#updates")),
             "folder" => {
                 if let Some(server) = app.try_state::<Server>() {
                     let _ = app
