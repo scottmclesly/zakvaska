@@ -46,6 +46,9 @@ STEP_PLACES: dict[str, tuple[str, ...]] = {
     "final_rise": ("final_rise",),
     "preheat": ("preheat",),
     "bake": ("load", "bake", "bake_open"),
+    # A recipe that splits its bake: lid on, then lid off, a stage each.
+    "bake_covered": ("load", "bake"),
+    "bake_open": ("bake_open",),
     "cool": ("cool",),
 }
 

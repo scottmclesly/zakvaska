@@ -301,6 +301,7 @@ def live(get: str, select: str | None = None) -> Markup:
 templates.env.globals["live"] = live
 templates.env.globals["live_refresh_s"] = LIVE_REFRESH_S
 templates.env.globals["bakeplan_default_knead"] = bakeplan.DEFAULT_KNEAD_MIN
+templates.env.globals["bakeplan_default_bake"] = bakeplan.DEFAULT_BAKE_MIN
 templates.env.globals["cycle_bar"] = recipe_service.cycle_bar
 templates.env.globals["stage_bar"] = recipe_service.stage_bar
 # The shape a recipe's bread is drawn as: partials/loaf_art.html asks, so

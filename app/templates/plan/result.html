@@ -17,7 +17,9 @@
   <section class="card" data-chart="plan-day">
     <div class="chart-head">
       <h2 class="section-title">
-        {% if mode == 'ready' %}
+        {% if inputs.levain_built_at %}
+          Levain built at {{ plan.start | local_time }}
+        {% elif mode == 'ready' %}
           Bread out at {{ plan.end | local_time }}
         {% else %}
           Start at {{ plan.start | local_time }}
@@ -111,6 +113,12 @@
 
   <section class="card">
     <h2 class="section-title">Step by step</h2>
+    {% if staged %}
+    <p class="muted small">
+      These are the recipe's own stages, in its order. Only the levain's
+      rise is timed by the model, from the ratio and temperature above.
+    </p>
+    {% endif %}
     <table class="steps">
       <thead>
         <tr>
@@ -125,7 +133,7 @@
             {%- if step.spec.note %}
             <br><span class="muted small">{{ step.spec.note }}</span>
             {%- endif %}
-            {%- if step.spec.from_recipe %}
+            {%- if step.spec.from_recipe and not staged %}
             <br><span class="muted small">from the recipe</span>
             {%- endif %}
           </td>
@@ -154,6 +162,11 @@
       {% endfor %}
       <input type="hidden" name="mode" value="{{ mode }}">
       <input type="hidden" name="at" value="{{ commit_at }}">
+      {#- As an absolute moment, like the start: "just now" is a different
+          time by the time the button is pressed. -#}
+      {% if inputs.levain_built_at %}
+      <input type="hidden" name="built_at" value="{{ built_at_input }}">
+      {% endif %}
       <button class="btn btn-big" type="submit">Start this bake</button>
       <span class="muted small">
         Writes these times down as a bake, and starts reminding you about

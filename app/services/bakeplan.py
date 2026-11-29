@@ -29,6 +29,7 @@ from app.models.enums import BakeMethod, IngredientRole
 from app.models.jar import Jar
 from app.models.recipe import EquipmentProgram, RecipeVersion
 from app.services import busy as busy_service
+from app.services import hints
 from app.services import plan as plan_service
 from app.services import scaling, settings_store, timing
 from app.services.busy import BusyInterval
@@ -59,15 +60,19 @@ BAG_MIN = 2.0
 SEARCH_HOURS = 48
 SEARCH_STEP_MIN = 15
 
-#: Recipe stage names that stand in for a generated step. Matched as
-#: lowercase substrings, so "final proof (in the pan)" finds "proof".
-STAGE_ALIASES: dict[str, tuple[str, ...]] = {
-    "levain_rise": ("levain", "sponge", "starter"),
-    "knead": ("knead", "mix"),
-    "final_rise": ("final rise", "final proof", "proof", "bulk ferment"),
-    "bake": ("bake",),
-    "cool": ("cool",),
-}
+#: The keys a baking step can carry. A recipe that splits its bake into
+#: lid-on and lid-off stages has two of them, and the oven has to be hot for
+#: whichever comes first.
+BAKE_KEYS = ("bake", "bake_covered", "bake_open")
+
+#: Stages that are waited through rather than worked: nothing to do until
+#: they end.
+PASSIVE_KEYS = ("levain_rise", "final_rise", "cool")
+
+#: Stage names that mean the recipe ferments something of its own before
+#: the dough, whatever it calls it. A recipe with one of these is not given
+#: a generated levain on top.
+PREFERMENT_WORDS = ("levain", "sponge", "starter", "poolish", "biga")
 
 
 # --- What goes in -------------------------------------------------------
@@ -86,6 +91,10 @@ class PlanInputs:
     levain_ratio: float = DEFAULT_LEVAIN_RATIO
     levain_temp_c: float = 26.7
     levain_g: float | None = None
+    #: "My levain is already built": when it was. The plan then starts from
+    #: that moment with the levain already rising — nothing to wait for and
+    #: nothing to build. None means it is still to be made.
+    levain_built_at: datetime | None = None
 
     #: How the loaf is actually cooked. It changes nothing about the chain
     #: of steps — a cast-iron pot bakes for as long as a tray does — but it
@@ -129,6 +138,11 @@ class StepSpec:
     #: peaked can be read as a fresh measurement of the jar rather than of
     #: the correction already in force. None when nothing predicted it.
     model_min: float | None = None
+    #: What the recipe's stage says about temperature, where it says.
+    temp_c: float | None = None
+    #: The recipe stage's own notes: what the step asks for. Written onto
+    #: the bake's step when the plan is, which `note` never is.
+    stage_note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +217,11 @@ class BakePlan:
     def step(self, key: str) -> Step | None:
         return next((one for one in self.steps if one.key == key), None)
 
+    @property
+    def first_bake(self) -> Step | None:
+        """The step the oven has to be hot for."""
+        return next((one for one in self.steps if one.key in BAKE_KEYS), None)
+
     def at(self, moment: datetime) -> Step | None:
         """The step underway at a given instant, for Phase D's Now panel."""
         for one in self.steps:
@@ -214,19 +233,46 @@ class BakePlan:
 # --- Reading the recipe -------------------------------------------------
 
 
-def _stage_minutes(version: RecipeVersion | None, key: str) -> float | None:
-    """A recipe stage's own duration, where the recipe has one for this step.
+def stage_key(name: str | None) -> str | None:
+    """Which step of a bake a recipe's stage is, read from its name.
 
-    The plan generates a sensible chain; a recipe that actually says how long
-    its proof takes knows better, so it wins.
+    The same reading the hints make of it (`hints.places_for`), so a stage
+    gets the key whose tips, folds and preheat it should have. None for a
+    stage that is the baker's own and stands for nothing we know.
     """
+    places = hints.places_for(None, name)
+    if places == ("load", "bake"):
+        return "bake_covered"
+    if places == ("bake_open",):
+        return "bake_open"
+    if "bake" in places:
+        return "bake"
+    if places:
+        return places[0]
+    lowered = (name or "").strip().lower()
+    if lowered.startswith("mix"):
+        return "mix"
+    if "knead" in lowered:
+        return "knead"
+    return None
+
+
+def has_stages(version: RecipeVersion | None) -> bool:
+    return version is not None and bool(version.stages)
+
+
+def _has_levain_line(version: RecipeVersion) -> bool:
+    return any(one.role is IngredientRole.LEVAIN for one in version.ingredients)
+
+
+def _levain_stage(version: RecipeVersion | None):
+    """The recipe's own "levain rises" stage, if it has one."""
     if version is None:
         return None
-    for alias in STAGE_ALIASES.get(key, ()):
-        for stage in version.stages:
-            if alias in stage.name.lower() and stage.duration_min:
-                return float(stage.duration_min)
-    return None
+    return next(
+        (one for one in version.stages if stage_key(one.name) == "levain_rise"),
+        None,
+    )
 
 
 def _has_commercial_yeast(version: RecipeVersion | None) -> bool:
@@ -289,6 +335,53 @@ def _program_total_minutes(
 # --- The chain of steps -------------------------------------------------
 
 
+def _build_spec() -> StepSpec:
+    return StepSpec(
+        key="levain",
+        name="Build the levain, and feed the jar",
+        duration_min=LEVAIN_BUILD_MIN,
+        hands_on=True,
+        must_be_home=True,
+        note="while the jar is at its best",
+    )
+
+
+def _levain_rise_spec(
+    inputs: PlanInputs, factor: float, stage=None
+) -> StepSpec:
+    """The levain's rise, timed by the model from the planner's own fields.
+
+    Always the model, even when the recipe gives a figure: the recipe's
+    eleven hours were one ratio at one temperature, and the ratio and
+    temperature on the form are the ones this levain is actually getting.
+    The note says so, and says what the recipe had, so nobody has to guess
+    which of the two the clock times came from.
+    """
+    model_peak_h = timing.predict_peak_h(
+        inputs.levain_ratio, inputs.levain_temp_c
+    )
+    note = (
+        f"{timing.ratio_label(inputs.levain_ratio)} at "
+        f"{inputs.levain_temp_c:.0f} °C, by the timing model"
+    )
+    if stage is not None and stage.duration_min:
+        note += (
+            " — the recipe's own figure is "
+            f"{timing.hours_label(stage.duration_min / 60)}"
+        )
+    return StepSpec(
+        key="levain_rise",
+        name=stage.name if stage is not None else "Levain rises to its peak",
+        duration_min=model_peak_h * float(factor) * 60,
+        # Passive, but it has to be used at the end or it goes over.
+        must_be_home=True,
+        note=note,
+        model_min=model_peak_h * 60,
+        temp_c=stage.temp_c if stage is not None else None,
+        stage_note=stage.notes if stage is not None else None,
+    )
+
+
 def step_specs(
     inputs: PlanInputs,
     *,
@@ -297,6 +390,12 @@ def step_specs(
     factor: float = 1.0,
 ) -> tuple[StepSpec, ...]:
     """The bake as a chain of durations, before any clock is involved.
+
+    **The recipe's own stages are the plan.** A version that has stages is
+    laid out as exactly those, in its order and under its names; the
+    generated chain (mix, knead, pan, rise, bake) is only for a version that
+    has none. Nothing is inferred about a machine or a tin from a field left
+    blank.
 
     Deliberately start-time-independent: this is what makes back-scheduling
     the same arithmetic as forward scheduling rather than a second
@@ -307,54 +406,101 @@ def step_specs(
     jar that peaks a fifth late takes a fifth longer, and a bake day planned
     without that is planned around the wrong afternoon.
     """
-    specs: list[StepSpec] = []
+    if has_stages(version):
+        specs = _stage_specs(inputs, version, factor)
+    else:
+        specs = _generic_specs(inputs, version, program, factor)
+    if inputs.levain_built_at is not None:
+        # Already built: there is nothing left to build.
+        specs = tuple(one for one in specs if one.key != "levain")
+    return specs
 
-    model_peak_h = timing.predict_peak_h(
-        inputs.levain_ratio, inputs.levain_temp_c
+
+def _stage_specs(
+    inputs: PlanInputs, version: RecipeVersion, factor: float
+) -> tuple[StepSpec, ...]:
+    """A recipe's stages as the chain, one step each."""
+    stages = list(version.stages)
+    keys = [stage_key(one.name) for one in stages]
+    bakes = sum(1 for key in keys if key in BAKE_KEYS)
+
+    specs: list[StepSpec] = []
+    has_preferment = any(
+        word in one.name.lower() for one in stages for word in PREFERMENT_WORDS
     )
-    levain_peak_h = model_peak_h * float(factor)
-    levain_rise_min = _stage_minutes(version, "levain_rise")
-    specs.append(
-        StepSpec(
-            key="levain",
-            name="Build the levain, and feed the jar",
-            duration_min=LEVAIN_BUILD_MIN,
-            hands_on=True,
-            must_be_home=True,
-            note="while the jar is at its best",
+    if not has_preferment and _has_levain_line(version):
+        # The recipe uses a levain and says nothing about making it.
+        specs.append(_build_spec())
+        specs.append(_levain_rise_spec(inputs, factor))
+
+    for index, (stage, key) in enumerate(zip(stages, keys)):
+        if key == "levain_rise":
+            if "levain" not in keys[:index] and "levain_rise" not in keys[:index]:
+                # It rises from somewhere: the build the recipe left out.
+                specs.append(_build_spec())
+            specs.append(_levain_rise_spec(inputs, factor, stage))
+            continue
+
+        minutes = float(stage.duration_min or 0)
+        temp_c = stage.temp_c
+        from_recipe = True
+        if key == "final_rise" and inputs.final_rise_min is not None:
+            minutes, from_recipe = float(inputs.final_rise_min), False
+        # The form's one bake time and one oven temperature can stand in
+        # for a recipe's single bake stage. Lid on and lid off are two
+        # stages with two of each, and one box cannot speak for both.
+        if key in BAKE_KEYS and bakes == 1:
+            if inputs.bake_min is not None:
+                minutes, from_recipe = float(inputs.bake_min), False
+            if inputs.bake_temp_c is not None:
+                temp_c = inputs.bake_temp_c
+        specs.append(
+            StepSpec(
+                key=key or f"stage-{index}",
+                name=stage.name,
+                duration_min=minutes,
+                hands_on=key not in PASSIVE_KEYS,
+                must_be_home=key in ("levain", "final_rise"),
+                note=stage.notes,
+                from_recipe=from_recipe,
+                temp_c=temp_c,
+                stage_note=stage.notes,
+            )
         )
-    )
-    specs.append(
-        StepSpec(
-            key="levain_rise",
-            name="Levain rises to its peak",
-            duration_min=(
-                levain_rise_min
-                if levain_rise_min is not None
-                else levain_peak_h * 60
-            ),
-            # Passive, but it has to be used at the end or it goes over.
-            must_be_home=True,
-            note=(
-                f"{timing.ratio_label(inputs.levain_ratio)} at "
-                f"{inputs.levain_temp_c:.0f} °C"
-            ),
-            from_recipe=levain_rise_min is not None,
-            # Only when the model is what predicted it. A recipe that says
-            # "sponge, four hours" is not a prediction about this jar, so a
-            # levain measured against it would measure the recipe.
-            model_min=(
-                model_peak_h * 60 if levain_rise_min is None else None
-            ),
-        )
-    )
+
+    # A job that hands over to a wait, or ends the day, has to be seen out:
+    # the loaf comes out of the oven when the last bake stage ends. One that
+    # hands over to the next job needs no second reminder, because the next
+    # job's own start is that moment.
+    for index, spec in enumerate(specs):
+        following = specs[index + 1] if index + 1 < len(specs) else None
+        if spec.hands_on and (following is None or not following.hands_on):
+            specs[index] = replace(spec, must_be_home=True)
+    return tuple(specs)
+
+
+def _generic_specs(
+    inputs: PlanInputs,
+    version: RecipeVersion | None,
+    program: EquipmentProgram | None,
+    factor: float,
+) -> tuple[StepSpec, ...]:
+    """The usual pan loaf, for a recipe that does not say how it is made."""
+    specs: list[StepSpec] = [
+        _build_spec(),
+        _levain_rise_spec(inputs, factor),
+    ]
 
     knead_min, knead_note = _knead_minutes(program, inputs.loaf_lb, inputs)
-    stage_knead = _stage_minutes(version, "knead")
     specs.append(
         StepSpec(
             key="load",
-            name="Mix, and load the machine",
+            # No program means no machine to load: say only what is known.
+            name=(
+                "Mix, and load the machine"
+                if program is not None
+                else "Mix the dough"
+            ),
             duration_min=LOAD_MIN,
             hands_on=True,
             must_be_home=True,
@@ -366,17 +512,12 @@ def step_specs(
             StepSpec(
                 key="knead",
                 name="Kneading",
-                duration_min=stage_knead if stage_knead is not None else knead_min,
+                duration_min=knead_min,
                 note=knead_note,
-                from_recipe=stage_knead is not None,
             )
         )
 
-        final_rise_min = (
-            inputs.final_rise_min
-            if inputs.final_rise_min is not None
-            else _stage_minutes(version, "final_rise")
-        )
+        final_rise_min = inputs.final_rise_min
         if final_rise_min is None:
             final_rise_min = (
                 FINAL_RISE_YEAST_MIN
@@ -400,16 +541,10 @@ def step_specs(
                 duration_min=float(final_rise_min),
                 must_be_home=True,
                 note="until about one and a half times its size",
-                from_recipe=inputs.final_rise_min is None
-                and _stage_minutes(version, "final_rise") is not None,
             )
         )
 
-        bake_min = (
-            inputs.bake_min
-            if inputs.bake_min is not None
-            else _stage_minutes(version, "bake")
-        )
+        bake_min = inputs.bake_min
         specs.append(
             StepSpec(
                 key="bake",
@@ -424,8 +559,7 @@ def step_specs(
                     if inputs.bake_temp_c is not None
                     else None
                 ),
-                from_recipe=inputs.bake_min is None
-                and _stage_minutes(version, "bake") is not None,
+                temp_c=inputs.bake_temp_c,
             )
         )
     else:
@@ -442,16 +576,12 @@ def step_specs(
             )
         )
 
-    cool_min = _stage_minutes(version, "cool")
     specs.append(
         StepSpec(
             key="cool",
             name="Cool on a rack",
-            duration_min=float(
-                cool_min if cool_min is not None else inputs.cool_min
-            ),
+            duration_min=float(inputs.cool_min),
             note="rye gums up if it is cut warm",
-            from_recipe=cool_min is not None,
         )
     )
     specs.append(
@@ -536,6 +666,10 @@ def lay_out(
 ) -> BakePlan:
     """Walk the chain forward from `start`, flagging what clashes."""
     intervals = list(busy)
+    # The jar only matters to a plan that is about to build a levain from
+    # it. One already built, or a recipe with none, waits for nothing.
+    if not any(one.key == "levain" for one in specs):
+        jar_plan = None
     wait_min, warning = _jar_wait(jar_plan, start)
 
     chain: list[StepSpec] = []
@@ -603,6 +737,8 @@ def backward(
     start = ready_by - timedelta(minutes=chain_minutes(specs))
     made = lay_out(specs, start, busy=busy, jar_plan=None)
 
+    if not any(one.key == "levain" for one in specs):
+        jar_plan = None
     wait_min, warning = _jar_wait(jar_plan, start)
     notes: list[str] = []
     if warning:
@@ -674,24 +810,39 @@ def default_inputs(
 ) -> PlanInputs:
     """A plan already filled in sensibly, so the page opens on an answer."""
     total_flour = version.batch_flour_g if version else None
-    bake_min = _stage_minutes(version, "bake")
     program_id = version.default_program_id if version else None
+    keys = [stage_key(one.name) for one in version.stages] if version else []
+    # Where the recipe says how warm its levain is kept, that is the
+    # temperature to open on; the setting is for a recipe that does not.
+    levain = _levain_stage(version)
+    levain_temp_c = (
+        levain.temp_c
+        if levain is not None and levain.temp_c is not None
+        else settings_store.default_ferment_temp_c(session)
+    )
+    if program_id:
+        method = BakeMethod.BREAD_MAKER
+    elif "bake_covered" in keys:
+        # Lid on, then lid off: the recipe's own stages say it is a pot.
+        method = BakeMethod.DUTCH_OVEN
+    else:
+        method = BakeMethod.OVEN
     return PlanInputs(
         total_flour_g=total_flour,
         start_at=now,
         # A recipe that names a machine program is a bread-maker recipe,
         # which is the inference the planner has always made. Said out loud
         # now, because the method is a field you can change.
-        method=(
-            BakeMethod.BREAD_MAKER if program_id else BakeMethod.OVEN
-        ),
+        method=method,
         levain_ratio=DEFAULT_LEVAIN_RATIO,
-        levain_temp_c=settings_store.default_ferment_temp_c(session),
+        levain_temp_c=levain_temp_c,
         levain_g=_levain_grams(version, total_flour),
         program_id=program_id,
         loaf_lb=_loaf_lb(version.default_loaf_size if version else None),
         knead_only=True,
-        bake_min=bake_min,
+        # Blank, not a guess: the bake stages of a recipe give the real
+        # times, and a number put in this box would be read as the baker's.
+        bake_min=None,
         cool_min=DEFAULT_COOL_MIN,
     )
 
@@ -739,12 +890,33 @@ def build(
         factor=jar_plan.factor if jar_plan else 1.0,
     )
 
+    # "Already built" only means something when the levain's rise is where
+    # the plan begins. Then the plan starts when the levain did.
+    built_at = inputs.levain_built_at
+    from_levain = (
+        built_at is not None and bool(specs) and specs[0].key == "levain_rise"
+    )
+
     # Wide enough to cover a plan started two days out and running a day.
-    window_start = now - timedelta(hours=1)
+    window_start = min(now, built_at) if from_levain else now
+    window_start -= timedelta(hours=1)
     window_end = now + timedelta(hours=SEARCH_HOURS + 48)
     intervals = busy_service.busy_intervals(session, window_start, window_end, tz)
 
-    if inputs.is_backward:
+    if from_levain:
+        made = forward(specs, built_at, busy=intervals, jar_plan=None)
+        peaks = made.steps[0].end
+        if peaks < now:
+            made = replace(
+                made,
+                warnings=(
+                    "By the model this levain peaked at "
+                    f"{peaks.astimezone(tz):%H:%M}, so the steps after it "
+                    "are already behind. Start the bake and use "
+                    "\"Re-plan from now\" on its page to move them.",
+                ),
+            )
+    elif inputs.is_backward:
         made = backward(
             specs, inputs.ready_by, busy=intervals, jar_plan=jar_plan
         )
@@ -752,6 +924,15 @@ def build(
         made = forward(
             specs, inputs.start_at or now, busy=intervals, jar_plan=jar_plan
         )
+        if built_at is not None:
+            made = replace(
+                made,
+                warnings=made.warnings
+                + (
+                    "This plan does not begin with a levain rising, so "
+                    "\"already built\" changed nothing.",
+                ),
+            )
 
     rise = next((one for one in specs if one.key == "levain_rise"), None)
     made = replace(
@@ -761,7 +942,8 @@ def build(
     )
 
     workable = None
-    if not made.works:
+    # A levain already rising cannot be started at a better time.
+    if not made.works and not from_levain:
         workable = find_workable(
             specs, from_moment=now, busy=intervals, jar_plan=jar_plan
         )

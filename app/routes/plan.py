@@ -139,6 +139,22 @@ def _read_inputs(
             else:
                 start_at, ready_by = moved, None
 
+    # "My levain is already built": the plan starts when the levain did,
+    # which is not a time the slider or the deadline can move.
+    built_at = None
+    if params.get("built") == "1":
+        raw = params.get("built_at")
+        built_at = ctx.now
+        if raw:
+            try:
+                built_at = f.local_to_utc(raw, ctx.tz, default=ctx.now)
+            except ValueError:
+                notes.append(
+                    "That was not a time I could read, so the levain was "
+                    "taken as built just now."
+                )
+        start_at, ready_by = built_at, None
+
     program_id = _int(params, "program")
     loaf = number("loaf")
     method = _method(params.get("method"), program_id, inputs)
@@ -159,6 +175,7 @@ def _read_inputs(
                 if levain_temp is not None
                 else inputs.levain_temp_c
             ),
+            levain_built_at=built_at,
             levain_g=bakeplan._levain_grams(
                 version,
                 total_flour if total_flour is not None else inputs.total_flour_g,
@@ -265,7 +282,10 @@ def _context(request: Request, ctx: ViewContext) -> dict:
     # The preheat the chosen method wants, drawn against this plan rather
     # than written anywhere: nothing on this page is stored, including this.
     lead = settings_store.preheat_lead_min(ctx.session, inputs.method)
-    baking = made.step("bake")
+    baking = made.first_bake
+    if made.step(followalong.PREHEAT_STEP) is not None:
+        # The recipe preheats as a stage of its own.
+        lead = None
     preheat = None
     if lead and baking is not None:
         preheat = ribbon_service.PreheatMark(
@@ -287,7 +307,9 @@ def _context(request: Request, ctx: ViewContext) -> dict:
         ),
         jar_feed=jar_feed,
         jar_name=jar.name if jar else None,
-        levain_at=levain.start if levain else None,
+        levain_at=(
+            levain.start if levain else inputs.levain_built_at
+        ),
         preheat=preheat,
     )
 
@@ -298,8 +320,14 @@ def _context(request: Request, ctx: ViewContext) -> dict:
         "keep_params": {
             key: value
             for key, value in params.items()
-            if key not in ("at", "mode", "offset")
+            if key not in ("at", "mode", "offset", "built_at")
         },
+        # Whether the recipe's own stages are the plan, which is when the
+        # kneading fields have nothing to say.
+        "staged": bakeplan.has_stages(version),
+        "built_at_input": f.utc_to_local_input(
+            inputs.levain_built_at or ctx.now, ctx.tz
+        ),
         "plan": made,
         "inputs": inputs,
         "notes": notes,
@@ -433,6 +461,7 @@ async def start_bake(request: Request, ctx: Ctx):
         loaf_size=version.default_loaf_size,
         oven_temp_c=inputs.bake_temp_c,
         total_flour_g=inputs.total_flour_g,
+        levain_built_at=inputs.levain_built_at,
     )
     ctx.session.commit()
     return RedirectResponse(f"/bakes/{bake.id}", status_code=303)

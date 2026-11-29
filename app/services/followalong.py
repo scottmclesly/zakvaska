@@ -52,8 +52,10 @@ NOT_A_STEP = ("wait",)
 #: Which generated step is the one whose length actually measures the jar.
 LEVAIN_STEP = "levain_rise"
 
-#: The step the oven has to be hot for.
-BAKE_STEP = "bake"
+#: The steps that are baking. The oven has to be hot for the first of them.
+BAKE_STEPS = bakeplan.BAKE_KEYS
+#: A recipe that preheats as a stage of its own needs no second heads-up.
+PREHEAT_STEP = "preheat"
 
 
 # --- A plan, written down -----------------------------------------------
@@ -73,6 +75,7 @@ def start_from_plan(
     oven_temp_c: float | None = None,
     total_flour_g: float | None = None,
     preheat_lead_min: int | None = None,
+    levain_built_at: datetime | None = None,
 ) -> Bake:
     """Create a bake carrying the plan's times, step by step.
 
@@ -85,15 +88,25 @@ def start_from_plan(
     comes from the method and the settings. It lands on the bake step and
     nowhere else, which is what makes the heads-up move when that step does
     without putting a step in the chain that would push the bake back.
+
+    `levain_built_at` is for a plan that began with a levain already made:
+    its rise is written down as running since then, because it is.
     """
     steps = tuple(one for one in plan.steps if one.key not in NOT_A_STEP)
     begins = _whole_minute(steps[0].start if steps else plan.start)
     underway = begins <= now
 
+    # Lid on and lid off are two steps of one bake: the oven is hot for the
+    # first, and the loaf is in for the length of both.
     bake_min = None
-    baking = next((one for one in steps if one.key == BAKE_STEP), None)
+    baking = next((one for one in steps if one.key in BAKE_STEPS), None)
     if baking is not None:
-        bake_min = round(baking.duration_min)
+        bake_min = round(
+            sum(one.duration_min for one in steps if one.key in BAKE_STEPS)
+        )
+        if oven_temp_c is None:
+            oven_temp_c = baking.spec.temp_c
+    own_preheat = any(one.key == PREHEAT_STEP for one in steps)
 
     lead = (
         settings_store.preheat_lead_min(session, method)
@@ -125,24 +138,43 @@ def start_from_plan(
     at = begins
     for seq, step in enumerate(steps):
         minutes = round(step.duration_min)
+        # A stage of the baker's own that stands for nothing we know keeps
+        # no key, so it is read by its name like any other recipe stage.
+        key = None if step.key.startswith("stage-") else step.key
+        first_bake = step is baking
+        temp_c = step.spec.temp_c
+        if temp_c is None and first_bake:
+            temp_c = oven_temp_c
         session.add(
             BakeStageLog(
                 bake_id=bake.id,
                 seq=seq,
                 name=step.name,
-                step_key=step.key,
+                step_key=key,
                 planned_min=minutes,
                 model_min=(
                     round(step.spec.model_min)
                     if step.spec.model_min is not None
                     else None
                 ),
-                planned_temp_c=oven_temp_c if step.key == BAKE_STEP else None,
+                planned_temp_c=temp_c,
                 planned_start=at,
-                preheat_lead_min=lead if step.key == BAKE_STEP else None,
+                preheat_lead_min=(
+                    lead if first_bake and not own_preheat else None
+                ),
                 **midway_reminders(
-                    session, key=step.key, name=step.name, method=method,
+                    session, key=key, name=step.name, method=method,
                     minutes=minutes,
+                ),
+                # What the recipe says the step asks for, where it says.
+                notes=step.spec.stage_note,
+                actual_start=(
+                    levain_built_at
+                    if seq == 0
+                    and step.key == LEVAIN_STEP
+                    and levain_built_at is not None
+                    and levain_built_at <= now
+                    else None
                 ),
                 hands_on=step.hands_on,
                 must_be_home=step.must_be_home,
