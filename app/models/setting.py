@@ -31,6 +31,16 @@ from app.models.base import Base
 #                           the bulk began.
 #   lid_off_after_min       how long the lid stays on a pot bake before the
 #                           reminder to take it off. 0 turns it off.
+#
+# Phone notifications (services/push.py), off until switched on:
+#   push_enabled            "1" when alerts are also sent to the phone.
+#   push_server             the ntfy server they are sent through.
+#   push_topic              the topic on it. No default: a topic is a
+#                           secret, so each notebook makes up its own.
+#   push_token              an access token, for a server that wants one.
+#                           Never shown, logged or exported.
+#   push_base_url           where this app is reached from the phone, so a
+#                           notification can open the right page.
 DEFAULT_SETTINGS = {
     "temp_unit": "F",
     "weight_unit": "g",
@@ -42,7 +52,15 @@ DEFAULT_SETTINGS = {
     "fold_sets": "4",
     "fold_every_min": "30",
     "lid_off_after_min": "20",
+    "push_enabled": "0",
+    "push_server": "https://ntfy.sh",
+    "push_topic": "",
+    "push_token": "",
+    "push_base_url": "",
 }
+
+#: Settings that never leave this machine in an export.
+SECRET_SETTINGS = frozenset({"push_token"})
 
 #: Offered in the settings form. One or two feeds a day; more is a levain.
 FEEDS_PER_DAY_CHOICES = (1, 2)

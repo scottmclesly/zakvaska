@@ -17,7 +17,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from app.config import get_settings
 from app.db import get_sessionmaker
 from app.models.base import utcnow
-from app.services import alerts
+from app.services import alerts, push
 
 log = logging.getLogger("zakvaska.alerts")
 
@@ -42,7 +42,26 @@ def reconcile_now() -> alerts.ReconcileResult:
                 )
         else:
             session.rollback()
+        _push(session)
         return result
+
+
+def _push(session) -> None:
+    """Send what is showing to the phone, if that is switched on.
+
+    After the commit and on its own, so nothing about a phone can undo an
+    alert that has fired. `push.deliver` catches a push that fails; this
+    catches everything else, because the tick must not die of it. Only the
+    kind of error is logged: a traceback could carry a request with it.
+    """
+    try:
+        if push.deliver(session, utcnow()).changed:
+            session.commit()
+        else:
+            session.rollback()
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        log.warning("phone push skipped: %s", type(exc).__name__)
 
 
 def start() -> BackgroundScheduler | None:
