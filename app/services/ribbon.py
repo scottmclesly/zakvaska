@@ -939,7 +939,10 @@ def _timeline_at(
         # it stays on the bake wherever in the chain that lands. It reaches
         # one row up, over the end of whatever comes before — which is the
         # final proof, and the overlap is the point.
-        baking = next((one for one in bars if one.key == "bake"), None)
+        # "bake", or the first of a recipe's lid-on and lid-off stages.
+        baking = next(
+            (one for one in bars if (one.key or "").startswith("bake")), None
+        )
         if baking is None:
             baking = bars[-1]
         top = max(baking.y - (BAR_H + BAR_GAP), plot.y + jar_band)

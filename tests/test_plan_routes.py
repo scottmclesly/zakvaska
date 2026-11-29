@@ -134,8 +134,10 @@ def test_choosing_a_recipe_fills_the_plan_in(client, session):
 
     assert page.status_code == 200
     assert "Borodinsky" in page.text
+    # The recipe's one stage is the plan; the levain it calls for and says
+    # nothing about making is the only thing added.
     assert "Build the levain" in page.text
-    assert "Cool on a rack" in page.text
+    assert "Cool on a rack" not in page.text
 
 
 def test_the_steps_come_out_in_order_with_clock_times(client, session):
@@ -146,7 +148,7 @@ def test_the_steps_come_out_in_order_with_clock_times(client, session):
     order = [
         page.text.index(name)
         for name in (
-            "Build the levain", "Levain rises", "Mix, and load",
+            "Build the levain", "Levain rises", "Mix the dough",
             "Shape into the greased pan", "Final rise in the pan",
             "Cool on a rack", "Bag it",
         )

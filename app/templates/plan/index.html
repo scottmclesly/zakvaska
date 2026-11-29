@@ -110,10 +110,29 @@
       </label>
       {% endif %}
     </div>
+    {#- The way in for a levain made before the app was asked: the plan
+        starts when it was built, with nothing to wait for or build. -#}
+    <div class="field-row">
+      <label class="checkbox">
+        <input type="checkbox" name="built" value="1"
+               {% if inputs.levain_built_at %}checked{% endif %}>
+        <span>My levain is already built</span>
+      </label>
+      <label>
+        <span>Built at <em>if it is</em></span>
+        <input name="built_at" type="datetime-local" value="{{ built_at_input }}">
+      </label>
+    </div>
   </fieldset>
 
   <fieldset>
     <legend>Kneading</legend>
+    {% if staged %}
+    <p class="muted small">
+      This recipe has its own stages, so they are the plan: nothing here is
+      used, and no machine or tin is assumed.
+    </p>
+    {% endif %}
     <div class="field-row">
       <label>
         <span>Bread maker program</span>
@@ -183,7 +202,8 @@
       <label>
         <span>Bake <em>minutes</em></span>
         <input name="bake_min" type="number" step="5" min="5"
-               value="{{ inputs.bake_min | num }}">
+               value="{{ inputs.bake_min | num }}"
+               placeholder="{{ 'from the recipe' if staged else bakeplan_default_bake | int }}">
       </label>
       <label>
         <span>Cool <em>minutes</em></span>
@@ -202,6 +222,8 @@
    the browser does no date arithmetic and there is no JS build step: HTMX
    sends the whole form and swaps the answer back in. #}
 <div class="stack">
+{#- A levain already rising started when it started: nothing to scrub. -#}
+{% if not inputs.levain_built_at %}
 <section class="card scrubber">
   <form hx-get="/plan/steps" hx-target="#plan-result" hx-swap="outerHTML"
         hx-include="#plan-form"
@@ -227,6 +249,7 @@
     </noscript>
   </form>
 </section>
+{% endif %}
 
 {% include "plan/result.html" %}
 </div>

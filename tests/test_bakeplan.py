@@ -229,13 +229,19 @@ def test_a_stage_name_does_not_have_to_match_exactly(session):
     assert rise.duration_min == 180
 
 
-def test_a_stage_with_no_time_against_it_does_not_override(session):
+def test_a_recipe_with_stages_is_planned_as_those_stages_and_no_others(session):
+    """The recipe's stages are the plan: nothing generated is mixed in."""
+    version = _recipe(session, stages=(("bake", 55), ("cool", 90)))
+
+    assert [one.name for one in _specs(version=version)] == ["bake", "cool"]
+
+
+def test_a_stage_with_no_time_against_it_is_still_a_step(session):
     version = _recipe(session, stages=(("bake", None),))
 
     bake = next(one for one in _specs(version=version) if one.key == "bake")
 
-    assert bake.duration_min == bakeplan.DEFAULT_BAKE_MIN
-    assert not bake.from_recipe
+    assert bake.duration_min == 0
 
 
 def test_what_the_form_says_beats_what_the_recipe_says(session):
@@ -703,7 +709,8 @@ def test_the_defaults_fill_the_form_in_sensibly(session):
     assert inputs.start_at == _at(1, 12)
     assert inputs.levain_ratio == bakeplan.DEFAULT_LEVAIN_RATIO
     assert inputs.levain_temp_c == pytest.approx(26.7, abs=0.1)
-    assert inputs.bake_min == 50
+    # Blank: the recipe's bake stage gives the time, not the form.
+    assert inputs.bake_min is None
     assert inputs.knead_only
 
 
