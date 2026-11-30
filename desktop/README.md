@@ -26,7 +26,16 @@ desktop/
    the shell asks `/api/alerts` what is showing and raises a native
    notification for anything new. *When* an alert fires is still decided by
    the server alone, exactly as it is in Docker.
-4. Quitting (tray menu) closes the server's standard input, which is its
+4. A web view can lose its page: the load commits, the old document goes,
+   the new one never arrives, and the window is left white. The shell watches
+   for that — a load that started and never finished — and after ten seconds
+   asks for the page again, then for the last page that did arrive, then for
+   the front of the notebook. **Reload** (View menu, Cmd+R on macOS; "Reload
+   the window" in the tray everywhere) is the same thing on demand, for when
+   ten seconds is too long to sit looking at nothing. Either way the page is
+   fetched by its address rather than told to reload itself, so a page that
+   arrived from a form is not sent twice.
+5. Quitting (tray menu) closes the server's standard input, which is its
    signal to shut down. If the shell dies any other way the same pipe closes,
    so the server never outlives it.
 
