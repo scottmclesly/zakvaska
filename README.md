@@ -87,8 +87,13 @@ notebook on every phone and laptop in the house.
 
 **Closing the window does not quit.** zakvaska stays in the system tray (the
 menu bar on a Mac, beside the clock on Windows) so alerts keep coming. The tray
-icon's menu opens the window again, checks for updates, shows the folder the
-notebook is kept in, sets whether it starts when you log in, and quits.
+icon's menu opens the window again, reloads it, checks for updates, shows the
+folder the notebook is kept in, sets whether it starts when you log in, and
+quits.
+
+**If the window is ever blank**, it puts itself back within about ten seconds.
+To do it at once: tray icon → *Reload the window*, or View → Reload (Cmd+R) on
+a Mac. Nothing is lost either way; every button press is saved as it happens.
 
 Your notebook is kept in your own app-data folder, and updating or reinstalling
 the app never touches it:
@@ -300,6 +305,30 @@ buttons for the 2, 2.5 and 3 lb settings. Each one works backwards through the
 recipe's percentages to the flour that fills that pan, and fills in the loaf
 size too. The rating is the *dough* the pan holds; the baked loaf comes out
 about a tenth lighter.
+
+### Planning a bake against the clock
+
+**Plan a bake** (on a recipe version, or at `/plan`) lays the whole day out
+before you start: every step with its clock time, which ones need your hands
+and which only need you home, drawn against the hours you have marked as
+busy. Start from a time, or work backwards from when the bread should be
+ready; if a step lands while you are asleep or out, the planner offers the
+earliest start that fits.
+
+- **The recipe's own stages are the plan**, in order, with their names,
+  times, temperatures and notes. A covered and an uncovered bake stay two
+  steps, the preheat reminder lands before the first of them, and the folds
+  are on the bulk ferment. Only a recipe with no stages gets a generic plan.
+- **The levain is the exception.** Its rise is worked out from the ratio and
+  temperature you enter on the planner, because that is what really sets it,
+  and the step says which figure was used and what the recipe's own was.
+- **"My levain is already built"**, with the time you built it, starts the
+  plan from that moment: no waiting on the jar, no build step, and the bake
+  is written down with the levain already rising.
+
+**Start this bake** writes the plan onto a bake, and alerts follow it step by
+step. When the day slips, **Re-plan from now** on the bake page moves every
+step still to come.
 
 The bake list filters by recipe, jar, rating and status, and each bake also
 shows up on the recipe version it came from and on the jar that raised it.
