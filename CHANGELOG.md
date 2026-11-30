@@ -7,6 +7,27 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.2.0] - 2026-11-29
+
+Counter mode now teaches: the step in hand brings its tips and drawings
+with it.
+
+### New
+
+- **Tips and drawings in counter mode.** With the phone propped up and a
+  step on the screen, the tips for that step are under the Done button,
+  and their drawings (one set of folds, bulk done against over, the poke
+  test and the rest) are shown outright, with nothing to tap open. "Got
+  it" puts a tip away for good, as it does on the bake's page.
+
+### Fixed
+
+- **Counter mode keeps your place.** The screen refreshes itself every 30
+  seconds; it now stays where you had scrolled to, and anything you had
+  opened stays open.
+- **A long counter screen starts at the top.** When there was more than
+  fitted, the step's name could be cut off above the screen.
+
 ## [1.1.0] - 2026-11-29
 
 Alerts reach your phone, a recipe's own steps are what gets planned, and
