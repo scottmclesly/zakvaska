@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::webview::DownloadEvent;
+use tauri::webview::{DownloadEvent, PageLoadEvent};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_notification::NotificationExt as _;
@@ -44,6 +44,17 @@ const ALERT_POLL: Duration = Duration::from_secs(20);
 /// and how long each try is given to arrive.
 const LANDING_TRIES: usize = 3;
 const LANDING_WAIT: Duration = Duration::from_secs(3);
+/// A page is *committed* well before it is *finished*: the server has
+/// answered and the old document is already gone. On a server on this same
+/// machine the rest is milliseconds. Longer than this and the page is not
+/// coming, and what is on screen is the nothing that replaced the last one.
+const ADRIFT_WAIT: Duration = Duration::from_secs(10);
+/// How often that is looked for.
+const WATCH_TICK: Duration = Duration::from_secs(2);
+/// How many times the page itself is asked for again before the front of
+/// the notebook is tried instead: a page that will not load twice running
+/// is not the page to keep asking for.
+const RESCUE_TRIES: u32 = 2;
 /// Passed by the "start at login" entry, so logging in does not throw a
 /// window at you: the app just appears in the tray.
 const HIDDEN_FLAG: &str = "--hidden";
@@ -61,6 +72,16 @@ struct Server {
     /// the bootstrap page and must not be sent to an address that would
     /// only give it a connection error.
     ready: AtomicBool,
+    /// Set when a page finishes loading, cleared when one starts.
+    ///
+    /// A load that starts and never finishes is the white window, and the
+    /// webview goes on reporting the address it was going to, so the
+    /// address by itself says everything is fine when nothing is there.
+    /// `adrift_since` is when that unfinished load began.
+    landed: AtomicBool,
+    adrift_since: Mutex<Option<Instant>>,
+    /// The last page that did finish, to go back to when one does not.
+    last_good: Mutex<Option<Url>>,
 }
 
 fn main() {
@@ -96,6 +117,7 @@ fn main() {
                     server.ready.store(true, Ordering::Release);
                 }
                 if open_notebook(&handle, &base) {
+                    watch_window(&handle, &base);
                     watch_alerts(&handle, &base);
                 } else {
                     note(&handle, "the window would not go to the notebook");
@@ -199,6 +221,9 @@ fn start_server(app: &AppHandle) -> Result<Server, Box<dyn std::error::Error>> {
         base: format!("http://127.0.0.1:{port}"),
         data_dir,
         ready: AtomicBool::new(false),
+        landed: AtomicBool::new(false),
+        adrift_since: Mutex::new(None),
+        last_good: Mutex::new(None),
     })
 }
 
@@ -253,6 +278,32 @@ fn build_window(app: &AppHandle, base: &str) -> tauri::Result<()> {
             if cfg!(windows) { "Windows NT 10.0; Win64; x64" } else { "Macintosh; Intel Mac OS X 10_15_7" },
             app.package_info().version,
         ))
+        // Whether a page arrived, which is the one thing the window cannot
+        // be asked. `Started` here is WebKit's *commit*: the answer is in
+        // and the document that was on screen has already been replaced, so
+        // a `Started` with no `Finished` after it is a window showing
+        // nothing. `watch_window` is what acts on that.
+        .on_page_load(move |webview, payload| {
+            let app = webview.app_handle();
+            let Some(server) = app.try_state::<Server>() else { return };
+            match payload.event() {
+                PageLoadEvent::Started => {
+                    server.landed.store(false, Ordering::Release);
+                    if let Ok(mut since) = server.adrift_since.lock() {
+                        *since = Some(Instant::now());
+                    }
+                }
+                PageLoadEvent::Finished => {
+                    server.landed.store(true, Ordering::Release);
+                    if let Ok(mut since) = server.adrift_since.lock() {
+                        *since = None;
+                    }
+                    if let Ok(mut good) = server.last_good.lock() {
+                        *good = Some(payload.url().clone());
+                    }
+                }
+            }
+        })
         // An embedded web view saves nothing unless told where. The export
         // (Settings, Backup) and a photo's original go to the Downloads
         // folder under a name that is not already taken, and the folder
@@ -346,9 +397,9 @@ fn show_window_at(app: &AppHandle, going_to: Option<&str>) {
                 Some(path) => {
                     go_to(app, &base, path);
                 }
-                None if !showing_notebook(app, &base) => {
+                None if needs_rescue(app, &base) => {
                     note(app, "the window had lost the notebook; sending it back");
-                    go_to(app, &base, "/");
+                    rescue(app, &base);
                 }
                 None => {}
             }
@@ -373,15 +424,88 @@ fn go_to(app: &AppHandle, base: &str, path: &str) -> bool {
     window.navigate(url).is_ok()
 }
 
-/// Whether the window is showing the notebook rather than the bootstrap
-/// page, an error page, or an empty document.
-fn showing_notebook(app: &AppHandle, base: &str) -> bool {
+/// Point the window at a URL of the notebook it worked out for itself.
+fn go_to_url(app: &AppHandle, url: &Url) -> bool {
+    let Some(window) = app.get_webview_window("main") else { return false };
+    window.navigate(url.clone()).is_ok()
+}
+
+/// Whether a URL belongs to this notebook's server.
+fn is_notebook(url: &Url, home: &Url) -> bool {
+    url.host_str() == home.host_str() && url.port() == home.port()
+}
+
+/// Whether the window is showing a page of the notebook that actually
+/// arrived.
+///
+/// Both halves matter. The address alone is what the window answers even
+/// when the page it names never loaded, and a page that loaded could be the
+/// bootstrap page rather than the notebook.
+fn on_the_notebook(app: &AppHandle, base: &str) -> bool {
+    let Some(server) = app.try_state::<Server>() else { return false };
+    if !server.landed.load(Ordering::Acquire) {
+        return false;
+    }
     let Some(window) = app.get_webview_window("main") else { return false };
     let Ok(home) = Url::parse(base) else { return false };
-    window
-        .url()
-        .map(|url| url.host_str() == home.host_str() && url.port() == home.port())
-        .unwrap_or(false)
+    window.url().map(|url| is_notebook(&url, &home)).unwrap_or(false)
+}
+
+/// How long a page has been part way through loading, if one is.
+fn adrift_for(app: &AppHandle) -> Option<Duration> {
+    let server = app.try_state::<Server>()?;
+    let since = server.adrift_since.lock().ok()?;
+    since.map(|at| at.elapsed())
+}
+
+/// Whether a page committed long enough ago that it is plainly not coming.
+fn stranded(app: &AppHandle) -> bool {
+    adrift_for(app).is_some_and(|waited| waited >= ADRIFT_WAIT)
+}
+
+/// Whether the last load finished at all, whatever it was showing.
+fn landed(app: &AppHandle) -> bool {
+    app.try_state::<Server>()
+        .is_some_and(|server| server.landed.load(Ordering::Acquire))
+}
+
+/// Whether the window wants putting right: it is showing an empty document
+/// a load left behind, or something that is not the notebook and is not on
+/// its way there. A load still in flight is neither — leave it to finish.
+fn needs_rescue(app: &AppHandle, base: &str) -> bool {
+    if stranded(app) {
+        return true;
+    }
+    if adrift_for(app).is_some() {
+        return false;
+    }
+    !on_the_notebook(app, base)
+}
+
+/// Where a window that has lost its page should be sent back to: the page
+/// it was going to, failing that the last one it managed to show, failing
+/// that the front of the notebook. Going back to the page itself is what
+/// keeps a rescue from also being a trip to the dashboard.
+fn way_back(app: &AppHandle, base: &str) -> Option<Url> {
+    let home = Url::parse(base).ok()?;
+    if let Some(window) = app.get_webview_window("main") {
+        if let Some(url) = window.url().ok().filter(|url| is_notebook(url, &home)) {
+            return Some(url);
+        }
+    }
+    let kept = app
+        .try_state::<Server>()
+        .and_then(|server| server.last_good.lock().ok().and_then(|good| good.clone()))
+        .filter(|url| is_notebook(url, &home));
+    Some(kept.unwrap_or(home))
+}
+
+/// Ask for the lost page again.
+fn rescue(app: &AppHandle, base: &str) -> bool {
+    match way_back(app, base) {
+        Some(url) => go_to_url(app, &url),
+        None => false,
+    }
 }
 
 /// Send the window to the notebook and wait until it is actually there.
@@ -393,13 +517,62 @@ fn open_notebook(app: &AppHandle, base: &str) -> bool {
         go_to(app, base, "/");
         let asked = Instant::now();
         while asked.elapsed() < LANDING_WAIT {
-            if showing_notebook(app, base) {
+            if on_the_notebook(app, base) {
                 return true;
             }
             thread::sleep(Duration::from_millis(100));
         }
     }
     false
+}
+
+/// Runs for the life of the app, watching for the window losing its page.
+///
+/// A load that commits and never finishes leaves the webview holding
+/// nothing — the white window — and nothing on the page is left to notice,
+/// because there is no page. Opening the window again used to be the only
+/// moment this was looked at, which is no use at all while the window is
+/// already open and in front of you. So it is looked at from out here,
+/// every few seconds, for as long as the app runs.
+fn watch_window(app: &AppHandle, base: &str) {
+    let app = app.clone();
+    let base = base.to_string();
+    thread::spawn(move || {
+        let mut tries: u32 = 0;
+        let mut last_try = Instant::now() - ADRIFT_WAIT;
+        loop {
+            thread::sleep(WATCH_TICK);
+            // A page that finished is the end of it, however many tries it
+            // took. Only a load that is still missing counts against the
+            // next one.
+            if landed(&app) {
+                tries = 0;
+                continue;
+            }
+            if !stranded(&app) || last_try.elapsed() < ADRIFT_WAIT {
+                continue;
+            }
+            last_try = Instant::now();
+            tries += 1;
+            // Asking for the same page a third time is asking for the same
+            // answer. Fall back to the front of the notebook, which is the
+            // one page that is always there.
+            let target = if tries > RESCUE_TRIES {
+                Url::parse(&base).ok()
+            } else {
+                way_back(&app, &base)
+            };
+            let Some(url) = target else { continue };
+            // Said twice, then left alone: a window that cannot be got back
+            // would otherwise write this line every ten seconds all night.
+            if tries <= RESCUE_TRIES {
+                note(&app, &format!("a page never arrived; asking again for {url}"));
+            } else if tries == RESCUE_TRIES + 1 {
+                note(&app, "the window will not keep a page; still trying, quietly");
+            }
+            go_to_url(&app, &url);
+        }
+    });
 }
 
 /// Explain, in the window, that the notebook did not open and where to read
