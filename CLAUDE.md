@@ -14,7 +14,8 @@ Comparing jars and iterating recipes is the point, so the data must be structure
   starlette both require for *any* form parsing, not only file uploads)
 - **SQLite** via **SQLAlchemy 2.0** (typed ORM), **Alembic** for migrations
 - Server-rendered **Jinja2** templates + **HTMX** (vendored into `static/`, no CDN, no JS build step)
-- **APScheduler** (in-process) for alerts
+- **APScheduler** (in-process) for alerts; phone push is plain `urllib` to ntfy,
+  no HTTP client dependency
 - **Pillow** (+ **pillow-heif**, so iPhone HEIC opens) for photo renditions and thumbnails
 - **pytest** + **httpx2** TestClient (starlette 1.10 deprecated plain `httpx` here)
 - **tzdata** (data only): Windows and slim containers have no zone database
@@ -105,8 +106,17 @@ Two install paths, both built by `.github/workflows/release.yml` on a `v*.*.*` t
   name (`is-desktop` on `<html>`), used only to hide the browser-notification offer.
   A link the window should save (an export) needs nothing special; a link that
   leaves `127.0.0.1` opens in the real browser.
-- **The server never calls out.** The update check is the browser asking GitHub,
-  on a button press. Keep it that way.
+- **The server never calls out**, with one exception the baker switches on: the
+  ntfy phone push (`app/services/push.py`). The update check is the browser asking
+  GitHub, on a button press. Keep it that way.
+- **Phone push** is off by default and must never block or break anything: one
+  POST per alert with a 5 s timeout, every failure caught and written on the alert
+  (`push_error`). `Alert.pushed_at` is what makes it exactly once; a snooze that has
+  run out is the only thing that sends an alert again. It runs in the scheduler tick
+  after reconcile has committed. The access token (`push_token`) is never logged,
+  never rendered into a page and never exported (`SECRET_SETTINGS`). Tests replace
+  `push.http_post`; nothing in the suite may reach the network. The QR code on the
+  settings page is drawn by `app/services/qr.py`, not a library.
 - **One version, three places**: `app/__init__.py`, `desktop/src-tauri/Cargo.toml`,
   and the top section of `CHANGELOG.md`, which is also the release notes.
   `tests/test_release.py` holds them together.
@@ -116,10 +126,11 @@ Two install paths, both built by `.github/workflows/release.yml` on a `v*.*.*` t
 
 ## Out of scope for v1 (planned v2 — don't build yet, but don't block them)
 Back-scheduling a bake from a target time, sensor ingest API
-(`POST /api/readings` for an ESP32 temp/humidity + ToF rise sensor), ntfy phone push.
+(`POST /api/readings` for an ESP32 temp/humidity + ToF rise sensor).
 (The Pi is served by the Docker image now, not a systemd unit.)
 
-Rise-curve charts were pulled forward out of that list. Plots are drawn
+ntfy phone push was on that list and is **done** (see "Phone push" above).
+Rise-curve charts were pulled forward out of it too. Plots are drawn
 server-side: `app/services/charts.py` works out the coordinates and the Jinja
 partials emit inline SVG. No chart library — that would mean a JS build step.
 

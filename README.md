@@ -220,9 +220,46 @@ browser Notification API is restricted to *secure contexts*, and
 notifications work on the machine running the app and **not** on a phone over
 the LAN. The in-app banner works everywhere.
 
-Getting phone notifications means either serving over HTTPS or the ntfy push
-planned for a later version. The desktop app does not have this limit: it
-raises native notifications itself.
+For a phone, use [Phone notifications](#phone-notifications) below. The
+desktop app does not have this limit on its own machine: it raises native
+notifications itself.
+
+## Phone notifications
+
+Feeds, bake steps, folds, the preheat and the lid can also be sent to your
+phone, wherever it is, through [ntfy](https://ntfy.sh). It is off until you
+switch it on, and it is the only time zakvaska itself sends anything out.
+
+1. Install the **ntfy** app on the phone (App Store, Google Play or F-Droid).
+2. Open **Settings → Phone notifications**. A long random topic is already
+   filled in; press **Save phone notifications**.
+3. A QR code appears. Scan it with the phone's camera and the ntfy app
+   subscribes to the topic. The same address is shown as a link, both for the
+   app (`ntfy://…`) and for a browser (`https://…`).
+4. Press **Send test**. It says on the page whether it went, and the phone
+   should buzz.
+5. Tick **Send alerts to my phone** and save.
+
+Bake steps and folds arrive at high priority, feeds at the default. Each alert
+is sent once; one you snooze is sent again when the snooze runs out. Snoozing
+and dismissing still happen in the app. If you fill in **This app's address**
+as the phone reaches it (say `http://192.168.1.20:8420`), tapping a
+notification opens the jar or the bake.
+
+If ntfy or the network is down the app carries on exactly as before: the
+alert still shows in the banner, the push is tried again each minute while
+the alert is showing, and the settings page says what went wrong.
+
+**A topic is a password.** On the public ntfy.sh server anyone who knows the
+topic name can read what is sent to it and send to it, so keep the generated
+one, do not share the QR code, and change the topic if it gets out. What is
+sent is a jar's name or a recipe's and a step, and a time.
+
+**Hosting it yourself.** Put your own ntfy server's address in **ntfy
+server**, and if it needs one, an access token. The token is stored in the
+notebook's database, never shown again on the page, never logged, and left
+out of exports, so after restoring an export onto a new machine you type it
+in once more.
 
 ## Recipes
 

@@ -1,4 +1,5 @@
-"""Settings: display units, the feeding rhythm, and when the baker is busy.
+"""Settings: display units, the feeding rhythm, when the baker is busy, and
+phone notifications.
 
 Everything here is set on the page itself. The two display units used to be
 chips in the top bar that stepped to the next value on each tap; they are
@@ -32,6 +33,8 @@ from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.services import busy as busy_service
 from app.services import measures
+from app.services import push as push_service
+from app.services import qr
 from app.services import settings_store
 from app.services.units import temp_in, temp_to_celsius
 from app.templates_env import render
@@ -48,9 +51,33 @@ def _see_other(url: str = "/settings") -> RedirectResponse:
 # --- The page -----------------------------------------------------------
 
 
+def _push_context(ctx: ViewContext) -> dict:
+    """What the phone section shows. The token is not in it: the page says
+    only whether one is saved."""
+    cfg = push_service.config(ctx.session)
+    grid = qr.matrix(cfg.app_link) if cfg.topic else None
+    path, side = qr.svg_path(grid) if grid else ("", 0)
+    return {
+        "enabled": cfg.enabled,
+        "server": cfg.server,
+        "topic": cfg.topic,
+        # Offered, not saved: nothing is written by looking at the page.
+        "suggested_topic": "" if cfg.topic else push_service.suggest_topic(),
+        "has_token": cfg.has_token,
+        "base_url": cfg.base_url,
+        "app_link": cfg.app_link if cfg.topic else "",
+        "web_link": cfg.publish_url if cfg.topic else "",
+        "qr_path": path,
+        "qr_side": side,
+        "failure": push_service.last_failure(ctx.session),
+    }
+
+
 def _page_context(ctx: ViewContext, errors: list[str] | None = None) -> dict:
     session = ctx.session
     return {
+        "push": _push_context(ctx),
+        "push_test": None,
         "title": "Settings",
         "errors": errors or [],
         "feeds_per_day": settings_store.feeds_per_day(session),
@@ -301,6 +328,88 @@ def save_reminders(
 
     ctx.session.commit()
     return _see_other()
+
+
+# --- Phone notifications ------------------------------------------------
+
+
+@router.post("/push")
+def save_push(
+    request: Request,
+    ctx: Ctx,
+    server: Annotated[str, Form()] = "",
+    topic: Annotated[str, Form()] = "",
+    token: Annotated[str, Form()] = "",
+    clear_token: Annotated[str | None, Form()] = None,
+    base_url: Annotated[str, Form()] = "",
+    enabled: Annotated[str | None, Form()] = None,
+):
+    """Where alerts are sent, and whether they are.
+
+    The token box always arrives empty, because the page never holds the
+    saved one: a blank leaves it as it is, and taking it away is its own
+    tick box.
+    """
+    errors: list[str] = []
+    cleaned: dict[str, str] = {}
+    for key, clean, raw in (
+        ("push_server", push_service.clean_server, server),
+        ("push_topic", push_service.clean_topic, topic),
+        ("push_token", push_service.clean_token, token),
+        ("push_base_url", push_service.clean_base_url, base_url),
+    ):
+        try:
+            cleaned[key] = clean(raw)
+        except ValueError as exc:
+            errors.append(str(exc))
+
+    switch_on = f.checkbox(enabled)
+    if switch_on and not errors and not cleaned["push_topic"]:
+        errors.append("Phone notifications need a topic to be sent to.")
+
+    if errors:
+        return render(
+            request=request, ctx=ctx, name="settings/index.html",
+            context=_page_context(ctx, errors), status_code=400,
+        )
+
+    if f.checkbox(clear_token):
+        cleaned["push_token"] = ""
+    elif not cleaned["push_token"]:
+        del cleaned["push_token"]
+    cleaned["push_enabled"] = "1" if switch_on else "0"
+    for key, value in cleaned.items():
+        settings_store.set_setting(ctx.session, key, value)
+    ctx.session.commit()
+    return _see_other("/settings#phone")
+
+
+@router.post("/push/test", response_class=HTMLResponse)
+def test_push(request: Request, ctx: Ctx) -> HTMLResponse:
+    """Send one message to the saved topic and say how it went.
+
+    Works whether or not the switch is on, so it can be tried first. The
+    page asks for just the line that says what happened; without scripting
+    the whole page comes back with that line in it.
+    """
+    cfg = push_service.config(ctx.session)
+    try:
+        push_service.send(cfg, push_service.trial_message(ctx.tz, ctx.now))
+    except push_service.PushError as exc:
+        outcome = {"ok": False, "message": str(exc)}
+    else:
+        outcome = {"ok": True, "message": "Sent. It should be on the phone now."}
+
+    if request.headers.get("HX-Request"):
+        return render(
+            request=request, ctx=ctx, name="settings/push_test.html",
+            context={"push_test": outcome},
+        )
+    context = _page_context(ctx)
+    context["push_test"] = outcome
+    return render(
+        request=request, ctx=ctx, name="settings/index.html", context=context,
+    )
 
 
 # --- Busy blocks --------------------------------------------------------

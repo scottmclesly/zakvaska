@@ -1,0 +1,7 @@
+{# How a test push went. Swapped into the phone section on its own when
+   the button is pressed, and included by the page otherwise. #}
+{% if push_test %}
+<p class="small {{ 'push-ok' if push_test.ok else 'push-bad' }}" role="status">
+  {% if push_test.ok %}{{ push_test.message }}{% else %}Test failed: {{ push_test.message }}{% endif %}
+</p>
+{% endif %}

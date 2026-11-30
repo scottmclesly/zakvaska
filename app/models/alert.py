@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Enum, ForeignKey, Integer, UniqueConstraint
+from sqlalchemy import Enum, ForeignKey, Integer, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, created_at_column
@@ -66,6 +66,16 @@ class Alert(Base):
     acknowledged_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # Pushes the trigger later without losing why the alert existed.
     snoozed_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    # The phone push (services/push.py). `pushed_at` is the last time this
+    # alert reached the phone, and is what makes a push happen exactly once:
+    # a second tick, a restart or a second scheduler all find it set. A
+    # snooze that has since run out is later than it, which is what sends
+    # the alert again. A failure leaves it alone and is written down here
+    # instead, so the settings page can say what went wrong.
+    pushed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    push_error: Mapped[str | None] = mapped_column(Text)
+    push_failed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
     created_at = created_at_column()
 

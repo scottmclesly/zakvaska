@@ -42,6 +42,7 @@ from app import __version__, migrate
 from app.config import get_settings
 from app.models import Base
 from app.models.base import utcnow
+from app.models.setting import SECRET_SETTINGS, Setting
 from app.models.types import UtcDateTime
 
 # Bump this if the layout inside the zip ever changes shape.
@@ -135,10 +136,15 @@ def _encode(value: Any) -> Any:
 
 def rows_for(session: Session, table: Table) -> list[dict[str, Any]]:
     result = session.execute(select(table))
-    return [
+    rows = [
         {name: _encode(value) for name, value in zip(result.keys(), row, strict=True)}
         for row in result
     ]
+    if table.name == Setting.__tablename__:
+        # An export gets handed about, attached to a bug report, left in a
+        # downloads folder. A secret has no business going with it.
+        rows = [row for row in rows if row.get("key") not in SECRET_SETTINGS]
+    return rows
 
 
 def _csv_bytes(table: Table, rows: list[dict[str, Any]]) -> bytes:
@@ -612,12 +618,33 @@ def restore(
     checked = inspect(session, path)
     safety = save_safety_copy(session, now=now) if keep_copy else None
 
+    # Secrets are not in an export, so the ones here would go with the wipe.
+    # Core statements throughout, as the rest of the restore is: the session
+    # must not be left holding a row the wipe has deleted under it.
+    settings = Setting.__table__
+    kept = [
+        {"key": key, "value": value}
+        for key, value in session.execute(
+            select(settings.c.key, settings.c.value).where(
+                settings.c.key.in_(SECRET_SETTINGS)
+            )
+        )
+    ]
+
     try:
         wipe(session)
         for table in tables():
             rows = checked.rows.get(table.name, [])
             if rows:
                 session.execute(table.insert(), rows)
+        restored = set(
+            session.scalars(
+                select(settings.c.key).where(settings.c.key.in_(SECRET_SETTINGS))
+            )
+        )
+        kept = [row for row in kept if row["key"] not in restored]
+        if kept:
+            session.execute(settings.insert(), kept)
         session.flush()
     except SQLAlchemyError as exc:
         session.rollback()

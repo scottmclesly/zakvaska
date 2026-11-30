@@ -4474,3 +4474,23 @@ table.steps tr.is-clash td {
   cursor: pointer;
 }
 .compare-chip-x:hover { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+
+/* --- Phone notifications (Settings) ------------------------------------ */
+
+.push-layout { display: flex; flex-wrap: wrap; gap: var(--s-5); align-items: flex-start; }
+.push-layout > .form { flex: 1 1 22rem; min-width: 0; }
+/* A topic is thirty-odd characters and has to be read whole. */
+.push-layout .field-row > label { flex-basis: 18rem; }
+.push-subscribe { flex: 1 1 18rem; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: flex-start; }
+.push-links { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.push-links p { margin: 0; }
+.push-links code { overflow-wrap: anywhere; }
+.push-ok { color: var(--ok); font-weight: 600; }
+.push-bad { color: var(--danger); font-weight: 600; }
+.push-failure { margin: var(--s-4) 0 0; padding-left: var(--s-3); }
+
+/* A QR code is read by a camera, not by a person: black on white in both
+   themes, because a scanner cannot be relied on to read one inverted. */
+.qr { width: 168px; height: 168px; flex: none; border-radius: var(--s-1); }
+.qr-paper { fill: #fff; }
+.qr-ink { fill: #000; }
