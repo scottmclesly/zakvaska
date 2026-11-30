@@ -7,6 +7,51 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.1.0] - 2026-11-29
+
+Alerts reach your phone, a recipe's own steps are what gets planned, and
+the desktop window can no longer be left blank.
+
+### New
+
+- **Phone notifications** through [ntfy](https://ntfy.sh). Settings has a
+  "Phone notifications" section: pick a topic (a long random one is
+  offered), scan the QR code with the ntfy app, press "Send test". Every
+  feeding and bake alert is then sent to the phone once, and again when a
+  snooze runs out. Off until you switch it on. The access token, if you use
+  one, is never shown, logged or put in an export.
+- **"My levain is already built"** on the bake planner, with the time you
+  built it. The plan starts from then, with no wait and no build step, and
+  the bake is written down with the levain already rising.
+- **Reload** in the desktop app: View, Reload (Cmd+R) on macOS, and "Reload
+  the window" in the tray menu on every system.
+
+### Fixed
+
+- **The planner plans the recipe you chose.** A recipe with stages of its
+  own was laid out as a generic pan loaf (machine mix, a greased tin, one
+  20-minute bake), and "Start this bake" wrote that down. A recipe's stages
+  are now the plan, in order, with their names, times, temperatures and
+  notes. Lid on and lid off stay two steps, the preheat reminder lands on
+  the first of them, and the folds on the bulk ferment. The generic plan is
+  only for a recipe with no stages.
+- **The levain is timed from what you enter.** Its rise comes from the
+  ratio and temperature on the planner, not a fixed figure in the recipe,
+  and the step says which was used.
+- The planner no longer fills in a bake time or assumes kneading or a pan
+  from fields left blank; covered and uncovered bake stages mean a pot.
+- **The desktop window going white.** The window could lose its page, on
+  opening or straight after a button was pressed, and stay blank while the
+  notebook behind it was fine; closing and reopening brought back the same
+  blank window. The app now checks the window reached the notebook, notices
+  a page that never arrived and puts it back within about ten seconds, and
+  reopening the window repairs it too.
+
+### Upgrading
+
+The notebook is brought forward by itself on first start, and a copy of it
+as it stood is kept beside it first.
+
 ## [1.0.0] - 2026-11-27
 
 The first public release. zakvaska is a lab notebook for sourdough starters
