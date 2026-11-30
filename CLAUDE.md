@@ -52,6 +52,11 @@ Comparing jars and iterating recipes is the point, so the data must be structure
   weight they came to is kept on the version as `batch_flour_g`, which is what lets a recipe
   written in cups read back in cups. Null means it was given as percentages.
 - Recipes are **versioned**: editing a recipe creates a new version; bakes point at a version.
+- **A recipe's own stages are the plan.** `bakeplan.step_specs` lays a version with
+  stages out as exactly those stages (`_stage_specs`); the generic chain
+  (`_generic_specs`) is only for a version with none. The one figure not taken from the
+  recipe is the levain rise, which always comes from the timing model and the planner's
+  ratio and temperature. Never infer a pan, kneading or a bake time from a blank field.
 - **Hints are data.** Every tip the app gives a baker is a `Hint` in
   `app/data/hints.py`; `app/services/hints.py` decides which step, stage or page
   it belongs to (a bake's step by `step_key`, a recipe's stage by name). Templates
