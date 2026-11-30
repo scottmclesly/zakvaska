@@ -8,6 +8,7 @@
 //! What lives here and nowhere else:
 //!   * where the notebook is kept: the user's own app-data folder;
 //!   * the tray icon and its menu;
+//!   * asking for the window's page again when it has gone blank;
 //!   * turning alerts the server has fired into native notifications.
 //!
 //! Deciding *when* an alert fires is still entirely the server's job. This
@@ -106,6 +107,8 @@ fn main() {
 
             build_window(&handle, &base)?;
             build_tray(&handle)?;
+            #[cfg(target_os = "macos")]
+            build_app_menu(&handle)?;
 
             thread::spawn(move || {
                 if !wait_until_healthy(&base) {
@@ -376,6 +379,18 @@ fn show_window(app: &AppHandle) {
     show_window_at(app, None);
 }
 
+/// Bring the window up, and nothing else.
+///
+/// Kept apart from `show_window_at` for the sake of the one caller that has
+/// already pointed the page somewhere: a reload. Sending the window up is
+/// safe at any time; deciding what it should be showing is not.
+fn raise_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+}
+
 /// Bring the window up, optionally sending it to a page on the way.
 ///
 /// Closing the window only hides it, so the webview that comes back is the
@@ -389,7 +404,6 @@ fn show_window(app: &AppHandle) {
 /// place of that repair rather than racing it: two navigations at once are
 /// what leaves a webview with no page in the first place.
 fn show_window_at(app: &AppHandle, going_to: Option<&str>) {
-    let Some(window) = app.get_webview_window("main") else { return };
     if let Some(server) = app.try_state::<Server>() {
         if server.ready.load(Ordering::Acquire) {
             let base = server.base.clone();
@@ -405,9 +419,7 @@ fn show_window_at(app: &AppHandle, going_to: Option<&str>) {
             }
         }
     }
-    let _ = window.show();
-    let _ = window.unminimize();
-    let _ = window.set_focus();
+    raise_window(app);
 }
 
 /// Point the window at a page of the notebook.
@@ -506,6 +518,35 @@ fn rescue(app: &AppHandle, base: &str) -> bool {
         Some(url) => go_to_url(app, &url),
         None => false,
     }
+}
+
+/// Ask for the window's page again, because the baker said so.
+///
+/// The same `way_back` the watchdog uses, so Reload and the automatic repair
+/// cannot disagree about where the window belongs: the page it was going to,
+/// failing that the last one that arrived, failing that the front of the
+/// notebook. What this adds is not having to wait for the watchdog — ten
+/// seconds is a long time in front of a white window.
+///
+/// The page is asked for afresh by its address rather than told to reload
+/// itself: a page that is not running cannot be told anything, and reloading
+/// one that arrived from a form would offer to send the form twice. And it
+/// raises the window without the repair `show_window` would do, since the
+/// page has just been seen to — two navigations at once are what leaves a
+/// webview with no page at all.
+fn reload_window(app: &AppHandle) {
+    if let Some(server) = app.try_state::<Server>() {
+        // Before the server answers, the window is on the bootstrap page and
+        // there is nothing to ask the notebook for yet.
+        if server.ready.load(Ordering::Acquire) {
+            let base = server.base.clone();
+            if let Some(url) = way_back(app, &base) {
+                note(app, &format!("reloading {}", url.path()));
+                go_to_url(app, &url);
+            }
+        }
+    }
+    raise_window(app);
 }
 
 /// Send the window to the notebook and wait until it is actually there.
@@ -608,10 +649,35 @@ fn say_it_failed(app: &AppHandle, log: &Path) {
 
 // --- The tray ----------------------------------------------------------------
 
+/// The menu bar the system gives the app, with Reload (Cmd+R) added to View.
+///
+/// macOS only: anywhere else, setting a menu puts a menu bar inside the
+/// window itself, and the tray's Reload is the same thing.
+#[cfg(target_os = "macos")]
+fn build_app_menu(app: &AppHandle) -> tauri::Result<()> {
+    let menu = Menu::default(app)?;
+    let reload = MenuItem::with_id(app, "reload", "Reload", true, Some("CmdOrCtrl+R"))?;
+    for item in menu.items()? {
+        if let Some(view) = item.as_submenu() {
+            if view.text()? == "View" {
+                view.insert(&reload, 0)?;
+            }
+        }
+    }
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        if event.id.as_ref() == "reload" {
+            reload_window(app);
+        }
+    });
+    Ok(())
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let autostart = app.autolaunch().is_enabled().unwrap_or(false);
 
     let open = MenuItem::with_id(app, "open", "Open zakvaska", true, None::<&str>)?;
+    let reload = MenuItem::with_id(app, "tray-reload", "Reload the window", true, None::<&str>)?;
     let updates = MenuItem::with_id(app, "updates", "Check for updates…", true, None::<&str>)?;
     let folder = MenuItem::with_id(app, "folder", "Show notebook folder", true, None::<&str>)?;
     let login = CheckMenuItem::with_id(app, "login", "Start at login", true, autostart, None::<&str>)?;
@@ -620,6 +686,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         app,
         &[
             &open,
+            &reload,
             &updates,
             &folder,
             &PredefinedMenuItem::separator(app)?,
@@ -635,6 +702,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(true)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => show_window(app),
+            "tray-reload" => reload_window(app),
             "updates" => show_window_at(app, Some("/about?check-updates=1#updates")),
             "folder" => {
                 if let Some(server) = app.try_state::<Server>() {
