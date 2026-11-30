@@ -1325,6 +1325,8 @@ class TestLidOnLidOff:
 
     def test_the_lid_timing_is_told_on_the_pot_s_bake_step(self, session):
         pot = make_bake(session, start=local(2026, 6, 13, 18))
+        # The times in that hint are a wheat boule's; a rye keeps its own.
+        pot.version.ingredients[0].name = "bread flour"
         book = hint_service.HintBook(session)
 
         said = {hint.id for hint in book.step(step(pot, "bake"), pot)}

@@ -16,7 +16,7 @@ import pytest
 
 from app.data.hints import HINTS, PLACES
 from app.services.hints import BY_ID
-from app.models.enums import BakeMethod, JarOrigin, JarState
+from app.models.enums import BakeMethod, IngredientRole, JarOrigin, JarState
 from app.models.setting import Setting
 from app.services import hints as hint_service
 from app.services import jars as jar_service
@@ -65,8 +65,8 @@ class TestTheHintsThemselves:
         # And none was drawn for nothing.
         assert on_disk <= named
 
-    def test_the_eight_explainers_are_all_drawn(self):
-        assert len(list(EXPLAINERS.glob("*.html"))) == 8
+    def test_the_eleven_explainers_are_all_drawn(self):
+        assert len(list(EXPLAINERS.glob("*.html"))) == 11
 
     def test_a_drawing_is_inline_svg_in_the_pages_own_colours(self):
         """No image request, no library, and nothing that ignores the theme."""
@@ -116,7 +116,18 @@ class TestPlacing:
             ("bake (uncovered)", ("bake_open",)),
             ("cool", ("cool",)),
             ("mix", ()),
-            ("scald (zavarka)", ()),
+            ("scald (zavarka)", ("scald",)),
+            ("scald-sponge", ("scald_sponge",)),
+            ("sponge", ("sponge",)),
+            ("stage 1 sponge", ("sponge",)),
+            ("rye sour", ("sponge",)),
+            ("starter", ("sponge",)),
+            ("final dough", ("final_dough",)),
+            ("bake (lower)", ("bake_lower",)),
+            ("bake (dry)", ("bake_lower",)),
+            ("rest", ("rest",)),
+            ("bench rest", ("preshape",)),
+            ("sourdough discard", ()),
         ],
     )
     def test_a_recipe_stage_is_placed_by_its_name(self, name, places):
@@ -337,6 +348,203 @@ class TestStepGlyphs:
             assert f'"{name}":' in drawn, name
 
 
+# --- Rye is not wheat ------------------------------------------------------
+# A rye dough is a paste. The advice that made the boule, fold it, tension
+# it, poke it, is wrong for it, and the stages a rye is built on (a sponge, a
+# scald) are ones a wheat loaf does not have.
+
+
+def _flours(**shares):
+    """A recipe version, as far as the hints look: its flour lines."""
+    return SimpleNamespace(
+        ingredients=[
+            SimpleNamespace(name=name.replace("_", " "), role=role, baker_pct=pct)
+            for name, (role, pct) in shares.items()
+        ]
+    )
+
+
+RYE = _flours(
+    whole_rye_flour=(IngredientRole.FLOUR, 65.0),
+    medium_rye_flour=(IngredientRole.FLOUR, 30.0),
+    red_rye_malt=(IngredientRole.FLOUR, 5.0),
+    rye_sour=(IngredientRole.LEVAIN, 40.0),
+)
+DELI = _flours(
+    bread_flour=(IngredientRole.FLOUR, 80.0),
+    whole_rye_flour=(IngredientRole.FLOUR, 20.0),
+)
+
+
+def _ids(hints):
+    return {hint.id for hint in hints}
+
+
+class TestRye:
+    def test_a_recipe_is_rye_when_half_its_flour_is(self):
+        assert hint_service.dough_of(RYE) == "rye"
+        assert hint_service.dough_of(DELI) == "wheat"
+        assert hint_service.dough_of(
+            _flours(pumpernickel_flour=(IngredientRole.FLOUR, 50.0),
+                    bread_flour=(IngredientRole.FLOUR, 50.0))
+        ) == "rye"
+
+    def test_a_recipe_with_no_flour_written_down_is_neither(self):
+        assert hint_service.dough_of(None) is None
+        assert hint_service.dough_of(_flours()) is None
+        assert hint_service.dough_of(
+            _flours(water=(IngredientRole.WATER, 70.0))
+        ) is None
+
+    def test_a_rye_bulk_is_not_told_to_fold(self, session):
+        book = hint_service.HintBook(session)
+        rye = SimpleNamespace(method=BakeMethod.OVEN, version=RYE)
+        wheat = SimpleNamespace(method=BakeMethod.OVEN, version=DELI)
+
+        on_rye = _ids(book.step(_step("bulk"), rye))
+        on_wheat = _ids(book.step(_step("bulk"), wheat))
+
+        assert "rye-bulk-no-folds" in on_rye
+        assert not {"bulk-one-set", "bulk-is-not-hands-off", "bulk-done"} & on_rye
+        assert "bulk-one-set" in on_wheat and "rye-bulk-no-folds" not in on_wheat
+        # What is true of any dough is said to both.
+        assert "bulk-dough-not-clock" in on_rye & on_wheat
+
+    def test_a_rye_proof_is_read_from_its_top_not_poked(self, session):
+        book = hint_service.HintBook(session)
+        rye = SimpleNamespace(method=BakeMethod.OVEN, version=RYE)
+
+        said = book.step(_step("final_rise"), rye)
+
+        assert "proof-poke-test" not in _ids(said)
+        (cracks,) = [one for one in said if one.id == "rye-proof-cracks"]
+        assert cracks.explainer == "rye_proof"
+
+    @pytest.mark.parametrize(
+        ("name", "hint"),
+        [
+            ("sponge", "rye-sponge-ready"),
+            ("scald (zavarka)", "scald-boiling-water"),
+            ("scald-sponge", "scald-cool-before-the-sponge"),
+            ("final dough", "rye-dough-is-a-paste"),
+            ("bake (lower)", "rye-probe"),
+            ("rest", "rye-rest-wrapped"),
+        ],
+    )
+    def test_the_stages_a_rye_is_built_on_have_something_said(
+        self, session, name, hint
+    ):
+        book = hint_service.HintBook(session)
+        rye = SimpleNamespace(method=BakeMethod.OVEN, version=RYE)
+
+        # Such a step keeps no key: it is read by its name.
+        assert hint in _ids(book.step(_step(None, name), rye))
+        assert hint in _ids(book.stage(name, RYE))
+
+    def test_a_wheat_sponge_is_not_given_rye_advice(self, session):
+        book = hint_service.HintBook(session)
+
+        assert book.stage("sponge", DELI) == []
+        assert book.stage("final dough", DELI) == []
+
+    def test_no_rye_hint_gives_a_time_or_an_oven_temperature(self):
+        """The recipe's own stage says those; a hint must not overrule it."""
+        allowed = {"scald-cool-before-the-sponge"}  # a ceiling, not a setting
+        for hint in HINTS:
+            # A machine's settings are the machine's, not the recipe's.
+            if hint.doughs == ("rye",) and not hint.methods and hint.id not in allowed:
+                words = f"{hint.text} {hint.more}"
+                assert "°F" not in words and "°C" not in words, hint.id
+                assert " min" not in words and " hour" not in words, hint.id
+
+    def test_writing_a_hint_for_a_stage_does_not_change_its_plan(self):
+        """A rye's own stages get tips and still no step key."""
+        from app.services import bakeplan
+
+        for name in ("sponge", "scald (zavarka)", "scald-sponge",
+                     "final dough", "bake (lower)", "rest"):
+            assert bakeplan.stage_key(name) is None, name
+        assert bakeplan.stage_key("bulk ferment") == "bulk"
+
+    def test_a_rye_bulk_gets_no_fold_reminders(self, session):
+        from app.services import followalong
+
+        asked = dict(session=session, key="bulk", name="bulk ferment",
+                     method=BakeMethod.OVEN, minutes=240)
+
+        assert followalong.midway_reminders(**asked, version=DELI)["fold_sets"]
+        assert followalong.midway_reminders(**asked, version=RYE)["fold_sets"] is None
+
+    def test_the_library_borodinsky_gets_them_on_its_own_page(self, client, session):
+        from app.models.recipe import Recipe
+        from app.services import demo as demo_service
+
+        demo_service.load_library(session)
+        session.commit()
+        recipe = session.query(Recipe).filter(
+            Recipe.name == "Borodinsky (traditional scald)"
+        ).one()
+
+        page = html.unescape(client.get(f"/recipes/{recipe.id}").text)
+
+        assert 'id="hint-scald-boiling-water"' in page
+        assert 'id="hint-rye-bulk-no-folds"' in page
+        assert 'id="hint-bulk-one-set"' not in page
+        assert 'id="hint-proof-poke-test"' not in page
+
+
+# --- The bread maker --------------------------------------------------------
+
+
+class TestTheBreadMaker:
+    def _machine(self, version=None):
+        return SimpleNamespace(method=BakeMethod.BREAD_MAKER, version=version)
+
+    def test_its_own_steps_have_something_said(self, session):
+        book = hint_service.HintBook(session)
+
+        assert "machine-blades-seated" in _ids(
+            book.step(_step("load"), self._machine())
+        )
+        assert "machine-check-the-dough" in _ids(
+            book.step(_step("knead"), self._machine(DELI))
+        )
+        assert "machine-shake-it-out" in _ids(
+            book.step(_step("cool"), self._machine())
+        )
+
+    def test_a_program_that_runs_right_through_is_the_knead_too(self, session):
+        said = _ids(
+            hint_service.HintBook(session).step(_step("program"), self._machine(DELI))
+        )
+
+        assert {"machine-check-the-dough", "machine-out-at-the-beep"} <= said
+
+    def test_none_of_it_is_said_to_a_pot_or_an_oven(self, session):
+        book = hint_service.HintBook(session)
+
+        for method in (BakeMethod.DUTCH_OVEN, BakeMethod.OVEN):
+            bake = SimpleNamespace(method=method, version=DELI)
+            for key in ("load", "knead", "program", "cool"):
+                said = _ids(book.step(_step(key), bake))
+                assert not any(one.startswith("machine-") for one in said), key
+
+    def test_a_rye_in_the_machine_is_not_told_to_look_for_a_ball(self, session):
+        said = _ids(
+            hint_service.HintBook(session).step(_step("knead"), self._machine(RYE))
+        )
+
+        assert "machine-rye-is-a-paste" in said
+        assert "machine-check-the-dough" not in said
+
+    def test_the_machines_steps_keep_their_glyphs(self):
+        assert hint_service.icon_for("load", "Mix, and load the machine") == "bowl"
+        assert hint_service.icon_for("knead", "Kneading") == "fold"
+        assert hint_service.icon_for("program", "Basic runs") == "machine"
+        assert hint_service.icon_for(None, "sponge") == "bowl"
+        assert hint_service.icon_for(None, "rye sour") == "bubbles"
+
+
 # --- Counter mode ---------------------------------------------------------
 # The phone propped against the flour bin shows one step. Its hints and
 # drawings belong there more than anywhere: that is the screen being looked
@@ -368,7 +576,10 @@ class TestCounterMode:
 
         counter = _counter(client.get(_start(client, session)).text)
 
-        for hint in hint_service.HintBook(session).at(["levain"]):
+        # The recipe these bakes are made from is all rye.
+        said = hint_service.HintBook(session).at(["levain"], dough="rye")
+        assert said
+        for hint in said:
             assert hint.text[:40] in counter
         assert "Tips for this step" in counter
         assert counter.count("<aside") == counter.count("</aside>") == 1

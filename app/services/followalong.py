@@ -164,7 +164,7 @@ def start_from_plan(
                 ),
                 **midway_reminders(
                     session, key=key, name=step.name, method=method,
-                    minutes=minutes,
+                    minutes=minutes, version=version,
                 ),
                 # What the recipe says the step asks for, where it says.
                 notes=step.spec.stage_note,
@@ -511,13 +511,16 @@ def midway_reminders(
     name: str | None,
     method: BakeMethod,
     minutes: float | None,
+    version=None,
 ) -> dict[str, int | None]:
     """The fold and lid columns for a step being written down.
 
     From the settings, for the steps they apply to: a bulk ferment gets the
     folds, and the single bake step of a pot bake gets the lid. A recipe
     that already splits its bake into covered and uncovered stages gets
-    neither, because the change of stage is the reminder.
+    neither, because the change of stage is the reminder. A rye gets no
+    folds either: there is no gluten in it to build, and a reminder to
+    fold it is a reminder to knock the gas out.
     """
     from app.services import hints
 
@@ -525,7 +528,7 @@ def midway_reminders(
     found: dict[str, int | None] = {
         "fold_sets": None, "fold_every_min": None, "lid_off_after_min": None,
     }
-    if "bulk" in places:
+    if "bulk" in places and hints.dough_of(version) != "rye":
         sets = settings_store.fold_sets(session)
         if sets:
             found["fold_sets"] = sets

@@ -177,7 +177,7 @@ def start_bake(
                 # tapped started and count from then.
                 **followalong.midway_reminders(
                     session, key=None, name=stage.name, method=method,
-                    minutes=stage.duration_min,
+                    minutes=stage.duration_min, version=version,
                 ),
             )
         )

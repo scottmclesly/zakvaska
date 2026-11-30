@@ -16,10 +16,20 @@ A hint has:
              `templates/partials/explainers/`, shown in the same expander.
   methods    optional. The ways of baking it applies to, as
              `BakeMethod` values; empty means all of them.
+  doughs     optional. The kinds of dough it applies to, "wheat" or "rye"
+             (`services.hints.dough_of`); empty means both. Folding,
+             tensioning and the poke test are wheat's; a rye is a paste.
 
-Most of these come from Scott's first open-crumb boule (26 Nov 2026, bake 7,
+The wheat ones come from Scott's first open-crumb boule (26 Nov 2026, bake 7,
 cast-iron pot): each one is something that went wrong, was missed, or had to
 be asked.
+
+The rye ones and the bread maker's (added 30 Nov 2026) do not come from a
+bake of his yet. The rye ones are ordinary rye practice, written to agree
+with the library's own rye recipes and never to overrule a stage's notes:
+they give no times or temperatures a recipe gives. The bread maker's are
+from the West Bend L5951 manual in docs/reference/. When a real rye loaf or
+a real machine loaf teaches something else, that is what belongs here.
 """
 
 from __future__ import annotations
@@ -37,6 +47,11 @@ PLACES = {
     # Steps of a bake, in the order a loaf goes through them.
     "levain": "Building the levain.",
     "levain_rise": "The levain rising to its peak.",
+    # A rye's own stages. Matched by name only; they are never step keys.
+    "sponge": "A rye sponge or sour: the preferment a rye is built on.",
+    "scald": "The scald (zavarka): flour and malt cooked with boiling water.",
+    "scald_sponge": "The scald and the sponge, mixed and fermented together.",
+    "final_dough": "Mixing the final dough.",
     "autolyse": "The autolyse.",
     "bulk": "Bulk ferment.",
     "preshape": "Pre-shaping.",
@@ -46,11 +61,20 @@ PLACES = {
     "load": "Getting the loaf into the pot.",
     "bake": "Baking, lid on.",
     "bake_open": "Baking, lid off.",
+    "bake_lower": "The second, lower part of a two-temperature bake.",
     "cool": "Cooling.",
+    "rest": "The day or two a rye waits before it is cut.",
+    # The bread maker's own steps.
+    "machine_load": "Loading the bread maker and choosing its program.",
+    "machine_knead": "The bread maker kneading.",
+    "machine_program": "The bread maker running its program through.",
 }
 
 POT = ("dutch_oven",)
 BY_HAND = ("dutch_oven", "oven")
+MACHINE = ("bread_maker",)
+WHEAT = ("wheat",)
+RYE = ("rye",)
 
 
 @dataclass(frozen=True)
@@ -61,6 +85,7 @@ class Hint:
     more: str = ""
     explainer: str = ""
     methods: tuple[str, ...] = ()
+    doughs: tuple[str, ...] = ()
 
 
 HINTS: tuple[Hint, ...] = (
@@ -101,6 +126,7 @@ HINTS: tuple[Hint, ...] = (
             "flour from a small spoon of starter, so the rye is negligible "
             "and the gluten stays strong."
         ),
+        doughs=WHEAT,
     ),
     Hint(
         id="levain-pick-the-temperature",
@@ -125,6 +151,93 @@ HINTS: tuple[Hint, ...] = (
         ),
         explainer="levain_ready",
     ),
+    # --- Rye: the sponge ----------------------------------------------------
+    Hint(
+        id="rye-sponge-flour-the-top",
+        place="sponge",
+        text=(
+            "Dust the top with rye flour when you mix it. The cracks that "
+            "open in the flour show the rise at a glance."
+        ),
+        doughs=RYE,
+    ),
+    Hint(
+        id="rye-sponge-ready",
+        place="sponge",
+        text=(
+            "Ready is risen, the top cracked or full of broken bubbles, "
+            "and sharply sour. A top just starting to fall back is at its "
+            "peak, not ruined."
+        ),
+        more=(
+            "Flat and sweet-smelling means it has not started; give it "
+            "longer somewhere warmer. Rye sours faster than a wheat levain "
+            "once it gets going."
+        ),
+        doughs=RYE,
+    ),
+    # --- Rye: the scald -----------------------------------------------------
+    Hint(
+        id="scald-boiling-water",
+        place="scald",
+        text=(
+            "The water has to be boiling when it hits the flour and malt. "
+            "Stir to a thick porridge with no dry pockets, then cover it "
+            "tight so it does not skin over."
+        ),
+        more=(
+            "Scalding cooks the starch so the flour's own enzymes can turn "
+            "it to sugar. That is where the sweetness and the dark, moist "
+            "crumb come from."
+        ),
+        explainer="scald",
+        doughs=RYE,
+    ),
+    Hint(
+        id="scald-what-done-looks-like",
+        place="scald",
+        text=(
+            "A finished scald is darker, looser and smells sweet, like "
+            "malt. Still stiff and floury means the water was not hot "
+            "enough."
+        ),
+        doughs=RYE,
+    ),
+    Hint(
+        id="scald-cool-before-the-sponge",
+        place="scald_sponge",
+        text=(
+            "The scald must be no more than warm, under 95°F, before the "
+            "sponge goes in. A hot scald kills the culture you spent the "
+            "night growing."
+        ),
+        doughs=RYE,
+    ),
+    # --- Rye: the final dough -----------------------------------------------
+    Hint(
+        id="rye-dough-is-a-paste",
+        place="final_dough",
+        text=(
+            "Rye dough is a sticky paste and stays one. Mixing is for "
+            "evenness, not gluten: it never turns smooth and stretchy, so "
+            "do not wait for it to."
+        ),
+        more=(
+            "Adding flour until it stops sticking makes a brick. The "
+            "recipe's water is right even when it looks wrong."
+        ),
+        doughs=RYE,
+    ),
+    Hint(
+        id="rye-wet-hands",
+        place="final_dough",
+        text=(
+            "Wet hands and a wet scraper for everything from here on. "
+            "Water makes rye let go; flour only makes a dry skin."
+        ),
+        more="Keep a bowl of water by the dough and dip often.",
+        doughs=RYE,
+    ),
     # --- Autolyse ----------------------------------------------------------
     Hint(
         id="autolyse-what-it-is",
@@ -147,6 +260,7 @@ HINTS: tuple[Hint, ...] = (
             "usually four sets 30 minutes apart, and then you leave it."
         ),
         methods=BY_HAND,
+        doughs=WHEAT,
     ),
     Hint(
         id="bulk-in-a-bowl",
@@ -160,6 +274,7 @@ HINTS: tuple[Hint, ...] = (
             "it pushes out the gas you are waiting for."
         ),
         methods=BY_HAND,
+        doughs=WHEAT,
     ),
     Hint(
         id="bulk-one-set",
@@ -175,6 +290,7 @@ HINTS: tuple[Hint, ...] = (
         ),
         explainer="fold_set",
         methods=BY_HAND,
+        doughs=WHEAT,
     ),
     Hint(
         id="bulk-wet-hands",
@@ -185,6 +301,7 @@ HINTS: tuple[Hint, ...] = (
         ),
         more="A little water caught in a fold is fine. It gets absorbed.",
         methods=BY_HAND,
+        doughs=WHEAT,
     ),
     Hint(
         id="bulk-done",
@@ -198,6 +315,7 @@ HINTS: tuple[Hint, ...] = (
             "starting level, so the rise can be read off the side."
         ),
         explainer="bulk_done",
+        doughs=WHEAT,
     ),
     Hint(
         id="bulk-dough-not-clock",
@@ -206,6 +324,24 @@ HINTS: tuple[Hint, ...] = (
             "Go by the dough, not the clock. Warm dough finishes early; "
             "the planned time is only a guess."
         ),
+    ),
+    Hint(
+        id="rye-bulk-no-folds",
+        place="bulk",
+        text=(
+            "No folds for rye: there is no gluten to build. Smooth the top "
+            "with a wet hand, cover it, and leave it alone."
+        ),
+        doughs=RYE,
+    ),
+    Hint(
+        id="rye-bulk-done",
+        place="bulk",
+        text=(
+            "Done when it has visibly swelled and the smoothed top has "
+            "begun to crack. Rye moves fast, so look early."
+        ),
+        doughs=RYE,
     ),
     # --- Pre-shape ---------------------------------------------------------
     Hint(
@@ -221,6 +357,7 @@ HINTS: tuple[Hint, ...] = (
             "insulates."
         ),
         methods=BY_HAND,
+        doughs=WHEAT,
     ),
     Hint(
         id="preshape-clean-hands",
@@ -230,6 +367,7 @@ HINTS: tuple[Hint, ...] = (
             "water. Hot water makes it gluier."
         ),
         methods=BY_HAND,
+        doughs=WHEAT,
     ),
     # --- Shape -------------------------------------------------------------
     Hint(
@@ -241,6 +379,7 @@ HINTS: tuple[Hint, ...] = (
         ),
         more="Be quick and firm. Hesitant poking is what makes it sticky.",
         methods=BY_HAND,
+        doughs=WHEAT,
     ),
     Hint(
         id="shape-one-method",
@@ -251,6 +390,7 @@ HINTS: tuple[Hint, ...] = (
         ),
         explainer="shaping",
         methods=BY_HAND,
+        doughs=WHEAT,
     ),
     Hint(
         id="shape-seam-up",
@@ -261,6 +401,17 @@ HINTS: tuple[Hint, ...] = (
             "turned over, and the smooth side takes the score."
         ),
         methods=BY_HAND,
+        doughs=WHEAT,
+    ),
+    Hint(
+        id="rye-shape-wet",
+        place="shape",
+        text=(
+            "Shape with wet hands: press it together and smooth it over. "
+            "Do not stretch it tight; rye has no skin to tension and it "
+            "just tears."
+        ),
+        doughs=RYE,
     ),
     # --- Final proof, in the banneton --------------------------------------
     Hint(
@@ -274,6 +425,7 @@ HINTS: tuple[Hint, ...] = (
         more="Rice flour releases best. Otherwise rub in plenty of flour.",
         explainer="banneton",
         methods=BY_HAND,
+        doughs=WHEAT,
     ),
     Hint(
         id="proof-on-the-counter",
@@ -283,6 +435,7 @@ HINTS: tuple[Hint, ...] = (
             "easier to time against the preheat."
         ),
         methods=BY_HAND,
+        doughs=WHEAT,
     ),
     Hint(
         id="proof-poke-test",
@@ -296,6 +449,7 @@ HINTS: tuple[Hint, ...] = (
             "now."
         ),
         explainer="poke_test",
+        doughs=WHEAT,
     ),
     Hint(
         id="proof-ready-early",
@@ -305,6 +459,32 @@ HINTS: tuple[Hint, ...] = (
             "fridge. That holds it, and cold dough scores more cleanly."
         ),
         methods=BY_HAND,
+        doughs=WHEAT,
+    ),
+    Hint(
+        id="rye-pan-smooth-top",
+        place="final_rise",
+        text=(
+            "Into the greased pan with wet hands: press it into the "
+            "corners and smooth the top with a wet palm. A smooth top is "
+            "what lets you read the proof."
+        ),
+        doughs=RYE,
+    ),
+    Hint(
+        id="rye-proof-cracks",
+        place="final_rise",
+        text=(
+            "Ready when small cracks or pinholes open in the smoothed top "
+            "and it has clearly risen, well short of doubled. The poke "
+            "test does not work on rye."
+        ),
+        more=(
+            "Err early. Over-proofed rye has nothing to hold it up and "
+            "sinks in the oven."
+        ),
+        explainer="rye_proof",
+        doughs=RYE,
     ),
     # --- Preheat -----------------------------------------------------------
     Hint(
@@ -345,6 +525,7 @@ HINTS: tuple[Hint, ...] = (
         ),
         explainer="loading",
         methods=POT,
+        doughs=WHEAT,
     ),
     Hint(
         id="load-into-the-pot",
@@ -354,6 +535,16 @@ HINTS: tuple[Hint, ...] = (
             "on a burner, lower the loaf in by the sling, lid on."
         ),
         methods=POT,
+    ),
+    Hint(
+        id="rye-no-score",
+        place="load",
+        text=(
+            "No slashing on rye. Brush the top with water just before it "
+            "goes in; for Borodinsky, press crushed coriander onto the wet "
+            "top now."
+        ),
+        doughs=RYE,
     ),
     # --- Bake --------------------------------------------------------------
     Hint(
@@ -368,6 +559,7 @@ HINTS: tuple[Hint, ...] = (
             "your face."
         ),
         methods=POT,
+        doughs=WHEAT,
     ),
     Hint(
         id="bake-pale-is-right",
@@ -379,6 +571,7 @@ HINTS: tuple[Hint, ...] = (
         ),
         explainer="lid_on_off",
         methods=POT,
+        doughs=WHEAT,
     ),
     Hint(
         id="bake-probe",
@@ -387,6 +580,44 @@ HINTS: tuple[Hint, ...] = (
             "Probe from the side into the very centre: 208 to 210°F. "
             "Confirm with a second thermometer."
         ),
+        doughs=WHEAT,
+    ),
+    Hint(
+        id="rye-hot-then-lower",
+        place="bake",
+        text=(
+            "Rye starts hot and finishes lower. Turn the oven down when "
+            "the recipe says, even though the loaf looks nowhere near done."
+        ),
+        doughs=RYE,
+    ),
+    Hint(
+        id="rye-wait-a-day",
+        place="bake_open",
+        text=(
+            "Plan on not cutting it today. Rye's crumb is still setting "
+            "for a day after the bake and cuts gummy until then."
+        ),
+        doughs=RYE,
+    ),
+    Hint(
+        id="rye-probe",
+        place="bake_lower",
+        text=(
+            "Go by the thermometer in the centre, to the temperature the "
+            "recipe gives. On a loaf this dark the colour tells you "
+            "nothing."
+        ),
+        doughs=RYE,
+    ),
+    Hint(
+        id="rye-glaze",
+        place="bake_lower",
+        text=(
+            "For a shine, brush the top with water or a thin starch glaze "
+            "the moment it comes out."
+        ),
+        doughs=RYE,
     ),
     # --- Cool --------------------------------------------------------------
     Hint(
@@ -396,5 +627,128 @@ HINTS: tuple[Hint, ...] = (
             "Cool at least an hour before cutting, or the inside goes "
             "gummy. It is still cooking in there."
         ),
+    ),
+    Hint(
+        id="machine-shake-it-out",
+        place="cool",
+        text=(
+            "Turn the pan over and shake the loaf out. If a knead blade "
+            "came out in it, let it cool and pull it with the hook before "
+            "slicing."
+        ),
+        methods=MACHINE,
+    ),
+    Hint(
+        id="rye-rest-wrapped",
+        place="rest",
+        text=(
+            "Wrap it in a towel or paper, not plastic, and leave it on "
+            "the counter. The crumb sets and the flavour deepens over the "
+            "day."
+        ),
+        doughs=RYE,
+    ),
+    # --- The bread maker ---------------------------------------------------
+    Hint(
+        id="machine-blades-seated",
+        place="machine_load",
+        text=(
+            "Push both knead blades right down on their shafts before "
+            "anything goes in. Seated means the top of the shaft is flush "
+            "with the blade."
+        ),
+        methods=MACHINE,
+    ),
+    Hint(
+        id="machine-liquids-first",
+        place="machine_load",
+        text=(
+            "Liquids in first, then the flour, salt in one corner, yeast "
+            "last on top. A levain goes in with the liquids."
+        ),
+        more=(
+            "Water at 80 to 90°F. With a delayed start, the salt in its "
+            "corner is what keeps it off the yeast until the knead."
+        ),
+        methods=MACHINE,
+    ),
+    Hint(
+        id="machine-rye-one-rise",
+        place="machine_load",
+        text=(
+            "A mostly-rye dough wants one rise, not three. On Custom "
+            "(11), KNEAD2 at 0 and RISE2 at 1 minute put the stir-down "
+            "right after the knead and leave RISE3 as the one rise."
+        ),
+        more=(
+            "Basic kneads twice and stirs the dough down between rises, "
+            "which knocks out gas a rye cannot make again."
+        ),
+        methods=MACHINE,
+        doughs=RYE,
+    ),
+    Hint(
+        id="machine-check-the-dough",
+        place="machine_knead",
+        text=(
+            "Look in after three or four minutes of kneading. Right is "
+            "one smooth ball, slightly sticky, with the bottom of the pan "
+            "nearly clean."
+        ),
+        more=(
+            "Batter clinging to the sides: flour, a tablespoon at a time. "
+            "Dry and the machine labouring: water, a teaspoon at a time. "
+            "Let each one mix in, and only while it is kneading."
+        ),
+        explainer="machine_dough",
+        methods=MACHINE,
+        doughs=WHEAT,
+    ),
+    Hint(
+        id="machine-rye-is-a-paste",
+        place="machine_knead",
+        text=(
+            "Rye will not gather into a ball; it smears round as a paste. "
+            "Help it with a wet spatula so no dry flour is left in the "
+            "corners."
+        ),
+        methods=MACHINE,
+        doughs=RYE,
+    ),
+    Hint(
+        id="machine-lid-shut",
+        place="machine_program",
+        text=(
+            "Once the kneading is over, keep the lid shut. The heat an "
+            "open lid lets out costs the loaf its height."
+        ),
+        more=(
+            "Ten beeps during the second knead are the call for seeds, "
+            "nuts or fruit, and the one time to open it."
+        ),
+        methods=MACHINE,
+    ),
+    Hint(
+        id="machine-pull-the-blades",
+        place="machine_program",
+        text=(
+            "For a loaf with no holes in the bottom: after the stir-down, "
+            "lift the dough with wet hands, pull the blades out, and drop "
+            "it back."
+        ),
+        more=(
+            "The equipment page lists when the stir-down comes for each "
+            "program and loaf size."
+        ),
+        methods=MACHINE,
+    ),
+    Hint(
+        id="machine-out-at-the-beep",
+        place="machine_program",
+        text=(
+            "Take the pan out when it beeps. Left in, it is kept warm for "
+            "an hour and the crust steams soft."
+        ),
+        methods=MACHINE,
     ),
 )

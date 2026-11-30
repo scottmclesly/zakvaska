@@ -212,7 +212,7 @@
     {% if stage.notes %}<p class="stage-notes">{{ stage.notes }}</p>{% endif %}
     {#- Folded here: a recipe is read through, and ten stages of open
         tips would bury the method. They open on the bake's own page. -#}
-    {% with hint_list = hints.stage(stage.name) %}
+    {% with hint_list = hints.stage(stage.name, version) %}
       {% include "partials/hints.html" %}
     {% endwith %}
   </li>

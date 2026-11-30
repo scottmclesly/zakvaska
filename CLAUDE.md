@@ -65,6 +65,11 @@ Comparing jars and iterating recipes is the point, so the data must be structure
   the dismissed ids are one row in the settings table (`hints_dismissed`).
   Counter mode shows the step in hand's hints through the same partial
   (`hints_bench`): under the buttons, drawings shown outright, nothing to unfold.
+  A hint can be for one way of baking (`methods`) and one kind of dough
+  (`doughs`): `services/hints.dough_of` calls a recipe rye when half its flour
+  or more is, and a rye bake never gets the folding, shaping and poke-test
+  hints, which are wrong for it. Rye's own stages (sponge, scald, final dough)
+  are placed by name only and are never step keys, so they change no plan.
   Explainer drawings are inline SVG in `templates/partials/explainers/`, coloured
   only through the stylesheet's `.ex-*` classes so they follow the theme.
 - The drawn jar moves by one value, `Life` (`services/jars.life_of`: active, hungry,
@@ -132,12 +137,13 @@ Two install paths, both built by `.github/workflows/release.yml` on a `v*.*.*` t
 - `app/services/demo.py` fills an **empty** notebook only, through the services.
 
 ## Out of scope for v1 (planned v2 — don't build yet, but don't block them)
-Back-scheduling a bake from a target time, sensor ingest API
-(`POST /api/readings` for an ESP32 temp/humidity + ToF rise sensor).
+Sensor ingest API (`POST /api/readings` for an ESP32 temp/humidity + ToF
+rise sensor). It is the one thing left on that list.
 (The Pi is served by the Docker image now, not a systemd unit.)
 
-ntfy phone push was on that list and is **done** (see "Phone push" above).
-Rise-curve charts were pulled forward out of it too. Plots are drawn
+Three things were on it and are **done**: ntfy phone push (see "Phone push"
+above), back-scheduling a bake from a target time (the planner's "ready
+by"), and rise-curve charts. Plots are drawn
 server-side: `app/services/charts.py` works out the coordinates and the Jinja
 partials emit inline SVG. No chart library — that would mean a JS build step.
 

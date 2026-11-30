@@ -247,7 +247,8 @@ def stage_key(name: str | None) -> str | None:
         return "bake_open"
     if "bake" in places:
         return "bake"
-    if places:
+    # A place only a name leads to is not a step the plan knows: no key.
+    if places and places[0] not in hints.NAME_ONLY_PLACES:
         return places[0]
     lowered = (name or "").strip().lower()
     if lowered.startswith("mix"):

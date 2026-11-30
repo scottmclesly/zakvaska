@@ -50,7 +50,20 @@ STEP_PLACES: dict[str, tuple[str, ...]] = {
     "bake_covered": ("load", "bake"),
     "bake_open": ("bake_open",),
     "cool": ("cool",),
+    # The bread maker's own steps (the generic chain in `services.bakeplan`).
+    # When the program runs right through, its one step is the knead too.
+    "load": ("machine_load",),
+    "knead": ("machine_knead",),
+    "program": ("machine_knead", "machine_program"),
 }
+
+#: Places only a name can lead to: a rye's sponge, its scald, its paste of a
+#: final dough. `bakeplan.stage_key` gives no key for them, so writing a hint
+#: for a stage never changes how that stage is planned; the step keeps no
+#: key and is read by its name, here, like any other stage of the baker's.
+NAME_ONLY_PLACES = frozenset(
+    {"sponge", "scald", "scald_sponge", "final_dough", "bake_lower", "rest"}
+)
 
 #: A recipe's stages, and the steps of a bake started without a plan, have
 #: only a name. First match wins, so the particular come before the general:
@@ -62,6 +75,11 @@ NAME_PLACES: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = tuple(
         (r"^mix\b", ()),
         (r"levain.*(rise|peak)", ("levain_rise",)),
         (r"levain", ("levain",)),
+        # The scald stirred into the sponge is neither of the two.
+        (r"scald.*sponge", ("scald_sponge",)),
+        (r"scald|zavarka", ("scald",)),
+        (r"sponge|\bsour\b|^starter$", ("sponge",)),
+        (r"final dough", ("final_dough",)),
         (r"autolyse", ("autolyse",)),
         (r"bulk", ("bulk",)),
         (r"pre-?\s?shape|bench rest", ("preshape",)),
@@ -70,6 +88,8 @@ NAME_PLACES: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = tuple(
         (r"preheat", ("preheat",)),
         (r"bake.*(uncovered|lid off)", ("bake_open",)),
         (r"bake.*(covered|lid on|in the pot)", ("load", "bake")),
+        (r"bake.*\((lower|dry)", ("bake_lower",)),
+        (r"^rest$", ("rest",)),
         (r"^bake$", ("load", "bake", "bake_open")),
         (r"^cool\b", ("cool",)),
     )
@@ -131,14 +151,39 @@ _NAME_ICONS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
 def icon_for(step_key: str | None, name: str | None) -> str:
     """The glyph for a step or a stage; "" when it is none we can name."""
     places = places_for(step_key, name)
-    if places:
-        return PLACE_ICONS.get(places[0], "")
+    if places and places[0] in PLACE_ICONS:
+        return PLACE_ICONS[places[0]]
     if step_key and step_key in _KEY_ICONS:
         return _KEY_ICONS[step_key]
     for pattern, found in _NAME_ICONS:
         if name and pattern.search(name.strip()):
             return found
     return ""
+
+
+# --- What kind of dough it is --------------------------------------------
+
+_RYE_FLOUR = re.compile(r"rye|pumpernickel", re.I)
+
+
+def dough_of(version) -> str | None:
+    """"rye" or "wheat", from a recipe version's flour; None if it has none.
+
+    Rye when half the flour or more is rye. That is the line where the dough
+    stops being something you fold, tension and poke and becomes a paste you
+    smooth with a wet hand, which is the only difference the hints care
+    about. A deli rye at a fifth rye is a wheat dough and is handled as one.
+    """
+    lines = [
+        one
+        for one in (getattr(version, "ingredients", None) or ())
+        if getattr(one.role, "value", one.role) == "flour"
+    ]
+    total = sum(one.baker_pct for one in lines)
+    if not total:
+        return None
+    rye = sum(one.baker_pct for one in lines if _RYE_FLOUR.search(one.name))
+    return "rye" if rye * 2 >= total else "wheat"
 
 
 # --- What has been put away ---------------------------------------------
@@ -187,8 +232,16 @@ class HintBook:
             self._dismissed = dismissed(self.session)
         return self._dismissed
 
-    def at(self, places: Iterable[str], method: str | None = None) -> list[Hint]:
-        """Hints for these places, in the order the data lists them."""
+    def at(
+        self,
+        places: Iterable[str],
+        method: str | None = None,
+        dough: str | None = None,
+    ) -> list[Hint]:
+        """Hints for these places, in the order the data lists them.
+
+        A method or a dough that is not known rules nothing out.
+        """
         wanted = tuple(places)
         return [
             hint
@@ -196,18 +249,21 @@ class HintBook:
             if hint.place in wanted
             and hint.id not in self.put_away
             and (not hint.methods or method is None or method in hint.methods)
+            and (not hint.doughs or dough is None or dough in hint.doughs)
         ]
 
     def step(self, log, bake=None) -> list[Hint]:
         """For one step on a bake's running sheet."""
         method = bake.method.value if bake is not None else None
         return self.at(
-            places_for(getattr(log, "step_key", None), log.name), method
+            places_for(getattr(log, "step_key", None), log.name),
+            method,
+            dough_of(getattr(bake, "version", None)),
         )
 
-    def stage(self, name: str) -> list[Hint]:
+    def stage(self, name: str, version=None) -> list[Hint]:
         """For one stage of a recipe, which has no method yet."""
-        return self.at(places_for(None, name))
+        return self.at(places_for(None, name), dough=dough_of(version))
 
     def jar(self, jar, now: datetime) -> list[Hint]:
         """For a jar's own page."""
