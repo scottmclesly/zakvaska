@@ -7,6 +7,31 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.3.0] - 2026-11-30
+
+Rye and the bread maker get tips of their own, and a rye is no longer
+told to fold.
+
+### New
+
+- **Tips for rye.** A rye's own steps now have something said about them:
+  the sponge, the scald, the scald-sponge, the final dough, bulk, shaping,
+  the proof, the bake and the day of rest. They leave times and
+  temperatures to the recipe.
+- **Tips for the bread maker**, from the West Bend manual: seating the
+  blades, the order things go in, checking the dough during the knead,
+  keeping the lid shut, pulling the blades, and taking the pan out at the
+  beep.
+- **Three new drawings:** making a scald, a rye proof read from its top,
+  and the dough a few minutes into the machine's knead.
+
+### Changed
+
+- **A rye bake gets rye advice.** A recipe with half its flour or more in
+  rye no longer shows the folding, shaping, banneton and poke-test tips,
+  which are for wheat, and a rye bulk started from now on has no fold
+  reminders.
+
 ## [1.2.0] - 2026-11-29
 
 Counter mode now teaches: the step in hand brings its tips and drawings
