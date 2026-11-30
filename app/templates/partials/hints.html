@@ -4,6 +4,11 @@
    Optionally:
      hints_label   what the fold is called; default "Tips"
      hints_open    true to start unfolded — the step in hand, say
+     hints_bench   true for counter mode: nothing folded away, and a drawing
+                   shown outright, because the hands that would unfold it
+                   are in the dough
+     hints_keep    with hints_bench, an id to keep the aside by, so a region
+                   refreshing around it does not shut what was opened
 
    Draws nothing at all when there is nothing to say, so a page can include
    it unconditionally. A hint never stands between you and a button: it is a
@@ -11,8 +16,8 @@
    wording lives in app/data/hints.py, not here.
 #}
 {%- if hint_list %}
-<details class="hints"{% if hints_open %} open{% endif %}>
-  <summary>
+{%- set bench = hints_bench | default(false) %}
+{%- set mark %}
     <span class="hints-mark" aria-hidden="true">
       {#- a baker's thumbprint of flour: a small bulb -#}
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
@@ -21,17 +26,33 @@
         <path d="M6.5 14h3"/>
       </svg>
     </span>
+{%- endset %}
+{%- if bench %}
+<aside class="hints hints-bench" aria-label="{{ hints_label or "Tips" }}"
+       {%- if hints_keep %} id="{{ hints_keep }}" hx-preserve{% endif %}>
+  <h3 class="hints-title">{{ mark }}
+    {{ hints_label or "Tips" }}
+  </h3>
+{%- else %}
+<details class="hints"{% if hints_open %} open{% endif %}>
+  <summary>{{ mark }}
     {{ hints_label or "Tips" }}
     <span class="hints-count">{{ hint_list | length }}</span>
   </summary>
+{%- endif %}
   <ul class="hint-list">
     {%- for hint in hint_list %}
-    <li class="hint" id="hint-{{ hint.id }}">
+    {#- No id at the counter: the same hint is on the sheet underneath. -#}
+    <li class="hint"{% if not bench %} id="hint-{{ hint.id }}"{% endif %}>
       <p class="hint-text">{{ hint.text }}</p>
-      {%- if hint.more or hint.explainer %}
+      {%- set folded_drawing = hint.explainer and not bench %}
+      {%- if hint.explainer and bench %}
+      {% include "partials/explainers/" ~ hint.explainer ~ ".html" %}
+      {%- endif %}
+      {%- if hint.more or folded_drawing %}
       <details class="hint-more">
-        <summary>{{ "Show me" if hint.explainer else "More" }}</summary>
-        {%- if hint.explainer %}
+        <summary>{{ "Show me" if folded_drawing else "More" }}</summary>
+        {%- if folded_drawing %}
         {% include "partials/explainers/" ~ hint.explainer ~ ".html" %}
         {%- endif %}
         {%- if hint.more %}<p>{{ hint.more }}</p>{% endif %}
@@ -48,5 +69,5 @@
     </li>
     {%- endfor %}
   </ul>
-</details>
+{% if bench %}</aside>{% else %}</details>{% endif %}
 {%- endif %}

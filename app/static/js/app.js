@@ -378,10 +378,21 @@ document.addEventListener("input", (event) => {
     if (root.classList.contains("counter-mode")) awake();
   });
 
+  // The counter is inside the region that refreshes, so each refresh puts a
+  // new one in its place, scrolled to the top. If you had scrolled down to a
+  // drawing, that is where you should still be.
+  var scrolled = 0;
+  document.addEventListener("htmx:beforeSwap", function () {
+    var counter = document.querySelector(".counter");
+    scrolled = counter ? counter.scrollTop : 0;
+  });
+
   function reveal() {
     document.querySelectorAll("[data-counter-on]").forEach(function (button) {
       button.hidden = false;
     });
+    var counter = document.querySelector(".counter");
+    if (counter && scrolled) counter.scrollTop = scrolled;
     // Nothing to show on this page: do not leave a blank screen behind.
     if (root.classList.contains("counter-mode") && !document.querySelector(".counter")) {
       set(false);

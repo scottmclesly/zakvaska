@@ -63,6 +63,8 @@ Comparing jars and iterating recipes is the point, so the data must be structure
   include `partials/hints.html` and never carry hint wording themselves. A hint is
   one or two lines, never blocks a step, and is dismissed for good with "Got it":
   the dismissed ids are one row in the settings table (`hints_dismissed`).
+  Counter mode shows the step in hand's hints through the same partial
+  (`hints_bench`): under the buttons, drawings shown outright, nothing to unfold.
   Explainer drawings are inline SVG in `templates/partials/explainers/`, coloured
   only through the stylesheet's `.ex-*` classes so they follow the theme.
 - The drawn jar moves by one value, `Life` (`services/jars.life_of`: active, hungry,

@@ -7,6 +7,7 @@ is no migration and nothing is written by merely looking at a page.
 
 from __future__ import annotations
 
+import html
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.data.hints import HINTS, PLACES
+from app.services.hints import BY_ID
 from app.models.enums import BakeMethod, JarOrigin, JarState
 from app.models.setting import Setting
 from app.services import hints as hint_service
@@ -333,3 +335,97 @@ class TestStepGlyphs:
         )
         for name in wanted:
             assert f'"{name}":' in drawn, name
+
+
+# --- Counter mode ---------------------------------------------------------
+# The phone propped against the flour bin shows one step. Its hints and
+# drawings belong there more than anywhere: that is the screen being looked
+# at while the hands are busy.
+
+
+def _counter(page: str) -> str:
+    """The counter's own markup, out of a bake's page."""
+    start = page.index('<section class="counter"')
+    return html.unescape(page[start:page.index("</section>", start)])
+
+
+class TestCounterMode:
+    def _at_the_levain_rise(self, client, session):
+        from tests.test_follow_routes import _logs, _release, _start
+
+        url = _start(client, session)
+        build = _logs(session, url)[0]
+        assert build.step_key == "levain"
+        client.post(f"{url}/stages/{build.id}/start")
+        client.post(f"{url}/stages/{build.id}/end")
+        _release(session)
+        rise = _logs(session, url)[1]
+        assert rise.step_key == "levain_rise"
+        return url, rise
+
+    def test_the_step_in_hand_brings_its_hints(self, client, session):
+        from tests.test_follow_routes import _start
+
+        counter = _counter(client.get(_start(client, session)).text)
+
+        for hint in hint_service.HintBook(session).at(["levain"]):
+            assert hint.text[:40] in counter
+        assert "Tips for this step" in counter
+        assert counter.count("<aside") == counter.count("</aside>") == 1
+
+    def test_a_drawing_is_out_in_the_open_not_behind_a_tap(self, client, session):
+        url, _ = self._at_the_levain_rise(client, session)
+
+        counter = _counter(client.get(url).text)
+
+        assert 'class="explainer"' in counter
+        assert "Show me" not in counter
+        # The sheet underneath still folds it away.
+        assert "Show me" in client.get(url).text
+
+    def test_it_is_only_the_hints_of_that_step(self, client, session):
+        url, _ = self._at_the_levain_rise(client, session)
+
+        counter = _counter(client.get(url).text)
+
+        assert BY_ID["levain-ready"].text[:40] in counter
+        assert BY_ID["levain-pick-the-temperature"].text[:40] not in counter
+        assert BY_ID["bulk-one-set"].text[:40] not in counter
+
+    def test_the_tips_never_come_before_the_button(self, client, session):
+        from tests.test_follow_routes import _start
+
+        counter = _counter(client.get(_start(client, session)).text)
+
+        assert counter.index("counter-go") < counter.index("hints-bench")
+        assert counter.index("data-counter-off") < counter.index("hints-bench")
+
+    def test_a_hint_keeps_one_id_on_the_page(self, client, session):
+        url, _ = self._at_the_levain_rise(client, session)
+
+        assert client.get(url).text.count('id="hint-levain-ready"') == 1
+
+    def test_got_it_puts_it_away_at_the_counter_too(self, client, session):
+        url, _ = self._at_the_levain_rise(client, session)
+        client.post("/hints/levain-ready/dismiss")
+
+        counter = _counter(client.get(url).text)
+
+        assert "hints-bench" not in counter
+        assert 'class="explainer"' not in counter
+        assert "</aside>" not in counter
+
+    def test_a_refresh_leaves_the_tips_as_they_were_left(self, client, session):
+        # Kept by the step's id: what was opened stays open while the step
+        # is the same one, and a new step brings its own.
+        url, rise = self._at_the_levain_rise(client, session)
+
+        counter = _counter(client.get(url).text)
+
+        assert f'id="counter-tips-{rise.id}" hx-preserve' in counter
+
+    def test_the_counter_stays_where_it_was_scrolled_to(self):
+        script = Path("app/static/js/app.js").read_text()
+
+        assert "htmx:beforeSwap" in script
+        assert "counter.scrollTop = scrolled" in script

@@ -190,5 +190,16 @@
   <button class="btn btn-secondary counter-off" type="button" data-counter-off>
     Back to the whole page
   </button>
+
+  {#- What a first loaf taught about this step, with its drawings out in the
+      open: this is the screen you look at with dough on your hands. Under
+      the buttons, so it never pushes one off the screen. Kept by the step's
+      id through the region's refreshes, so a "More" you opened stays open
+      until the step itself changes. -#}
+  {% with hint_list = hints.step(step, bake), hints_bench = true,
+          hints_keep = "counter-tips-" ~ step.id,
+          hints_label = "Tips for this step" %}
+    {% include "partials/hints.html" %}
+  {% endwith %}
 </section>
 {% endif %}

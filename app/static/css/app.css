@@ -4034,7 +4034,6 @@ table.steps tr.is-clash td {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: clamp(var(--s-3), 2.5vh, var(--s-6));
   padding:
     max(var(--s-5), env(safe-area-inset-top)) var(--s-5)
@@ -4045,6 +4044,11 @@ table.steps tr.is-clash td {
   color: var(--ink);
 }
 .counter > * { margin: 0; max-width: 28ch; }
+/* Centred while it fits; once the tips make it taller than the window it
+   starts at the top and scrolls, which centring the flex line would not
+   allow — the step's name would be cut off above the fold. */
+.counter > :first-child { margin-top: auto; }
+.counter > :last-child { margin-bottom: auto; }
 .counter-what {
   color: var(--accent);
   font-size: clamp(var(--text-md), 3.5vmin, 1.75rem);
@@ -4078,6 +4082,33 @@ table.steps tr.is-clash td {
 .counter-then { font-size: clamp(var(--text-md), 3vmin, 1.5rem); color: var(--ink-soft); max-width: 40ch; }
 .counter-then strong { color: var(--ink); }
 .counter-off { margin-top: var(--s-2); }
+
+/* The step's tips, under the buttons (partials/hints.html, `hints_bench`).
+   Nothing is folded but the longer "More": a drawing you have to tap for
+   is no use to floury hands. Read from the bench, so the words are bigger
+   than on the sheet. */
+.counter > .hints-bench {
+  width: min(100%, 44rem);
+  max-width: none;
+  padding: var(--s-2) var(--s-4);
+  text-align: left;
+}
+.hints-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--tap-sm);
+  margin: 0;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+.hint > .explainer { grid-column: 1 / -1; }
+.counter .hint { padding: var(--s-3) 0; }
+.counter .hint-text { font-size: clamp(var(--text-md), 2.6vmin, 1.375rem); max-width: none; }
+.counter .hint-more > p { font-size: clamp(var(--text-sm), 2.2vmin, 1.125rem); max-width: none; }
+.counter .ex-frame svg { max-width: 260px; }
+.counter .ex-frame p { font-size: clamp(var(--text-sm), 2vmin, 1.0625rem); }
 
 /* The levain question. Asked once, and then it is a fact about the jar. */
 .peak-ask {
