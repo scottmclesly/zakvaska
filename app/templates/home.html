@@ -169,6 +169,12 @@
 {% endif %}
 {% endif %}
 
+{#- The kitchen scale's last reading, once it has sent one. A weight of
+    who knows what, so it reads as a total: never in cups. -#}
+{% if scale %}
+<p class="muted small" id="scale-latest" {{ live("/", "#scale-latest") }}>Scale: {{ scale.grams | weigh_total(weight_unit) }} · {{ scale.received_at | since(now) }}</p>
+{% endif %}
+
 {% if archived %}
 <h2 class="section-title">Put away</h2>
 {% with shelf_jars = archived, shelf_class = "shelf-put-away", dusty = true,

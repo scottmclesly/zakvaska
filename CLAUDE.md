@@ -138,7 +138,8 @@ Two install paths, both built by `.github/workflows/release.yml` on a `v*.*.*` t
 
 ## Out of scope for v1 (planned v2 — don't build yet, but don't block them)
 Sensor ingest API (`POST /api/readings` for an ESP32 temp/humidity + ToF
-rise sensor). It is the one thing left on that list.
+rise sensor). It is the one thing left on that list. The kitchen scale's
+ingest below is a separate, smaller thing and **is** built.
 (The Pi is served by the Docker image now, not a systemd unit.)
 
 Three things were on it and are **done**: ntfy phone push (see "Phone push"
@@ -146,6 +147,24 @@ above), back-scheduling a bake from a target time (the planner's "ready
 by"), and rise-curve charts. Plots are drawn
 server-side: `app/services/charts.py` works out the coordinates and the Jinja
 partials emit inline SVG. No chart library — that would mean a JS build step.
+
+**Scale ingest** (built): an ESP32 counter node reads a BLE kitchen scale and a
+bridge posts each event as JSON to `POST /api/sensors/scale`:
+`{"type":"weight","g":518.0,"stable":true,"ts":123456}` or `{"type":"tare"}`,
+either with an optional `"device"`. `g` is grams; `ts` is the node's
+milliseconds since boot, **not** a time of day, so the time that counts is the
+server's own UTC `received_at`. Anything else is a 422. Events are rows of
+`scale_event` (`app/models/scale_event.py`), the checking and the queries are in
+`app/services/scale.py`, the routes in `app/routes/sensors.py`.
+`GET /api/sensors/scale/latest` answers the newest weight and the last tare;
+the home page shows the newest weight on one quiet line, through `weigh_total`
+(never cups: nobody knows what is on the scale), and only once there is one.
+Nothing else reads these yet, and the endpoint has no authentication, like the
+rest of the app on the LAN.
+The node's firmware is `firmware/counter-node/` (PlatformIO, with its own
+toolchain directory and tests; nothing under `app/` knows it exists), the
+serial-to-HTTP bridge is `tools/counter-bridge/`, and the scale's protocol is
+`docs/cosori-protocol.md`. None of the three is part of a release.
 
 The original v1 plan and its acceptance checks are in `docs/dev/TODO-v1.md` (all done).
 Commit at the end of each piece of work, and stop to ask if anything is ambiguous.

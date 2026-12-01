@@ -14,6 +14,7 @@ from app.services import (
     followalong,
     jars as jar_service,
     plan as plan_service,
+    scale as scale_service,
 )
 from app.templates_env import render
 
@@ -61,6 +62,8 @@ def home(request: Request, ctx: Ctx) -> HTMLResponse:
             "ribbon": feeding_ribbon,
             "plans": plans,
             "underway": underway,
+            # The scale's last word, once it has said anything at all.
+            "scale": scale_service.latest_weight(ctx.session),
             # Offered on the empty shelf only, and only until the first jar.
             "demo_offer": not cards and demo_service.can_load(ctx.session),
             "archived": [
