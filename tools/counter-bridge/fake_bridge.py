@@ -125,6 +125,12 @@ class Baker:
             elif self.once("pour-b"):
                 # Read the target again: the flour may have been scaled.
                 scale.add(target - target * 0.6 + over, over=3.0)
+            elif args.fidget == name:
+                # A hand that will not keep still: the weight never settles,
+                # so the step stays up to be looked at.
+                self.flip = -getattr(self, "flip", 1)
+                scale.add(self.flip, over=0.2)
+                self.wait_until = scale.t + 0.5
         elif name == "mix":
             if self.once("spoon-in"):
                 scale.wobble_g = 5.0
@@ -150,6 +156,8 @@ def main() -> None:
     ap.add_argument("--scale-flour", action="store_true", help="with --press: take the offer to scale the flour")
     ap.add_argument("--lift-in", choices=["water", "flour"], help="lift the jar part way through this step")
     ap.add_argument("--sleep-in", choices=["water", "flour"], help="let the scale switch off part way through")
+    ap.add_argument("--fidget", choices=["water", "flour"],
+                    help="after pouring in this step, keep the weight twitching so it never settles")
     ap.add_argument("--hold", help="stop acting when this step is reached (the scale keeps reading)")
     ap.add_argument("--hold-after", type=int, default=0, help="with --hold: do this many things in that step first")
     ap.add_argument("--press", action="store_true", help="press Done and Save as well")

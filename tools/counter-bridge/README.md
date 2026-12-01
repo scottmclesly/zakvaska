@@ -10,9 +10,26 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
 It finds the board by its USB id, posts each `weight` and `tare` to
-`POST /api/sensors/scale`, and holds events in memory while Zakvaska is not
+`POST /api/sensors/scale`, the live weight to `POST /api/sensors/scale/live`
+(passing a `tare` in the answer back to the scale), and holds events in memory while Zakvaska is not
 running. If more than one Espressif board is plugged in it stops and asks for
 `--port`, because they all look alike.
+
+## Trying the feeding station with no scale
+
+`fake_bridge.py` is a simulated scale and a pair of hands. It posts live
+readings exactly as the real bridge does and plays the baker, doing what
+each step of the feeding station asks for:
+
+```bash
+python fake_bridge.py --url http://127.0.0.1:8421            # then pick a jar on /station
+python fake_bridge.py --url http://127.0.0.1:8421 --press    # presses Done and Save too
+python fake_bridge.py --overshoot 12 --lift-in water --sleep-in flour
+```
+
+It needs only Python. The scale itself is `scale_sim.py`, which the app's
+tests drive too. Stop the real bridge first if it is posting to the same
+Zakvaska: two scales at once make no sense to it.
 
 ## Running it all the time
 

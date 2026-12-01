@@ -15,6 +15,9 @@
 .st-tick { fill: none; stroke: var(--ok); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
 
 /* --- The flow, full screen ------------------------------------------------ */
+/* The script shows and hides the parts a step uses with `hidden`, which a
+   `display` set further down would otherwise override. */
+.station [hidden] { display: none !important; }
 .station[data-mode="feed"] {
   --st-zone: var(--accent);
   position: fixed;
@@ -57,6 +60,8 @@
 @media (min-aspect-ratio: 11/10) {
   .st-stage { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
 }
+/* A card with nothing beside it (Mix has no gauge) takes the middle. */
+.st-stage:not(:has(> .st-meter:not([hidden]), > .st-summary:not([hidden]))) { grid-template-columns: 1fr; }
 
 .st-card { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); max-width: 34rem; }
 .st-art { width: clamp(7rem, 26vmin, 16rem); }
