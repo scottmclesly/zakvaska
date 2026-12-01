@@ -1,0 +1,6 @@
+# captures hold the scale's MAC and serial, and scans list every device nearby
+.venv/
+__pycache__/
+*.jsonl
+*.json
+*.out
