@@ -105,3 +105,11 @@ class TestOutbox:
         fail["with"] = None
         box.add({"n": 2})
         assert sent == [{"n": 2}]
+
+
+def test_status_heartbeats_differ_only_by_time():
+    a = bridge.status_key('{"type":"status","state":"scanning","ts":10378}')
+    b = bridge.status_key('{"type":"status","state":"scanning","ts":20383}')
+    c = bridge.status_key('{"type":"status","state":"ready","ts":20390}')
+    assert a == b != c
+    assert bridge.status_key("ESP-ROM:esp32s3-20210327\r\n") == "ESP-ROM:esp32s3-20210327"

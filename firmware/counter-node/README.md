@@ -15,12 +15,12 @@ The scale's protocol is in [`docs/cosori-protocol.md`](../../docs/cosori-protoco
 |---|---|
 | Protocol code (`lib/vsv3/`) | 26 host tests pass, and two real captures replay through it with no undecodable frame |
 | Builds | `esp32c3`, `esp32c6`, `esp32s3`, each with and without Wi-Fi |
-| Run on a board | **not yet**: no ESP32-C3 was attached when this was written |
+| Run on a board | flashed to an ESP32-S3 on 2026-11-30: boots, passes its crypto self-test, scans. Not yet seen connecting to the scale. |
 | Bridge to Zakvaska | tested end to end with a simulated board |
 
-The first flash is therefore the first time the BLE side (scan, connect,
-subscribe, write) runs at all. The firmware checks its own crypto at boot and
-says so in its first line: `"selftest":"ok"`.
+The connect, subscribe and write half of the BLE code runs for the first time
+when the scale next wakes near the board. The firmware checks its own crypto at
+boot and says so in its first line: `"selftest":"ok"`.
 
 ## Build and flash
 
