@@ -21,11 +21,20 @@ is not running: events that could not be delivered wait in memory (the newest
 held: one that could not be delivered is already out of date.
 
 The board is found by its USB id. Every ESP32-C3, C6 and S3 with native USB has
-the same id, so if several are plugged in, name the one you mean with --port.
+the same id, so with several plugged in each is asked who it is: a node says
+its name when its port is opened ("counter-node", "box-node"), and --node says
+which one this bridge is for.
+
+    python bridge.py --node box-node       # the proofing box, when it has no Wi-Fi
+
+The box node normally posts to Zakvaska itself, over Wi-Fi. Plugged in instead,
+its readings and its photographs (sent as numbered pieces and checked on
+arrival) are forwarded here the same way.
 """
 from __future__ import annotations
 
 import argparse
+import base64
 import collections
 import json
 import re
@@ -33,27 +42,78 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import zlib
 
 ESPRESSIF_VID, USB_JTAG_SERIAL_PID = 0x303A, 0x1001
 FORWARDED = ("weight", "tare")
 
 
-def find_port(ports=None) -> str | None:
-    """The serial port of the one attached Espressif board, or None.
-
-    Raises LookupError when there are several: guessing could mean reading the
-    wrong board for hours.
-    """
+def candidates(ports=None) -> list[str]:
+    """The serial ports of the attached Espressif boards."""
     if ports is None:
         from serial.tools import list_ports
         ports = list_ports.comports()
     ours = sorted(p.device for p in ports if (p.vid, p.pid) == (ESPRESSIF_VID, USB_JTAG_SERIAL_PID))
     # macOS lists each port twice; the cu. one does not wait for a carrier.
     callout = [d for d in ours if "/cu." in d]
-    ours = callout or ours
-    if len(ours) > 1:
+    return callout or ours
+
+
+def node_name(line: str) -> str | None:
+    """Who a board says it is, from one of its lines, or None."""
+    line = line.strip()
+    if not line.startswith("{"):
+        return None
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        return None
+    name = obj.get("node") if isinstance(obj, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
+def ask_name(port: str, seconds: float = 6.0) -> str | None:
+    """Open a port and wait for the board to say its name. Opening the port
+    restarts the board, and a node's first line says who it is."""
+    import serial
+    ser = serial.Serial()
+    ser.port, ser.baudrate, ser.timeout = port, 115200, 0.5
+    ser.dtr = ser.rts = False
+    try:
+        ser.open()
+    except Exception:  # noqa: BLE001 - busy, or gone: not ours to read
+        return None
+    try:
+        buf, end = b"", time.monotonic() + seconds
+        while time.monotonic() < end:
+            buf += ser.read(256)
+            *lines, buf = buf.split(b"\n")
+            for raw in lines:
+                name = node_name(raw.decode("utf-8", "replace"))
+                if name:
+                    return name
+        return None
+    finally:
+        ser.close()
+
+
+def find_port(ports=None, node: str | None = None, ask=ask_name) -> str | None:
+    """The serial port of the board this bridge is for, or None.
+
+    One board attached is taken to be it. With several, each is asked its
+    name and the one called `node` is chosen. Raises LookupError when that
+    does not settle it: guessing could mean reading the wrong board for hours.
+    """
+    ours = candidates(ports)
+    if len(ours) <= 1:
+        return ours[0] if ours else None
+    if node is None:
         raise LookupError("several Espressif boards attached: " + ", ".join(ours) + " (choose one with --port)")
-    return ours[0] if ours else None
+    named = [port for port in ours if ask(port) == node]
+    if len(named) == 1:
+        return named[0]
+    raise LookupError(f"{len(ours)} Espressif boards attached and {len(named)} of them say they are "
+                      f"{node}: " + ", ".join(ours) + " (choose one with --port)")
 
 
 def parse_line(line: str, device: str | None = None) -> dict | None:
@@ -110,6 +170,83 @@ def live_payload(line: str) -> dict | None:
     if obj.get("type") == "food" and isinstance(obj.get("name"), str):
         return {"food": obj["name"]}
     return None
+
+
+def box_payload(line: str) -> dict | None:
+    """A reading from the proofing box -> the body for /api/sensors/box."""
+    line = line.strip()
+    if not line.startswith("{"):
+        return None
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(obj, dict) or obj.get("type") != "box":
+        return None
+    body = {k: obj[k] for k in ("device", "ts", "air_c", "rh", "probes") if k in obj}
+    return body if ("air_c" in body or body.get("probes")) else None
+
+
+class ImageAssembler:
+    """Puts a photograph back together from the box node's serial lines.
+
+    `{"type":"image","id":7,"bytes":N,"chunks":K}`, then K
+    `{"type":"chunk","id":7,"i":k,"b64":"..."}` in any company (other lines
+    come between them), then `{"type":"image_end","id":7,"crc":"..."}`. Only
+    a photograph that is all there, the right length, and matches its
+    checksum is handed on; anything else is dropped and said."""
+
+    MAX_BYTES = 8 * 1024 * 1024
+
+    def __init__(self, log=print):
+        self.log = log
+        self.id = None
+        self.size = self.count = 0
+        self.parts: dict[int, bytes] = {}
+
+    def feed(self, line: str) -> bytes | None:
+        """One line. Returns a whole JPEG when this line completes one."""
+        line = line.strip()
+        if not line.startswith('{"type":"image') and not line.startswith('{"type":"chunk'):
+            return None
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            return None
+        kind = obj.get("type")
+        if kind == "image":
+            if not all(isinstance(obj.get(k), int) for k in ("id", "bytes", "chunks")):
+                return None
+            if not 0 < obj["bytes"] <= self.MAX_BYTES:
+                self.id = None
+                return None
+            self.id, self.size, self.count, self.parts = obj["id"], obj["bytes"], obj["chunks"], {}
+        elif kind == "chunk" and obj.get("id") == self.id and isinstance(obj.get("i"), int):
+            try:
+                self.parts[obj["i"]] = base64.b64decode(obj.get("b64", ""), validate=True)
+            except (ValueError, TypeError):
+                pass  # a damaged piece: the photograph will fail its checks
+        elif kind == "image_end" and obj.get("id") == self.id and self.id is not None:
+            data = b"".join(self.parts.get(i, b"") for i in range(self.count))
+            whole = len(self.parts) == self.count and len(data) == self.size
+            sound = whole and f"{zlib.crc32(data) & 0xFFFFFFFF:08x}" == obj.get("crc")
+            self.id, self.parts = None, {}
+            if sound:
+                return data
+            self.log("a photograph arrived damaged and was dropped")
+        return None
+
+
+def post_image(url: str, data: bytes, device: str, timeout: float = 20.0) -> None:
+    req = urllib.request.Request(url, data=data, method="POST",
+                                 headers={"Content-Type": "image/jpeg", "X-Device": device})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            resp.read()
+    except urllib.error.HTTPError as e:
+        raise ValueError(f"HTTP {e.code}") from e
+    except urllib.error.URLError as e:
+        raise OSError(str(e.reason)) from e
 
 
 def tag_payload(line: str) -> dict | None:
@@ -291,11 +428,15 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default="http://127.0.0.1:8420", help="where Zakvaska is listening")
     ap.add_argument("--port", help="serial port (default: the attached Espressif board)")
-    ap.add_argument("--device", default="counter-node", help="name stored with each event")
+    ap.add_argument("--node", default="counter-node", choices=["counter-node", "box-node"],
+                    help="which board this bridge is for, when more than one is plugged in")
+    ap.add_argument("--device", default=None, help="name stored with each event (default: the node's)")
     ap.add_argument("--dry-run", action="store_true", help="print events instead of posting them")
     ap.add_argument("--verbose", action="store_true", help="also print the board's status lines")
     args = ap.parse_args()
+    args.device = args.device or args.node
     endpoint = args.url.rstrip("/") + "/api/sensors/scale"
+    box_url = args.url.rstrip("/") + "/api/sensors/box"
 
     def log(msg: str) -> None:
         print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
@@ -308,6 +449,9 @@ def main() -> None:
         lambda p: post(args.url.rstrip("/") + "/api/sensors/tag", p, timeout=2.0))
     tags = LiveLink(tag_send, log=lambda m: log(m.replace("live readings", "tags")))
 
+    box = LiveLink((lambda p: {}) if args.dry_run else (lambda p: post(box_url, p, timeout=3.0)),
+                   log=lambda m: log(m.replace("live readings", "box readings")))
+    images = ImageAssembler(log=log)
     last_status = [None]
 
     def on_line(line: str | None, write=None) -> None:
@@ -321,6 +465,21 @@ def main() -> None:
                     write_line(write, command)
             if "g" in moving:
                 return  # five a second: not for the log
+        reading = box_payload(line)
+        if reading is not None:
+            box.push(reading)
+            return
+        photograph = images.feed(line)
+        if photograph is not None:
+            log(f"-> a photograph, {len(photograph)} bytes")
+            if not args.dry_run:
+                try:
+                    post_image(box_url + "/image", photograph, args.device)
+                except (OSError, ValueError) as e:
+                    log(f"photograph not delivered ({e})")
+            return
+        if line.startswith('{"type":"chunk"') or line.startswith('{"type":"image'):
+            return  # a piece of a photograph: not for the log
         tag = tag_payload(line)
         if tag is not None:
             answer_for = tag.get("uid", "the reader")
@@ -342,7 +501,7 @@ def main() -> None:
     waiting = False
     while True:
         try:
-            port = args.port or find_port()
+            port = args.port or find_port(node=args.node)
         except LookupError as e:
             sys.exit(str(e))
         if not port:

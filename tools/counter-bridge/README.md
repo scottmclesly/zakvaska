@@ -32,6 +32,27 @@ It needs only Python. The scale itself is `scale_sim.py`, which the app's
 tests drive too. Stop the real bridge first if it is posting to the same
 Zakvaska: two scales at once make no sense to it.
 
+## The box node, and two boards at once
+
+The proofing box's node (`firmware/box-node/`) normally posts to Zakvaska
+itself over Wi-Fi. Plugged into this computer instead (built with
+`-DUSE_WIFI=0`), the same bridge carries it:
+
+```bash
+python bridge.py --node box-node --url http://127.0.0.1:8420
+```
+
+Its readings go to `/api/sensors/box`; its photographs arrive as numbered
+pieces, are put back together, checked against their CRC-32 and posted to
+`/api/sensors/box/image`. A photograph with a piece missing or damaged is
+dropped and said, never posted.
+
+Every Espressif board with native USB has the same USB id. With one plugged
+in, it is taken to be the one. With several, each is asked who it is (a node
+says its name in its first line) and `--node` picks; if that does not settle
+it the bridge stops and asks for `--port`, because reading the wrong board
+for hours is worse than not starting.
+
 ## Running it all the time
 
 ```bash

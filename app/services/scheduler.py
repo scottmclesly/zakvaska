@@ -17,7 +17,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from app.config import get_settings
 from app.db import get_sessionmaker
 from app.models.base import utcnow
-from app.services import alerts, push
+from app.services import alerts, heater, push
 
 log = logging.getLogger("zakvaska.alerts")
 
@@ -43,6 +43,7 @@ def reconcile_now() -> alerts.ReconcileResult:
         else:
             session.rollback()
         _push(session)
+        _heater(session)
         return result
 
 
@@ -62,6 +63,21 @@ def _push(session) -> None:
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         log.warning("phone push skipped: %s", type(exc).__name__)
+
+
+def _heater(session) -> None:
+    """Run the proofing box's thermostat, if that is switched on.
+
+    Last and on its own, as the push is: `heater.tick` catches what a plug
+    can do wrong, and this catches everything else, so no heater can stop
+    an alert. It writes nothing, so there is nothing to commit.
+    """
+    try:
+        heater.tick(session, utcnow())
+    except Exception as exc:  # noqa: BLE001
+        log.warning("heater skipped: %s", type(exc).__name__)
+    finally:
+        session.rollback()
 
 
 def start() -> BackgroundScheduler | None:

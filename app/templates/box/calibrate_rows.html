@@ -1,0 +1,36 @@
+{#- The ice-bath table. On its own so the page can refresh it every few
+    seconds while the probes settle. Expects `probes` (routes/box._probe_rows). -#}
+<div id="box-calibrate-rows" hx-get="/box/calibrate/readings" hx-trigger="every 5s" hx-swap="outerHTML">
+  {% if probes %}
+  <table class="box-probes">
+    <thead><tr><th>Probe</th><th>Reads, uncorrected</th><th>Offset now</th><th>In the ice?</th><th></th></tr></thead>
+    <tbody>
+    {%- for row in probes %}
+    <tr>
+      <td>{{ row.probe.label or row.probe.rom }}</td>
+      <td>{% if row.bath.raw_c is not none %}<strong>{{ "%.2f" | format(row.bath.raw_c) }} °C</strong>
+          <span class="muted small">over {{ row.bath.samples }} readings</span>
+          {%- else %}<span class="muted">quiet</span>{% endif %}</td>
+      <td>{{ "%+.2f" | format(row.probe.offset_c) }} °C
+          {%- if row.probe.calibrated_at %} <span class="muted small">set {{ row.probe.calibrated_at | since(now) }}</span>
+          {%- else %} <span class="muted small">never set</span>{% endif %}</td>
+      <td>{% if row.bath.ready %}<span class="box-ok">steady at freezing: would set {{ "%+.2f" | format(row.bath.offset_c) }} °C</span>
+          {%- elif row.bath.raw_c is none %}<span class="muted">no readings</span>
+          {%- elif not row.bath.near_freezing %}<span class="muted">not in ice</span>
+          {%- else %}<span class="muted">settling…</span>{% endif %}</td>
+      <td>
+        <form method="post" action="/box/calibrate/{{ row.probe.id }}" class="row-actions">
+          <button class="btn btn-small" type="submit"{% if not row.bath.ready %} disabled{% endif %}>Set from the ice</button>
+          {%- if row.probe.calibrated_at %}
+          <button class="btn btn-small btn-secondary" type="submit" name="clear" value="on">Forget</button>
+          {%- endif %}
+        </form>
+      </td>
+    </tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No probes have reported yet.</p>
+  {% endif %}
+</div>

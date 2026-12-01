@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{#- The ice bath. A probe's offset is what has to be added to it to make
+    melting ice read 0 °C. It is taken by the server from what the probe has
+    been reporting (routes/box.calibrate), when the probe is steady and near
+    freezing, and applied to every reading the probe has ever given. -#}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
+{% endblock %}
+{% block nav %}<a href="/box">The box</a>{% endblock %}
+{% block content %}
+<h1 class="section-title">Calibrate the probes</h1>
+{% if error %}<div class="card errors"><ul><li>{{ error }}</li></ul></div>{% endif %}
+<section class="card stack">
+  <h2>An ice bath</h2>
+  <ol>
+    <li>Fill a glass to the top with crushed ice, then add cold water until it just covers the ice. Stir.</li>
+    <li>Put all the probes in the middle of the ice, tips together, not touching the glass. Stir now and then.</li>
+    <li>Wait for each to read steady, three minutes or so. This page refreshes itself.</li>
+    <li>Press <strong>Set from the ice</strong> for each one that says it is steady at freezing.</li>
+  </ol>
+  <p class="muted small">Readings here are always in Celsius and uncorrected, because that is what is being measured.
+    A probe that reads 0.4 °C in ice gets an offset of −0.4 °C.</p>
+  {% include "box/calibrate_rows.html" %}
+</section>
+{% endblock %}

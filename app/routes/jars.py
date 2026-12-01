@@ -34,6 +34,7 @@ from app.models.enums import (
 )
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
+from app.services import box_chart
 from app.services import compare as compare_service
 from app.services import alerts as alert_service
 from app.services import (
@@ -340,6 +341,8 @@ def jar_detail(request: Request, ctx: Ctx, jar_id: int) -> HTMLResponse:
                 if made.next_feed_at else ""
             ),
             "next_feed_clash": _next_feed_clash(ctx, jar, made),
+            # What the proofing box's camera and probes saw of this jar.
+            "box_chart": box_chart.for_jar(ctx.session, jar, ctx.now, ctx.tz),
             "rise_chart": charts.rise_chart(
                 jar_service.rise_series(ctx.session, [jar]), tz=ctx.tz
             ),

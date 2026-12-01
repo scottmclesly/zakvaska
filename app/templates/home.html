@@ -175,6 +175,11 @@
 <p class="muted small" id="scale-latest" {{ live("/", "#scale-latest") }}>Scale: {{ scale.grams | weigh_total(weight_unit) }} · {{ scale.received_at | since(now) }} · <a href="/station">Feeding station</a></p>
 {% endif %}
 
+{#- The proofing box, once it has ever reported: the way to its page. -#}
+{% if box_seen %}
+<p class="muted small" id="box-latest">Proofing box:
+  {%- if box_air_c is not none %} air {{ box_air_c | temp(temp_unit) }}{% else %} quiet{% endif %} · <a href="/box">The box</a></p>
+{% endif %}
 {% if archived %}
 <h2 class="section-title">Put away</h2>
 {% with shelf_jars = archived, shelf_class = "shelf-put-away", dusty = true,

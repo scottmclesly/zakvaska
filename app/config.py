@@ -97,6 +97,12 @@ class Settings:
     def photos_dir(self) -> Path:
         return self.data_dir / "photos"
 
+    @property
+    def box_dir(self) -> Path:
+        """The proofing box's photographs. Not part of an export: see
+        `services/box.py`."""
+        return self.data_dir / "box"
+
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.photos_dir.mkdir(parents=True, exist_ok=True)

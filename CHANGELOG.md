@@ -7,6 +7,47 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.9.0] - 2026-12-01
+
+The proofing box: a camera that watches the jars rise, thermometers in
+them, and a heater that can be left to hold the temperature. Built ahead of
+the hardware; `docs/box-bring-up.md` is the order to put it together in.
+
+### New
+
+- **The box's page** (`/box`). The newest photograph of the jars, what each
+  thermometer reads, and the heater. Drag a box round the inside of each jar
+  on the picture, once, and from then on every photograph is read: where the
+  starter's top is, as a share of the jar.
+- **A rise curve the camera drew.** Each jar's page shows how far it has
+  risen since its last feed, read every five minutes, with the jar's own
+  temperature and the air's alongside and a mark at each feed. The reader
+  works on jars lit from behind and is not fooled by smeared walls,
+  condensation, bubbles or the black feeding band.
+- **Thermometers that name themselves.** A probe appears the first time it
+  reports; give it a name and say which jar it stands in.
+- **Ice-bath calibration** (`/box/calibrate`). Probes in a glass of ice and
+  water; the page watches them settle and offers each its correction, and
+  only once it is steady at freezing.
+- **A heater that holds the box at temperature**, through a Shelly smart
+  plug on the home network. Off unless switched on. It follows the
+  temperature the jars' feeds assume, or a figure you give it, within a
+  degree Fahrenheit either way and never switching more often than every
+  three minutes. The plug is told to turn itself off again each time it is
+  turned on, so a computer that stops leaves a heater that is off.
+- **The box node's firmware** (`firmware/box-node/`, a XIAO ESP32-S3 Sense:
+  camera, air sensor, five probes). Builds; has not yet run on a board.
+- The counter bridge carries the box node too (`--node box-node`), and with
+  two boards plugged in asks each which it is rather than guessing.
+
+### Notes
+
+- Level reading uses Pillow, which Zakvaska already had, not OpenCV: no new
+  dependency.
+- The box's photographs are kept in full for three days and one an hour for
+  thirty; the readings taken from them are kept for good. Photographs are
+  not part of a backup export.
+
 ## [1.8.1] - 2026-12-01
 
 ### Fixed
