@@ -1,7 +1,7 @@
 // Compile-time switches. Override any of them with -D in platformio.ini.
 #pragma once
 
-#define FW_VERSION "0.4.0"
+#define FW_VERSION "0.4.2"
 
 // 1 = also POST each event to Zakvaska over Wi-Fi. Needs include/secrets.h
 // (copy secrets.h.example). Off for milestone 1: events go out over USB serial

@@ -51,7 +51,7 @@ Use `-e esp32c6` for the XIAO ESP32C6 and `-e esp32s3` for an S3.
 One JSON object per line, 115200 baud, over the board's own USB port.
 
 ```
-{"type":"hello","node":"counter-node","fw":"0.4.0","board":"esp32c3","selftest":"ok"}
+{"type":"hello","node":"counter-node","fw":"0.4.2","board":"esp32c3","selftest":"ok"}
 {"type":"status","state":"scanning","ts":412}
 {"type":"status","state":"connecting","ts":20533}
 {"type":"status","state":"ready","ts":21390}
@@ -80,8 +80,9 @@ One JSON object per line, 115200 baud, over the board's own USB port.
 - `ts` is milliseconds since the board started. It has no clock; the bridge
   records the real time.
 
-Send the line `tare` to the port to zero the scale. `send 4444 <hex>` and
-`send 4440 <hex>` pass one command on to the scale: the food shown on its
+Send the line `tare` to the port to zero the scale. `send 4444 <hex> <sum>` and
+`send 4440 <hex> <sum>` (the sum of the payload's bytes, two hex digits; a
+line that does not add up is refused) pass one command on to the scale: the food shown on its
 screen, and its stored food menu. Those two opcodes and no others; the
 payload layouts are in the protocol doc under "Display commands".
 
@@ -102,6 +103,7 @@ payload layouts are in the protocol doc under "Display commands".
 |---|---|
 | `lib/vsv3/` | the protocol: frames, handshake, AES, weight decoding, the settled-weight filter. Plain C++, no Arduino. |
 | `lib/pn532/` | the tag reader's frames, a tag's UID out of a reply, and arrive/leave from repeated polls. Plain C++. |
+| `lib/hostline/` | which lines from the host go on to the scale: two commands, checksummed. Plain C++, and where that guard is tested. |
 | `src/main.cpp` | BLE and serial glue |
 | `src/nfc.cpp` | the PN532 over I2C, never blocking |
 | `include/pins.h` | the only board-specific code |

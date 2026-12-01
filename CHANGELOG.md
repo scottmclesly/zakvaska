@@ -7,6 +7,25 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.8.1] - 2026-12-01
+
+### Fixed
+
+- **The ingredient list did not reach the scale.** Sending the scale its
+  food menu means lines of a thousand characters to the counter node, which
+  overran the node's USB buffer; nothing arrived whole, nothing was sent on,
+  and the list was wrongly noted as sent. The node's buffer is larger now
+  (firmware 0.4.1), every line carries a checksum so a damaged one is
+  refused instead of being passed to the scale, and the menu is only noted
+  as sent once the scale has answered every page. A menu that gets no
+  answer is tried again a minute later.
+
+### Changed
+
+- The check on which commands the counter node will pass to the scale is
+  its own small piece of code with its own tests (firmware 0.4.2), so it is
+  proven without ever trying a harmful command on the real thing.
+
 ## [1.8.0] - 2026-12-01
 
 Ingredients get tags too, and the feeding station checks what goes in.

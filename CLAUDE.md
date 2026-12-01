@@ -208,10 +208,26 @@ written into the feeding's `scale_log` (`components`, `overrides`).
 The ingredient list (`app/services/ingredients.py`, `/ingredients`) is also
 the scale's own food menu: any change calls `mark_changed()`, and the menu is
 sent the next time a live reading arrives. Two commands reach the scale, as
-`send <opcode> <hex>` lines that the bridge and the node each check against
-the same two opcodes (`0x4440` the menu, `0x4444` the food shown). Nutrition
+`send <opcode> <hex> <sum>` lines that the bridge and the node each check
+against the same two opcodes (`0x4440` the menu, `0x4444` the food shown);
+the sum is there because a long line damaged over USB must be refused, not
+sent on. The menu counts as sent only when the scale has answered every page
+(`menu_ack`). Nutrition
 figures go as zeros unless `scale_food_figures` is on. **An empty ingredient
 list must never be sent**: it would empty the scale's menu.
+
+**Never aim a destructive command at real hardware.** Not the scale, not
+the counter node, not any board: no factory reset, firmware update or OTA,
+calibration, pairing or binding opcode is ever sent toward a real device,
+**and not to test that a guard refuses it either**. A guard is proven in
+unit tests and in the simulator, where a failure costs nothing; on real
+hardware only send what is safe if every guard fails. The guards and their
+tests: `firmware/counter-node/lib/hostline/` (which host lines the node
+passes to the scale; `test/test_native/test_hostline.h` has the destructive
+opcodes as cases that must be refused) and `allowed()` in
+`tools/counter-bridge/bridge.py` (`test_bridge.py`). This rule exists
+because a reset opcode was once written to the real node "to check the
+allow-list". It held. That was luck, not a test.
 
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with

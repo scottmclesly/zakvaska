@@ -39,6 +39,7 @@ class Counter:
         self.tares = 0
         self.sent: list[str] = []      # what would go on to the scale's screen
         self.scale_takes_names = True
+        self.answers = True            # False: the line is lost and nothing comes back
         scale_live.hub._clock = lambda: self.t
         jar_ident.reader._clock = lambda: self.t
 
@@ -61,6 +62,8 @@ class Counter:
                     assert command.startswith("send 44"), command
                     self.sent.append(command)
                     # ...and the node says whether the scale took it.
+                    if not self.answers:
+                        continue
                     self.client.post(
                         "/api/sensors/scale/live",
                         json={"ack": command.split()[1], "ok": self.scale_takes_names},
@@ -76,10 +79,18 @@ class Counter:
         """The names sent to the scale's screen, in order ("" clears it)."""
         names = []
         for line in self.sent:
-            op, payload = line.split()[1], bytes.fromhex(line.split()[2])
+            op, payload = line.split()[1], self.payload(line)
             if op == "4444":
                 names.append(payload[1:1 + payload[0]].decode())
         return names
+
+    @staticmethod
+    def payload(line: str) -> bytes:
+        """The bytes of a `send` line, checked against the sum on its end."""
+        parts = line.split(" ")
+        body = bytes.fromhex(parts[2])
+        assert f"{sum(body) & 0xFF:02x}" == parts[3], line
+        return body
 
     def view(self) -> dict:
         return self.client.get("/api/station/state").json()["session"]
@@ -1009,8 +1020,7 @@ class TestTheScalesScreen:
     def test_zeros_are_sent_unless_figures_are_switched_on(self, client, session, counter, jar, pantry):
         to_the_water(counter, jar)
         counter.tap(WATER_TAG)
-        payload = bytes.fromhex(counter.sent[-1].split()[2])
-        assert payload == b"\x05Water" + bytes(33)
+        assert counter.payload(counter.sent[-1]) == b"\x05Water" + bytes(33)
         client.post("/station/cancel")
         client.post("/ingredients/figures", data={"on": "on"})
         counter.scale.lift()
@@ -1019,7 +1029,7 @@ class TestTheScalesScreen:
         to_the_water(counter, jar)
         counter.tap(WATER_TAG)
         shown = [line for line in counter.sent if line.split()[1] == "4444"]
-        assert bytes.fromhex(shown[-1].split()[2])[6:9] == (10).to_bytes(3, "little")   # 1.0 kcal
+        assert counter.payload(shown[-1])[6:9] == (10).to_bytes(3, "little")   # 1.0 kcal
 
 
 class TestChosenOnTheScaleItself:
@@ -1212,7 +1222,7 @@ class TestTheScalesMenuFollowsTheList:
         for line in counter.sent:
             if line.split()[1] != "4440":
                 continue
-            body = bytes.fromhex(line.split()[2])
+            body = counter.payload(line)
             page, pages, count = body[0], body[1], body[2]
             at = 3
             for _ in range(count):
@@ -1256,19 +1266,35 @@ class TestTheScalesMenuFollowsTheList:
         counter.run(3.0)
         assert len(self.menus(counter)) == 2       # taken: that is the end of it
 
+    def test_a_menu_lost_on_the_way_is_not_called_sent(self, client, session, counter, pantry):
+        """What happened on the real board: the long lines never arrived whole,
+        nothing answered, and the app had already written the menu down as sent."""
+        counter.answers = False
+        counter.run(3.0)
+        assert len(self.menus(counter)) == 1
+        assert not settings_store.get_setting(session, ingredient_service.SYNCED_KEY)
+        counter.t += 20                            # no answer came
+        counter.run(1.0)
+        counter.answers = True
+        counter.t += 61
+        counter.run(1.0)
+        assert len(self.menus(counter)) == 2
+        session.expire_all()
+        assert settings_store.get_setting(session, ingredient_service.SYNCED_KEY)
+
     def test_an_empty_notebook_never_empties_the_scale(self, client, counter):
         counter.run(2.0)
         assert counter.sent == []
 
     def test_the_figures_are_zeros_unless_switched_on(self, client, counter, pantry):
         counter.run(1.0)
-        body = bytes.fromhex(counter.sent[0].split()[2])
+        body = counter.payload(counter.sent[0])
         assert body[3:5] == b"\x01\x05" and body[5:10] == b"Water"
         assert body[10:13] == (1000).to_bytes(3, "little")                # per 100.0 g
         assert body[13:46] == bytes(33)
         client.post("/ingredients/figures", data={"on": "on"})
         counter.run(1.0)
-        body = bytes.fromhex([l for l in counter.sent if l.split()[1] == "4440"][-1].split()[2])
+        body = counter.payload([l for l in counter.sent if l.split()[1] == "4440"][-1])
         assert body[13:16] == (10).to_bytes(3, "little")                  # Water's 1.0 kcal
 
 

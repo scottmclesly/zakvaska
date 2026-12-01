@@ -71,8 +71,8 @@ def post_scale_live(payload: Annotated[Any, Body()], session: Db) -> JSONRespons
     elif isinstance(payload.get("ack"), str):
         ok = payload.get("ok") is True
         hub.ack(payload["ack"].lower(), ok)
-        if payload["ack"].lower() == "4440" and not ok:
-            ingredient_service.menu_refused(session)
+        if payload["ack"].lower() == "4440":
+            ingredient_service.menu_ack(session, ok, hub)
     elif isinstance(payload.get("food"), str):
         # Chosen with the scale's own keys: as good as a tap of its tag.
         chosen = ingredient_service.by_name(session, payload["food"])
