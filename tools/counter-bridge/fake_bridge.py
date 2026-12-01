@@ -47,6 +47,9 @@ class Zakvaska:
         answer = self._send("/api/sensors/scale/live", json.dumps(payload).encode(), "application/json")
         return answer.get("commands", [])
 
+    def tag(self, uid: str) -> None:
+        self._send("/api/sensors/tag", json.dumps({"uid": uid}).encode(), "application/json")
+
     def state(self) -> dict:
         return self._send("/api/station/state", None, "")
 
@@ -173,6 +176,7 @@ def main() -> None:
     ap.add_argument("--press", action="store_true", help="press Done and Save as well")
     ap.add_argument("--start-load", type=float, default=0.0, help="grams on the scale to begin with")
     ap.add_argument("--drift", type=float, default=0.0, help="what the empty scale wrongly reads")
+    ap.add_argument("--tag", help="a jar tag's UID (hex) to hold on the reader the whole time")
     ap.add_argument("--seconds", type=float, default=0.0, help="stop after this long (0: run until Ctrl-C)")
     args = ap.parse_args()
 
@@ -182,12 +186,16 @@ def main() -> None:
     baker = Baker(scale, args)
     dt = 1.0 / RATE_HZ
     was_on = True
+    last_tag = float("-inf")
     started = time.monotonic()
     print(f"simulated scale -> {args.url}  (Ctrl-C to stop)")
     while not args.seconds or time.monotonic() - started < args.seconds:
         tick = time.monotonic()
         scale.advance(dt)
         try:
+            if args.tag and tick - last_tag >= 5.0:   # as the node does while a tag stays
+                zk.tag(args.tag)
+                last_tag = tick
             reading = scale.read()
             if reading is None:
                 if was_on:

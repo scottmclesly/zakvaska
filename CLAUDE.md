@@ -187,8 +187,12 @@ Three things to hold to:
   jar, spooning what is kept in. A clean jar is empty when it goes on, so
   its weight is read there and becomes `Jar.empty_g` when the feed is
   saved; `Feeding.fresh_jar` reads the way back out of `scale_log`.
-  Which jar is being fed is asked of `app/services/jar_ident.py`, so an NFC
-  reader can answer later.
+  Which jar is being fed is asked of `app/services/jar_ident.py`. A jar
+  with a tag (`Jar.nfc_uid`) answers for itself: the node's NFC reader
+  reports tags through the bridge to `POST /api/sensors/tag`, held in
+  memory like the weight (`jar_ident.reader`) and never stored. A known
+  jar is marked on the picker; it never starts a feed, because the way to
+  feed is a person's choice.
 
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with

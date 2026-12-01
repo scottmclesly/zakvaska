@@ -11,7 +11,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 It finds the board by its USB id, posts each `weight` and `tare` to
 `POST /api/sensors/scale`, the live weight to `POST /api/sensors/scale/live`
-(passing a `tare` in the answer back to the scale), and holds events in memory while Zakvaska is not
+(passing a `tare` in the answer back to the scale), a jar tag arriving or
+leaving to `POST /api/sensors/tag`, and holds events in memory while Zakvaska is not
 running. If more than one Espressif board is plugged in it stops and asks for
 `--port`, because they all look alike.
 

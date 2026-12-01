@@ -12,6 +12,7 @@
 #include <cstring>
 #include <string>
 
+#include "test_pn532.h"
 #include "vsv3.h"
 
 using namespace vsv3;
@@ -410,5 +411,6 @@ int main(int, char**) {
     RUN_TEST(test_filter_never_reports_an_unsettled_weight);
     RUN_TEST(test_filter_survives_the_millis_rollover);
     RUN_TEST(test_filter_reset_reports_the_same_weight_again);
+    pn532_tests::run_all();
     return UNITY_END();
 }

@@ -1,10 +1,12 @@
 # Counter node
 
-An ESP32 that sits by the kitchen scale, reads it over Bluetooth and tells
-Zakvaska what is on it. Milestone 1 is the scale only: no NFC reader, no Wi-Fi.
+An ESP32 that sits by the kitchen scale, reads it over Bluetooth, reads the
+NFC tag on whichever jar is on the counter, and tells Zakvaska both.
+Milestone 1 was the scale; milestone 2 is the tag reader. No Wi-Fi yet.
 
 ```
 Cosori scale --BLE--> counter node --USB serial--> tools/counter-bridge --HTTP--> Zakvaska
+ PN532 (tags) --I2C-->
 ```
 
 The scale's protocol is in [`docs/cosori-protocol.md`](../../docs/cosori-protocol.md).
@@ -49,7 +51,7 @@ Use `-e esp32c6` for the XIAO ESP32C6 and `-e esp32s3` for an S3.
 One JSON object per line, 115200 baud, over the board's own USB port.
 
 ```
-{"type":"hello","node":"counter-node","fw":"0.2.0","board":"esp32c3","selftest":"ok"}
+{"type":"hello","node":"counter-node","fw":"0.3.0","board":"esp32c3","selftest":"ok"}
 {"type":"status","state":"scanning","ts":412}
 {"type":"status","state":"connecting","ts":20533}
 {"type":"status","state":"ready","ts":21390}
@@ -66,6 +68,10 @@ One JSON object per line, 115200 baud, over the board's own USB port.
 - **tare**: the scale was zeroed, by its button or from here.
 - **live**: the weight as it moves, about five a second, with the scale's own
   stable flag. This is what the feeding station's gauge follows. Not stored.
+- **nfc**: the tag reader answered (`ready`, with the PN532's own firmware
+  version) or did not (`absent`; tried again every 10 s).
+- **tag** / **tag_gone**: a jar's tag arrived on the reader, or left it. `tag`
+  is said again every 5 s while the tag stays. The `uid` is lower-case hex.
 - **status**: for whoever is watching the port; the bridge does not forward it.
   `not_grams` means the scale was found in another unit and has been told to
   switch.
@@ -90,11 +96,24 @@ Send the line `tare` to the port to zero the scale.
 | | |
 |---|---|
 | `lib/vsv3/` | the protocol: frames, handshake, AES, weight decoding, the settled-weight filter. Plain C++, no Arduino. |
+| `lib/pn532/` | the tag reader's frames, a tag's UID out of a reply, and arrive/leave from repeated polls. Plain C++. |
 | `src/main.cpp` | BLE and serial glue |
+| `src/nfc.cpp` | the PN532 over I2C, never blocking |
 | `include/pins.h` | the only board-specific code |
 | `include/config.h` | compile-time switches |
 | `test/test_native/` | host tests |
 | `tools/replay.py` | run a capture from `tools/scale-re` through `lib/vsv3` on this computer |
+
+## The tag reader
+
+A PN532 board on I2C, set to I2C on its mode switches (SEL0 on, SEL1 off;
+"10"). Four wires: 3.3 V, ground, SDA, SCL. The IRQ and reset pins are not
+used. On the ESP32-S3 the node runs on, SDA is GPIO 21 and SCL is GPIO 38;
+the other boards' pins are in `include/pins.h` and have not been tried.
+
+It reads ISO 14443-A tags (NTAG stickers, MIFARE cards) and reports only
+their UID. Nothing is written to a tag. Build with `-DUSE_NFC=0` to leave
+the reader out.
 
 ## Wi-Fi (later)
 

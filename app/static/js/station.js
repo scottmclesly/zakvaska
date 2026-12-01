@@ -85,6 +85,26 @@
     if (help && !live) help.textContent = scale.help;
   }
 
+  // --- the tag reader: which jar is on the counter ----------------------------
+  function drawTag(tag) {
+    document.querySelectorAll(".st-jar-card[data-jar]").forEach(function (card) {
+      if (tag && String(tag.jar_id) === card.dataset.jar) card.dataset.here = "1";
+      else delete card.dataset.here;
+    });
+    document.querySelectorAll("[data-newtag]").forEach(function (el) {
+      el.hidden = !(tag && tag.jar_id === null);
+    });
+    document.querySelectorAll("[data-tag-text]").forEach(function (el) {
+      var mine = tag && String(tag.jar_id) === el.dataset.jar;
+      var button = document.querySelector("[data-tag-button]");
+      if (!tag) el.textContent = "Hold the jar's tag to the reader.";
+      else if (mine) el.textContent = "This jar's tag is on the reader.";
+      else if (tag.jar) el.textContent = "The tag on the reader is " + tag.jar + "'s. Giving it to " + el.dataset.jarName + " takes it from " + tag.jar + ".";
+      else el.textContent = "A new tag is on the reader: " + tag.uid;
+      if (button && (!button.form || !button.form.hasAttribute("data-sending"))) button.disabled = !tag || mine;
+    });
+  }
+
   // --- the flow ------------------------------------------------------------
   function drawButtons(session) {
     var buttons = session.buttons.slice();
@@ -192,6 +212,7 @@
 
   function draw(payload) {
     drawScale(payload.scale);
+    drawTag(payload.tag || null);
     if (mode !== "feed") return;
     if (!payload.session) { window.location.replace("/station"); return; }
     drawSession(payload.session, payload.scale);

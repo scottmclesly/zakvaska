@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.models.base import utcnow
+from app.services import jar_ident
 from app.services import scale as scale_service
 from app.services import scale_live
 
@@ -66,3 +67,31 @@ def post_scale_live(payload: Annotated[Any, Body()]) -> JSONResponse:
     else:
         raise HTTPException(status_code=422, detail='Send "g" or "state".')
     return JSONResponse({"ok": True, "commands": hub.take_commands()})
+
+
+@router.post("/tag")
+def post_tag(payload: Annotated[Any, Body()], session: Db) -> JSONResponse:
+    """The NFC reader on the counter node: a jar's tag arrived, or left.
+
+    `{"uid": "04a1b2c3d4e5f6"}` says the tag is on the reader (the node says
+    so on arrival and every few seconds while it stays);
+    `{"uid": "...", "present": false}` says it has gone, and
+    `{"present": false}` alone says the reader has nothing on it. Not stored:
+    see `app/services/jar_ident.py`. The answer names the jar the tag
+    belongs to, if it has been given to one.
+    """
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=422, detail="The body must be one JSON object.")
+    present = payload.get("present", True)
+    if not isinstance(present, bool):
+        raise HTTPException(status_code=422, detail='"present" must be true or false.')
+    uid = jar_ident.clean_uid(payload.get("uid")) if "uid" in payload else None
+    if "uid" in payload and uid is None:
+        raise HTTPException(status_code=422, detail='"uid" must be 4 to 10 bytes of hex.')
+    if not present:
+        jar_ident.reader.left(uid)
+        return JSONResponse({"ok": True, "jar": None})
+    if uid is None:
+        raise HTTPException(status_code=422, detail='Send the tag\'s "uid".')
+    tag = jar_ident.reader.arrived(session, uid)
+    return JSONResponse({"ok": True, "jar": tag.jar_name})

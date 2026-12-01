@@ -1,4 +1,5 @@
-// Counter node, milestone 1: Cosori scale -> settled weights as JSON lines.
+// Counter node: the Cosori scale's weight, and which jar's tag is on the
+// reader (src/nfc.cpp), as JSON lines.
 //
 // Scans for the scale, does the VSV3 handshake (lib/vsv3, docs/cosori-protocol.md),
 // and prints one line per settled weight and per tare on USB serial:
@@ -17,6 +18,7 @@
 #include <esp_random.h>
 
 #include "config.h"
+#include "nfc.h"
 #include "pins.h"
 #include "vsv3.h"
 
@@ -329,6 +331,8 @@ void setup() {
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);  // carries on without it; reconnects by itself
 #endif
 
+    nfc::begin();
+
     rx_queue = xQueueCreate(24, sizeof(Chunk));
     NimBLEDevice::init("");
     NimBLEScan* scan = NimBLEDevice::getScan();
@@ -343,6 +347,7 @@ void setup() {
 void loop() {
     read_serial();
     const uint32_t now = millis();
+    nfc::loop(now);
 
     switch (state) {
         case State::Scanning:

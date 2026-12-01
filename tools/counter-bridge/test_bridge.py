@@ -180,3 +180,27 @@ class TestLiveLink:
         now[0] += 31
         link.push({"g": 1.0, "stable": False})
         assert len(sent) == 2 and len(logs) == 1
+
+
+class TestTagPayload:
+    def test_a_tag_arriving(self):
+        assert bridge.tag_payload('{"type":"tag","uid":"04a1b2c3d4e5f6","ts":20533}') == {
+            "uid": "04a1b2c3d4e5f6", "present": True}
+
+    def test_a_tag_leaving(self):
+        assert bridge.tag_payload('{"type":"tag_gone","uid":"04a1b2c3d4e5f6","ts":41200}') == {
+            "uid": "04a1b2c3d4e5f6", "present": False}
+
+    def test_a_reader_that_stopped_answering_has_nothing_on_it(self):
+        assert bridge.tag_payload('{"type":"nfc","state":"absent","ts":812}') == {"present": False}
+
+    @pytest.mark.parametrize("line", [
+        "", '{"type":"nfc","state":"ready","fw":"1.6","ts":830}', '{"type":"tag"}',
+        '{"type":"tag","uid":7}', '{"type":"weight","g":5.0}', '{"type":"live","g":5.0}', "[]",
+    ])
+    def test_nothing_else_is_about_a_tag(self, line):
+        assert bridge.tag_payload(line) is None
+
+    def test_a_tag_is_neither_a_weight_nor_a_live_reading(self):
+        line = '{"type":"tag","uid":"04a1b2c3d4e5f6","ts":1}'
+        assert bridge.parse_line(line) is None and bridge.live_payload(line) is None

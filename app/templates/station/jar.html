@@ -52,6 +52,28 @@
   </form>
   {% endif %}
 
+  <section class="card stack">
+    <h2>Tag</h2>
+    <p>A jar with an NFC tag on it says which jar it is when it goes on the counter.
+      {% if jar.nfc_uid %}
+      This jar's tag is <code>{{ jar.nfc_uid }}</code>.
+      {% else %}
+      <strong>This jar has no tag yet.</strong>
+      {% endif %}</p>
+    <p class="muted" data-tag-text data-jar="{{ jar.id }}" data-jar-name="{{ jar.name }}">Hold the jar's tag to the reader.</p>
+    <div class="row-actions">
+      <form method="post" action="/jars/{{ jar.id }}/station/tag">
+        <button class="btn" type="submit" data-tag-button disabled>Give this tag to {{ jar.name }}</button>
+      </form>
+      {% if jar.nfc_uid %}
+      <form method="post" action="/jars/{{ jar.id }}/station/tag">
+        <input type="hidden" name="remove" value="on">
+        <button class="btn btn-secondary" type="submit">Remove the tag</button>
+      </form>
+      {% endif %}
+    </div>
+  </section>
+
   <form method="post" action="/jars/{{ jar.id }}/station" class="card stack">
     <h2>Jar and usual feed</h2>
     <p class="muted">Now: <strong>{{ plan_text }}</strong> (starter kept : flour : water).

@@ -203,6 +203,7 @@ class Session:
         plan: Plan,
         hub: Hub,
         mode: str = SAME,
+        identified_by: str = "hand",
     ) -> None:
         self.jar_id = jar_id
         self.jar_name = jar_name
@@ -247,7 +248,8 @@ class Session:
         self.offer_open = False
         #: Raw scale readings and what was done to them, for `scale_log`.
         self.log: dict[str, Any] = {
-            "mode": mode, "empty_g": self.empty_g, "tares": 0, "readings": {},
+            "mode": mode, "identified_by": identified_by,
+            "empty_g": self.empty_g, "tares": 0, "readings": {},
         }
 
     # --- readings in -----------------------------------------------------
@@ -457,7 +459,10 @@ class Session:
     def actions(self) -> list[str]:
         with self._lock:
             if self.step is Step.CLEAR and self.note == "clear_it":
-                return []
+                # A jar that announced itself by its tag is already on the
+                # scale. If the scale was at zero before it went on, there is
+                # nothing to clear.
+                return ["skip_clear"] if self.settled else []
             if self.step is Step.DISCARD and self.note == "short" and self.settled:
                 return ["accept"]
             if self.step is Step.JAR_ON and self.note == "heavy_jar" and self.settled:
@@ -477,7 +482,10 @@ class Session:
         with self._lock:
             if action not in self.actions() or action == "save":
                 raise StationError(f"Not now: {action}")
-            if action == "accept":
+            if action == "skip_clear":
+                self.log["skipped_clear"] = True
+                self._go(Step.JAR_ON)
+            elif action == "accept":
                 self._accept_starter(self.g or 0.0, chime=False)
             elif action == "accept_jar":
                 self._take_clean_jar(self.g or 0.0)
@@ -691,7 +699,13 @@ def _drop() -> None:
     _active = None
 
 
-def start(db: DbSession, jar: Jar, hub: Hub | None = None, mode: str = SAME) -> Session:
+def start(
+    db: DbSession,
+    jar: Jar,
+    hub: Hub | None = None,
+    mode: str = SAME,
+    identified_by: str = "hand",
+) -> Session:
     """Begin a feed for `jar`, replacing any that was under way."""
     global _active
     hub = hub or scale_live.hub
@@ -704,7 +718,7 @@ def start(db: DbSession, jar: Jar, hub: Hub | None = None, mode: str = SAME) -> 
         raise StationError(f"{jar.name} has not been weighed empty yet.")
     session = Session(
         jar_id=jar.id, jar_name=jar.name, empty_g=empty, plan=plan_for(db, jar),
-        hub=hub, mode=mode,
+        hub=hub, mode=mode, identified_by=identified_by,
     )
     with _guard:
         _drop()

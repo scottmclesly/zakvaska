@@ -6,7 +6,8 @@ The counter node (firmware/counter-node) prints one JSON object per line.
 This reads them and POSTs each settled weight and tare to /api/sensors/scale,
 which keeps them. The live weight (five lines a second) and the node's own
 state go to /api/sensors/scale/live, which keeps nothing: it is what the
-feeding station's gauge follows. That request's answer can carry a command
+feeding station's gauge follows. A jar's NFC tag arriving on the reader, or
+leaving it, goes to /api/sensors/tag the same way. That request's answer can carry a command
 for the scale ("tare"), which is written back down the serial port.
 
     python bridge.py                       # find the board, post to http://127.0.0.1:8420
@@ -101,6 +102,29 @@ def live_payload(line: str) -> dict | None:
         return {"g": g, "stable": obj.get("stable") is True}
     if obj.get("type") == "status" and isinstance(obj.get("state"), str):
         return {"state": obj["state"]}
+    return None
+
+
+def tag_payload(line: str) -> dict | None:
+    """A line about the NFC reader -> what to send the tag endpoint, or None.
+
+    `tag` is a jar's tag on the reader, `tag_gone` is it leaving, and a
+    reader that has stopped answering has, as far as anyone knows, nothing
+    on it."""
+    line = line.strip()
+    if not line.startswith("{"):
+        return None
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(obj, dict):
+        return None
+    kind, uid = obj.get("type"), obj.get("uid")
+    if kind in ("tag", "tag_gone") and isinstance(uid, str) and uid:
+        return {"uid": uid, "present": kind == "tag"}
+    if kind == "nfc" and obj.get("state") == "absent":
+        return {"present": False}
     return None
 
 
@@ -254,6 +278,9 @@ def main() -> None:
     outbox = Outbox(send, log=log)
     live_send = (lambda p: {}) if args.dry_run else (lambda p: post(endpoint + "/live", p, timeout=1.0))
     live = LiveLink(live_send, log=log)
+    tag_send = (lambda p: {}) if args.dry_run else (
+        lambda p: post(args.url.rstrip("/") + "/api/sensors/tag", p, timeout=2.0))
+    tags = LiveLink(tag_send, log=lambda m: log(m.replace("live readings", "tags")))
 
     last_status = [None]
 
@@ -268,6 +295,12 @@ def main() -> None:
                     write(command.encode() + b"\n")
             if "g" in moving:
                 return  # five a second: not for the log
+        tag = tag_payload(line)
+        if tag is not None:
+            answer_for = tag.get("uid", "the reader")
+            log(f"-> tag {answer_for} {'on' if tag['present'] else 'off'} the reader")
+            tags.push(tag)
+            return
         event = parse_line(line, args.device)
         if event is None:
             if args.verbose and line.strip():

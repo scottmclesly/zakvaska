@@ -1,0 +1,193 @@
+#include "nfc.h"
+
+#include <Arduino.h>
+#include <Wire.h>
+
+#include "config.h"
+#include "pins.h"
+#include "pn532.h"
+
+#if USE_NFC
+
+namespace nfc {
+namespace {
+
+using pn532::Bytes;
+
+enum class Step { Firmware, Sam, Retries, Poll };
+enum class Stage { Idle, WaitAck, WaitReply };
+
+Step step = Step::Firmware;
+Stage stage = Stage::Idle;
+uint32_t deadline = 0, next_at = 0, last_tag_line = 0;
+uint8_t failures = 0;
+bool ready = false, said_absent = false;
+pn532::Presence presence;
+
+void say_state(const char* state, const char* extra = "") {
+    Serial.printf("{\"type\":\"nfc\",\"state\":\"%s\"%s,\"ts\":%lu}\n", state, extra, (unsigned long)millis());
+}
+
+void say_tag(const char* type, const pn532::Tag& tag) {
+    char uid[21];
+    pn532::uid_hex(tag, uid);
+    Serial.printf("{\"type\":\"%s\",\"uid\":\"%s\",\"ts\":%lu}\n", type, uid, (unsigned long)millis());
+}
+
+bool send(const Bytes& frame) {
+    Wire.beginTransmission(pn532::I2C_ADDRESS);
+    Wire.write(frame.data(), frame.size());
+    return Wire.endTransmission() == 0;
+}
+
+// Every read from the PN532 starts with a status byte; bit 0 says a frame
+// is waiting. That is what stands in for the IRQ wire, which is not connected.
+bool frame_waiting() {
+    if (Wire.requestFrom(pn532::I2C_ADDRESS, (uint8_t)1) != 1) return false;
+    return Wire.read() & 0x01;
+}
+
+size_t read_frame(uint8_t* out, size_t want) {
+    const size_t got = Wire.requestFrom(pn532::I2C_ADDRESS, (uint8_t)(want + 1));
+    if (got < 2) return 0;
+    Wire.read();  // the status byte again
+    size_t n = 0;
+    while (Wire.available() && n < want) out[n++] = Wire.read();
+    return n;
+}
+
+void start(Step what) {
+    step = what;
+    Bytes frame;
+    switch (what) {
+        case Step::Firmware: frame = pn532::get_firmware_version(); break;
+        case Step::Sam: frame = pn532::sam_configuration(); break;
+        case Step::Retries: frame = pn532::passive_activation_retries(1); break;
+        case Step::Poll: frame = pn532::in_list_passive_target(); break;
+    }
+    if (send(frame)) {
+        stage = Stage::WaitAck;
+        deadline = millis() + NFC_ACK_MS;
+    } else {
+        stage = Stage::Idle;
+        failures++;
+    }
+}
+
+void failed() {
+    stage = Stage::Idle;
+    failures++;
+}
+
+// The reader stopped answering, or never did. Whatever tag was on it is not
+// known to be there any more.
+void lost(uint32_t now) {
+    if (presence.present()) {
+        say_tag("tag_gone", presence.tag());
+        presence = pn532::Presence();
+    }
+    if (ready || !said_absent) say_state("absent");
+    ready = false;
+    said_absent = true;
+    failures = 0;
+    step = Step::Firmware;
+    next_at = now + NFC_RETRY_MS;
+}
+
+void on_reply(const Bytes& data, uint32_t now) {
+    failures = 0;
+    switch (step) {
+        case Step::Firmware: {
+            if (data.size() < 4 || data[0] != pn532::CMD_GET_FIRMWARE_VERSION + 1) return failed();
+            char extra[24];
+            snprintf(extra, sizeof extra, ",\"fw\":\"%u.%u\"", data[2], data[3]);
+            ready = true;
+            said_absent = false;
+            say_state("ready", extra);
+            start(Step::Sam);
+            return;
+        }
+        case Step::Sam:
+            start(Step::Retries);
+            return;
+        case Step::Retries:
+            next_at = now;
+            step = Step::Poll;
+            return;
+        case Step::Poll: {
+            pn532::Tag tag;
+            const bool found = pn532::parse_target(data, tag);
+            switch (presence.poll(found, tag, now)) {
+                case pn532::Presence::Event::Arrived:
+                    say_tag("tag", presence.tag());
+                    last_tag_line = now;
+                    break;
+                case pn532::Presence::Event::Left:
+                    say_tag("tag_gone", presence.tag());
+                    break;
+                case pn532::Presence::Event::None:
+                    // Said again now and then, so a bridge that started late
+                    // (or a Zakvaska that restarted) still learns what is here.
+                    if (presence.present() && now - last_tag_line >= NFC_REPEAT_MS) {
+                        say_tag("tag", presence.tag());
+                        last_tag_line = now;
+                    }
+                    break;
+            }
+            next_at = now + NFC_POLL_MS;
+            return;
+        }
+    }
+}
+
+}  // namespace
+
+void begin() {
+    Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
+    Wire.setTimeOut(50);
+    next_at = millis() + 500;  // the reader needs a moment after power-up
+}
+
+void loop(uint32_t now) {
+    uint8_t buf[40];
+    switch (stage) {
+        case Stage::Idle:
+            if (failures >= NFC_MAX_FAILURES) return lost(now);
+            if ((int32_t)(now - next_at) >= 0) start(step);
+            return;
+        case Stage::WaitAck:
+            if (frame_waiting()) {
+                if (read_frame(buf, 6) == 6 && pn532::is_ack(buf, 6)) {
+                    stage = Stage::WaitReply;
+                    deadline = now + NFC_REPLY_MS;
+                } else {
+                    failed();
+                }
+            } else if ((int32_t)(now - deadline) >= 0) {
+                failed();
+            }
+            return;
+        case Stage::WaitReply:
+            if (frame_waiting()) {
+                Bytes data;
+                const size_t n = read_frame(buf, sizeof buf - 1);
+                stage = Stage::Idle;
+                if (pn532::parse_reply(buf, n, data)) on_reply(data, now);
+                else failures++;
+            } else if ((int32_t)(now - deadline) >= 0) {
+                failed();
+            }
+            return;
+    }
+}
+
+}  // namespace nfc
+
+#else
+
+namespace nfc {
+void begin() {}
+void loop(uint32_t) {}
+}  // namespace nfc
+
+#endif

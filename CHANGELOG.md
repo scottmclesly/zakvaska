@@ -7,6 +7,31 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.7.0] - 2026-12-01
+
+A jar can say which jar it is.
+
+### New
+
+- **Jar tags.** With an NFC reader on the counter node, a jar that has a
+  tag stuck to it is recognised when it goes on the counter: the feeding
+  station puts that jar first, marks it "On the reader", and you choose
+  how to feed it. Nothing starts by itself.
+- **Giving a jar its tag** is on the jar's "at the feeding station" page:
+  hold the tag to the reader and press the button. A tag marks one jar, so
+  giving it to another moves it. A tag nobody owns yet is pointed out on
+  the station's first screen.
+- **A jar already on the scale need not come off.** When the station
+  starts with something on the scale, "The scale was at zero: carry on"
+  skips the clearing step, which is what you want when the jar went on to
+  be read.
+
+### Changed
+
+- The counter node's firmware (0.3.0) reads a PN532 on I2C, and the bridge
+  passes tags along. A node with no reader says so once and carries on with
+  the scale alone. Neither is part of the installers.
+
 ## [1.6.0] - 2026-11-30
 
 The feeding station can move a starter into a clean jar.
