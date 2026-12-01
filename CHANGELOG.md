@@ -7,6 +7,42 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.8.0] - 2026-12-01
+
+Ingredients get tags too, and the feeding station checks what goes in.
+
+### New
+
+- **Ingredient tags.** A tag on the flour bin, the water bottle or the salt
+  says what is in it. Hold a new tag to the reader and choose whether it is
+  a jar's or an ingredient's; for an ingredient, pick which. A tag marks one
+  thing, and it marks the contents, so it works on any container.
+- **The feeding station checks the ingredient.** At the water and flour
+  steps it says which tag to tap. The right one is confirmed and its name
+  goes on the scale's screen. The wrong one, bread flour into a rye jar,
+  stops the step with a red warning until the right tag is tapped or you
+  press "Use it anyway", which is written down. With no tap the step still
+  works and the feed is marked unverified on the jar's page.
+- **A jar says which flour it is fed**, on its "at the feeding station"
+  page, so the check has something to check against. Water is water.
+- **An ingredient list** (`/ingredients`): rename, reorder, add, put away,
+  and give or remove tags. It starts with thirty-one baking ingredients.
+  The list is also the scale's own food menu, in the same order, and is
+  sent to the scale whenever it changes.
+- **Choosing the food on the scale itself**, with its arrow keys and SET,
+  counts as the check as well, for when a container has no tag.
+- **What each thing was** is kept with a feed weighed at the station: the
+  ingredient, and whether it was checked by tag, chosen on the scale, used
+  anyway, or not checked.
+
+### Changed
+
+- The scale is sent zeros for nutrition by default, so its table of
+  calories and fat stays still beside a jar of starter. A switch on the
+  ingredients page sends the real figures.
+- The reader can hold two tags at once: a jar sitting on it while an
+  ingredient is tapped. The counter node's firmware is 0.4.0.
+
 ## [1.7.0] - 2026-12-01
 
 A jar can say which jar it is.

@@ -22,7 +22,7 @@ Stage stage = Stage::Idle;
 uint32_t deadline = 0, next_at = 0, last_tag_line = 0;
 uint8_t failures = 0;
 bool ready = false, said_absent = false;
-pn532::Presence presence;
+pn532::PresenceSet presence;
 
 void say_state(const char* state, const char* extra = "") {
     Serial.printf("{\"type\":\"nfc\",\"state\":\"%s\"%s,\"ts\":%lu}\n", state, extra, (unsigned long)millis());
@@ -63,7 +63,7 @@ void start(Step what) {
         case Step::Firmware: frame = pn532::get_firmware_version(); break;
         case Step::Sam: frame = pn532::sam_configuration(); break;
         case Step::Retries: frame = pn532::passive_activation_retries(1); break;
-        case Step::Poll: frame = pn532::in_list_passive_target(); break;
+        case Step::Poll: frame = pn532::in_list_passive_target(pn532::PresenceSet::SLOTS); break;
     }
     if (send(frame)) {
         stage = Stage::WaitAck;
@@ -82,10 +82,9 @@ void failed() {
 // The reader stopped answering, or never did. Whatever tag was on it is not
 // known to be there any more.
 void lost(uint32_t now) {
-    if (presence.present()) {
-        say_tag("tag_gone", presence.tag());
-        presence = pn532::Presence();
-    }
+    pn532::Tag here[pn532::PresenceSet::SLOTS];
+    for (int i = presence.present(here); i-- > 0;) say_tag("tag_gone", here[i]);
+    presence.clear();
     if (ready || !said_absent) say_state("absent");
     ready = false;
     said_absent = true;
@@ -115,24 +114,19 @@ void on_reply(const Bytes& data, uint32_t now) {
             step = Step::Poll;
             return;
         case Step::Poll: {
-            pn532::Tag tag;
-            const bool found = pn532::parse_target(data, tag);
-            switch (presence.poll(found, tag, now)) {
-                case pn532::Presence::Event::Arrived:
-                    say_tag("tag", presence.tag());
-                    last_tag_line = now;
-                    break;
-                case pn532::Presence::Event::Left:
-                    say_tag("tag_gone", presence.tag());
-                    break;
-                case pn532::Presence::Event::None:
-                    // Said again now and then, so a bridge that started late
-                    // (or a Zakvaska that restarted) still learns what is here.
-                    if (presence.present() && now - last_tag_line >= NFC_REPEAT_MS) {
-                        say_tag("tag", presence.tag());
-                        last_tag_line = now;
-                    }
-                    break;
+            pn532::Tag found[pn532::PresenceSet::SLOTS];
+            const int n = pn532::parse_targets(data, found, pn532::PresenceSet::SLOTS);
+            pn532::PresenceSet::Change changes[2 * pn532::PresenceSet::SLOTS];
+            const int changed = presence.poll(found, n, now, changes);
+            for (int i = 0; i < changed; i++)
+                say_tag(changes[i].kind == pn532::Presence::Event::Arrived ? "tag" : "tag_gone", changes[i].tag);
+            if (changed) last_tag_line = now;
+            // Said again now and then, so a bridge that started late (or a
+            // Zakvaska that restarted) still learns what is here.
+            if (now - last_tag_line >= NFC_REPEAT_MS) {
+                pn532::Tag here[pn532::PresenceSet::SLOTS];
+                for (int i = presence.present(here); i-- > 0;) say_tag("tag", here[i]);
+                last_tag_line = now;
             }
             next_at = now + NFC_POLL_MS;
             return;

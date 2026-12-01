@@ -101,12 +101,29 @@
         <input type="text" inputmode="decimal" name="feed_water_g"
                value="{{ values.feed_water_g if values else (jar.feed_water_g | weigh_input(weight_unit, 'water')) }}"></label>
     </div>
+    <div class="field-row">
+      <label class="field"><span>The flour this jar is fed <em>checked against the tag tapped at the flour step</em></span>
+        <select name="flour_ingredient_id">
+          <option value="">Not said</option>
+          {%- for ingredient in flour_ingredients %}
+          <option value="{{ ingredient.id }}"{% if (values.flour_ingredient_id or jar.flour_ingredient_id | string) == ingredient.id | string %} selected{% endif %}>{{ ingredient.name }}</option>
+          {%- endfor %}
+        </select></label>
+    </div>
+    <p class="muted small">That is all a jar fed "as last time" needs. To spell the feed out, with one flour or several, fill in the rows below.</p>
     {%- for name, grams in flours %}
     <div class="field-row">
       <label class="field field--text"><span>Flour{% if loop.index > 1 %} {{ loop.index }} <em>optional</em>{% endif %}</span>
         <input type="text" name="flour_type_{{ loop.index0 }}" maxlength="80"
                value="{{ values['flour_type_' ~ loop.index0] if values else name }}"
                placeholder="{{ jar.flour_type or 'whole rye' }}"></label>
+      <label class="field"><span>Which ingredient</span>
+        <select name="flour_ingredient_{{ loop.index0 }}">
+          <option value="">By its name</option>
+          {%- for ingredient in flour_ingredients %}
+          <option value="{{ ingredient.id }}"{% if (values['flour_ingredient_' ~ loop.index0] or flour_picks[loop.index0] | string) == ingredient.id | string %} selected{% endif %}>{{ ingredient.name }}</option>
+          {%- endfor %}
+        </select></label>
       <label class="field field--num"><span>Amount</span>
         <input type="text" inputmode="decimal" name="flour_g_{{ loop.index0 }}"
                value="{{ values['flour_g_' ~ loop.index0] if values else (grams | weigh_total_input(weight_unit)) }}"></label>

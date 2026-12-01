@@ -14,6 +14,7 @@ For trying the station, and for showing it, with no scale on the counter.
     python fake_bridge.py --hold discard        # stop acting once that step is up
     python fake_bridge.py --hold water --hold-after 1   # ... after the first part of the pour
     python fake_bridge.py --press               # also press Done and Save
+    python fake_bridge.py --tap water=04aa01 --tap flour=04aa02   # tap ingredient tags
 
 Start it, then pick a jar on /station, either way (same jar or clean jar). Without --press, Mix's "Done" and the
 final "Save" are yours to tap. Needs nothing but Python.
@@ -49,6 +50,9 @@ class Zakvaska:
 
     def tag(self, uid: str) -> None:
         self._send("/api/sensors/tag", json.dumps({"uid": uid}).encode(), "application/json")
+
+    def tag_gone(self, uid: str) -> None:
+        self._send("/api/sensors/tag", json.dumps({"uid": uid, "present": False}).encode(), "application/json")
 
     def state(self) -> dict:
         return self._send("/api/station/state", None, "")
@@ -109,6 +113,11 @@ class Baker:
                 self.wait_until = scale.t + 3.0   # to the bin and back
             elif self.once("back"):
                 scale.put(session["empty_g"] + session["target_g"] + args.discard_miss, over=0.6)
+        elif name in ("water", "flour") and name in args.taps and self.once("tap"):
+            # Tap the ingredient's tag before pouring, as a person would.
+            zk.tag(args.taps[name])
+            self.untap = (args.taps[name], scale.t + 1.0)
+            self.wait_until = scale.t + 1.5
         elif name in ("water", "flour"):
             target = session["target_g"]
             over = args.overshoot if name == "water" else 0.0
@@ -176,10 +185,13 @@ def main() -> None:
     ap.add_argument("--press", action="store_true", help="press Done and Save as well")
     ap.add_argument("--start-load", type=float, default=0.0, help="grams on the scale to begin with")
     ap.add_argument("--drift", type=float, default=0.0, help="what the empty scale wrongly reads")
+    ap.add_argument("--tap", action="append", default=[], metavar="STEP=UID",
+                    help="tap this ingredient tag at the start of a step: water=04aa..., flour=04bb...")
     ap.add_argument("--tag", help="a jar tag's UID (hex) to hold on the reader the whole time")
     ap.add_argument("--seconds", type=float, default=0.0, help="stop after this long (0: run until Ctrl-C)")
     args = ap.parse_args()
 
+    args.taps = dict(pair.split("=", 1) for pair in args.tap)
     zk = Zakvaska(args.url)
     scale = SimScale()
     scale.load, scale.zero = args.start_load, -args.drift
@@ -209,6 +221,10 @@ def main() -> None:
                 for command in zk.live({"g": reading[0], "stable": reading[1]}):
                     if command == "tare":
                         scale.tare()
+            untap = getattr(baker, "untap", None)
+            if untap and scale.t >= untap[1]:
+                zk.tag_gone(untap[0])
+                baker.untap = None
             session = zk.state().get("session")
             if session:
                 baker.act(session, zk)

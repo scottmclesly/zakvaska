@@ -68,6 +68,17 @@ class Feeding(Base):
     jar: Mapped[Jar] = relationship(back_populates="feedings")
 
     @property
+    def unverified(self) -> bool:
+        """True for a station feed where something went in unchecked: no
+        ingredient tag was tapped for it. A typed feed is neither."""
+        if not self.scale_log:
+            return False
+        try:
+            return json.loads(self.scale_log).get("unverified") is True
+        except (ValueError, AttributeError):
+            return False
+
+    @property
     def fresh_jar(self) -> bool:
         """True for a feed that moved the starter into a clean jar.
 

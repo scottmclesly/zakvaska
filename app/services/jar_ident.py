@@ -1,6 +1,12 @@
-"""Which jar is on the counter.
+"""Which jar is on the counter, and which ingredient was just tapped.
 
-Two ways of knowing. A person says, by pressing the jar's button on the
+A tag is one of two kinds. A **jar** tag says which starter this is; an
+**ingredient** tag says what is in a bag or a bottle (`Ingredient.nfc_uid`),
+whatever container that is. One tag is one or the other, never both. The
+reader can hold two at once, which is a jar sitting on it while the flour
+is tapped.
+
+For jars, two ways of knowing. A person says, by pressing the jar's button on the
 feeding station; or the jar says, because the tag stuck to it is on the
 counter node's NFC reader. Everything that needs to know which jar is being
 fed asks `identifier()`, so the pages do not care which it was.
@@ -23,8 +29,11 @@ from typing import Protocol
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.ingredient import Ingredient
 from app.models.jar import Jar
 from app.services import jars as jar_service
+
+JAR, INGREDIENT = "jar", "ingredient"
 
 #: The node says a tag is still there every five seconds. Not heard for this
 #: long, it is no longer believed to be: the node was unplugged mid-feed.
@@ -43,11 +52,31 @@ def clean_uid(raw: object) -> str | None:
 
 @dataclass(frozen=True)
 class OnReader:
-    """The tag on the reader, and the jar it belongs to if it has one."""
+    """A tag on the reader, and what it marks, if anything yet."""
 
     uid: str
-    jar_id: int | None
-    jar_name: str | None
+    jar_id: int | None = None
+    jar_name: str | None = None
+    ingredient_id: int | None = None
+    ingredient_name: str | None = None
+
+    @property
+    def kind(self) -> str | None:
+        if self.jar_id is not None:
+            return JAR
+        return INGREDIENT if self.ingredient_id is not None else None
+
+
+def _look_up(session: Session, uid: str) -> OnReader:
+    jar = jar_with_tag(session, uid)
+    if jar is not None:
+        return OnReader(uid, jar_id=jar.id, jar_name=jar.name)
+    ingredient = session.scalars(
+        select(Ingredient).where(Ingredient.nfc_uid == uid, Ingredient.archived.is_(False))
+    ).first()
+    if ingredient is not None:
+        return OnReader(uid, ingredient_id=ingredient.id, ingredient_name=ingredient.name)
+    return OnReader(uid)
 
 
 class TagReader:
@@ -56,43 +85,58 @@ class TagReader:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._lock = threading.Lock()
-        self._tag: OnReader | None = None
-        self._at = 0.0
+        self._tags: dict[str, tuple[OnReader, float]] = {}
 
     def reset(self) -> None:
         with self._lock:
-            self._tag = None
+            self._tags = {}
 
-    def arrived(self, session: Session, uid: str) -> OnReader:
-        """A tag is on the reader (said on arrival, and again while it stays)."""
-        jar = jar_with_tag(session, uid)
-        tag = OnReader(uid, jar.id if jar else None, jar.name if jar else None)
+    def _fresh(self) -> dict[str, tuple[OnReader, float]]:
+        now = self._clock()
+        self._tags = {u: t for u, t in self._tags.items() if now - t[1] <= TAG_STALE_S}
+        return self._tags
+
+    def arrived(self, session: Session, uid: str) -> tuple[OnReader, bool]:
+        """A tag is on the reader (said on arrival, and again while it
+        stays). Returns it, and whether this is it *arriving*: a tap."""
+        tag = _look_up(session, uid)
         with self._lock:
-            self._tag, self._at = tag, self._clock()
-        return tag
+            new = uid not in self._fresh()
+            self._tags[uid] = (tag, self._clock())
+        return tag, new
 
     def left(self, uid: str | None = None) -> None:
         with self._lock:
-            if uid is None or (self._tag is not None and self._tag.uid == uid):
-                self._tag = None
+            if uid is None:
+                self._tags = {}
+            else:
+                self._tags.pop(uid, None)
+
+    def all(self) -> list[OnReader]:
+        with self._lock:
+            return [tag for tag, _ in self._fresh().values()]
+
+    def jar(self) -> OnReader | None:
+        return next((t for t in self.all() if t.kind == JAR), None)
+
+    def unknown(self) -> OnReader | None:
+        return next((t for t in self.all() if t.kind is None), None)
 
     def current(self) -> OnReader | None:
-        with self._lock:
-            if self._tag is not None and self._clock() - self._at > TAG_STALE_S:
-                self._tag = None
-            return self._tag
+        """The one tag a page should be talking about: a tag that marks
+        nothing yet, if there is one; else the jar; else whatever is there."""
+        tags = self.all()
+        return self.unknown() or self.jar() or (tags[0] if tags else None)
 
     def relabel(self, session: Session) -> None:
-        """A tag was just given to a jar, or taken from one: look again."""
+        """A tag was just given to something, or taken away: look again."""
         with self._lock:
-            tag = self._tag
-        if tag is not None:
-            jar = jar_with_tag(session, tag.uid)
-            with self._lock:
-                if self._tag is not None and self._tag.uid == tag.uid:
-                    self._tag = OnReader(
-                        tag.uid, jar.id if jar else None, jar.name if jar else None
-                    )
+            held = dict(self._fresh())
+        fresh = {uid: (_look_up(session, uid), at) for uid, (_, at) in held.items()}
+        with self._lock:
+            for uid, value in fresh.items():
+                if uid in self._tags:
+                    self._tags[uid] = value
 
 
 reader = TagReader()
@@ -104,23 +148,38 @@ def jar_with_tag(session: Session, uid: str) -> Jar | None:
     ).first()
 
 
-def assign(session: Session, jar: Jar, uid: str) -> Jar | None:
-    """Give `uid` to `jar`. A tag marks one jar, so it is taken from any jar
-    that had it, which is returned so the page can say so."""
-    previous = session.scalars(
-        select(Jar).where(Jar.nfc_uid == uid, Jar.id != jar.id)
-    ).first()
-    if previous is not None:
-        previous.nfc_uid = None
-        session.flush()
+def _release(session: Session, uid: str) -> str | None:
+    """Take `uid` off whatever has it. A tag marks one thing. Returns the
+    name of what it was on, so the page can say so."""
+    was = None
+    for jar in session.scalars(select(Jar).where(Jar.nfc_uid == uid)):
+        jar.nfc_uid, was = None, jar.name
+    for ingredient in session.scalars(select(Ingredient).where(Ingredient.nfc_uid == uid)):
+        ingredient.nfc_uid, was = None, ingredient.name
+    session.flush()
+    return was
+
+
+def assign(session: Session, jar: Jar, uid: str) -> str | None:
+    """Give `uid` to `jar`, taking it from whatever jar or ingredient had it."""
+    was = _release(session, uid)
     jar.nfc_uid = uid
     session.flush()
     reader.relabel(session)
-    return previous
+    return was if was != jar.name else None
 
 
-def unassign(session: Session, jar: Jar) -> None:
-    jar.nfc_uid = None
+def assign_ingredient(session: Session, ingredient: Ingredient, uid: str) -> str | None:
+    """Give `uid` to `ingredient`, taking it from whatever had it."""
+    was = _release(session, uid)
+    ingredient.nfc_uid = uid
+    session.flush()
+    reader.relabel(session)
+    return was if was != ingredient.name else None
+
+
+def unassign(session: Session, owner: Jar | Ingredient) -> None:
+    owner.nfc_uid = None
     session.flush()
     reader.relabel(session)
 
@@ -151,10 +210,8 @@ class ByTag:
         self._tags = tags or reader
 
     def identified(self, session: Session) -> Jar | None:
-        tag = self._tags.current()
-        if tag is None or tag.jar_id is None:
-            return None
-        return jar_service.get_jar(session, tag.jar_id)
+        tag = self._tags.jar()
+        return jar_service.get_jar(session, tag.jar_id) if tag is not None else None
 
     def candidates(self, session: Session) -> list[Jar]:
         return jar_service.list_jars(session)

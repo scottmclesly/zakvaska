@@ -90,6 +90,7 @@ class Hub:
             self._link_epoch = 0
             self._commands: list[str] = []
             self._listeners = []
+            self._ack_listeners: list[Callable[[str, bool], None]] = []
 
     # --- in ------------------------------------------------------------
     def publish(self, g: float, stable: bool) -> Reading | None:
@@ -123,6 +124,25 @@ class Hub:
             if state == "ready" and self._node_state != "ready":
                 self._link_epoch += 1  # a new connection: the scale woke
             self._node_state, self._node_state_at = state, now
+
+    def ack(self, op: str, ok: bool) -> None:
+        """The node says whether the scale took a command it was passed
+        (`op` is the opcode in hex, "4444")."""
+        with self._lock:
+            self._bridge_seen = self._clock()
+            listeners = list(self._ack_listeners)
+        for listener in listeners:
+            listener(op, ok)
+
+    def on_ack(self, listener: Callable[[str, bool], None]) -> None:
+        with self._lock:
+            if listener not in self._ack_listeners:
+                self._ack_listeners.append(listener)
+
+    def off_ack(self, listener: Callable[[str, bool], None]) -> None:
+        with self._lock:
+            if listener in self._ack_listeners:
+                self._ack_listeners.remove(listener)
 
     def subscribe(self, listener: Callable[[Reading], None]) -> None:
         with self._lock:

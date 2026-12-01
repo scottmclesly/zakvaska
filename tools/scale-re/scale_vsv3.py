@@ -11,7 +11,9 @@ the scale: the key and IV are per connection.
 
   python scale_vsv3.py selftest
   python scale_vsv3.py live <ADDRESS> --seconds 120 -o run1.jsonl
-  python scale_vsv3.py show run1.jsonl
+  python scale_vsv3.py summary run1.jsonl
+  python scale_vsv3.py show <ADDRESS> "ADD 37 g"          # text on the scale's screen
+  python scale_vsv3.py show-number <ADDRESS> 37           # a number, as its kcal figure
 
 `live` writes only the two handshake frames unless --tare, --query or --task-a
 is given. --task-a changes the scale's unit (and puts it back to grams) and sets
@@ -43,6 +45,18 @@ CMD_STATUS = 0xA188
 CMD_UNIT_REPORT = 0xA182
 CMD_BATTERY_REPORT = 0xA101
 CMD_BUTTON_REPORT = 0x444A
+CMD_SET_FOOD = 0x4444          # a food's name and nutrition, for the scale's screen
+CMD_FOOD_REPORT = 0x4445
+CMD_SET_ALL_FOODS = 0x4440     # replace the scale's stored list, ten foods a page
+CMD_QUERY_FOODS = 0x4443       # read it back, a page at a time
+FOODS_PER_PAGE = 10
+MAX_FOODS = 50
+
+#: The eleven figures of a food, per 100 g, in the order the scale takes them.
+#: Each is sent as tenths, three bytes, little-endian.
+NUTRIENTS = ("calories", "protein", "fat", "saturated_fat", "trans_fat", "carbs",
+             "fiber", "sugars", "cholesterol", "sodium", "iron")
+FOOD_NAME_CHARS = 20
 
 UNITS = {0x0000: "oz", 0x0001: "lb:oz", 0x0002: "g", 0x0103: "ml water",
          0x0203: "ml milk", 0x0104: "floz water", 0x0204: "floz milk"}
@@ -207,6 +221,92 @@ def parse_measurement(p: bytes) -> dict:
     return {"negative": p[0] == 1, "raw": raw, "unit_code": code, "unit": unit,
             "value": -value if p[0] == 1 else value, "stable": p[6] == 1}
 
+def food_payload(name: str, per_100g: dict[str, float] | None = None) -> bytes:
+    """The payload of 0x4444: what the scale shows as the food being weighed.
+
+    One length byte, the name in UTF-8 (cut to 20 characters, as the VeSync
+    app cuts it), then the eleven figures per 100 g. The scale multiplies
+    each by the weight on it. See docs/cosori-protocol.md, "Display commands".
+    """
+    per_100g = per_100g or {}
+    unknown = set(per_100g) - set(NUTRIENTS)
+    if unknown:
+        raise ValueError(f"not a nutrient: {', '.join(sorted(unknown))}")
+    text = name[:FOOD_NAME_CHARS].encode("utf-8")
+    out = bytearray([len(text)]) + text
+    for key in NUTRIENTS:
+        tenths = max(0, round(float(per_100g.get(key, 0.0)) * 10))
+        if tenths > 0xFFFFFF:
+            raise ValueError(f"{key} is too large to send")
+        out += tenths.to_bytes(3, "little")
+    return bytes(out)
+
+
+def stored_food(seq: int, name: str, figures: dict[str, float], per_g: float = 100.0) -> bytes:
+    """One entry of the scale's stored list: its place, the name, the weight
+    the figures are for (100 g), and the same 33 bytes 0x4444 carries."""
+    body = food_payload(name, figures)
+    n = body[0]
+    return bytes([seq]) + body[:1 + n] + round(per_g * 10).to_bytes(3, "little") + body[1 + n:]
+
+
+def stored_food_pages(foods: list[tuple[str, dict[str, float]]]) -> list[bytes]:
+    """The payloads of 0x4440 that replace the stored list with `foods`.
+
+    Ten foods a page: page number, pages in all, foods on this page, then
+    the foods, numbered from 1 through the whole list. An empty list is one
+    empty page, which empties the scale's.
+    """
+    if len(foods) > MAX_FOODS:
+        raise ValueError(f"the scale holds {MAX_FOODS} foods; {len(foods)} given")
+    pages = [foods[i:i + FOODS_PER_PAGE] for i in range(0, len(foods), FOODS_PER_PAGE)] or [[]]
+    out = []
+    for p, page in enumerate(pages):
+        body = bytearray([p + 1, len(pages), len(page)])
+        for i, (name, figures) in enumerate(page):
+            body += stored_food(p * FOODS_PER_PAGE + i + 1, name, figures)
+        out.append(bytes(body))
+    return out
+
+
+def parse_food_page(payload: bytes) -> tuple[int, int, list[dict]]:
+    """A reply to 0x4443: (this page, pages in all, the foods on it)."""
+    page, pages, count = payload[0], payload[1], payload[2]
+    at, foods = 3, []
+    for _ in range(count):
+        seq, n = payload[at], payload[at + 1]
+        name, figures = parse_food(payload[at + 1:at + 2 + n + 36], with_daily=True)
+        per_g = int.from_bytes(payload[at + 2 + n:at + 5 + n], "little") / 10
+        foods.append({"seq": seq, "name": name, "per_g": per_g, **figures})
+        at += 2 + n + 36
+    return page, pages, foods
+
+
+def load_foods(path: str) -> list[tuple[str, dict[str, float]]]:
+    """A foods file: {"columns": ["name", ...], "foods": [[...], ...]}, or what
+    `foods list -o` wrote: a list of {"name": ..., "calories": ...}."""
+    data = json.loads(Path(path).read_text())
+    if isinstance(data, list):
+        return [(f["name"], {k: f.get(k, 0.0) for k in NUTRIENTS}) for f in data]
+    columns = data["columns"]
+    # A column that is not a figure (the app's file has each food's role) is skipped.
+    return [(row[0], {k: v for k, v in zip(columns[1:], row[1:]) if k in NUTRIENTS})
+            for row in data["foods"]]
+
+
+def parse_food(payload: bytes, with_daily: bool = False) -> tuple[str, dict[str, float]]:
+    """A food payload back into its name and figures. `with_daily` for the
+    scale's own 0x4445 report, which carries three more bytes after the name."""
+    n = payload[0]
+    name = payload[1:1 + n].decode("utf-8", "replace")
+    at = 1 + n + (3 if with_daily else 0)
+    block = payload[at:at + 33]
+    if len(block) != 33:
+        raise ValueError("food payload is cut short")
+    return name, {key: int.from_bytes(block[i * 3:i * 3 + 3], "little") / 10
+                  for i, key in enumerate(NUTRIENTS)}
+
+
 def describe(command: int, payload: bytes) -> str:
     if command == CMD_MEASUREMENT and len(payload) >= 7:
         m = parse_measurement(payload)
@@ -251,6 +351,34 @@ def cmd_selftest(_args) -> None:
     assert pop_frames(buf) == []
     buf += build_frame(0xA187, 3, b"abc", 1)[9:] + build_frame(0xA101, 4, b"", 1)
     assert [parse_frame(f)["command"] for f in pop_frames(buf)] == [0xA187, 0xA101]
+    # A food as the scale itself reported it (0x4445), captured by HA-Vesync-BT
+    # (tests/test_cns_selected_food_vectors.py): the name, three bytes of
+    # reference weight, then the same 33-byte block 0x4444 carries.
+    banana = bytes.fromhex("0642616e616e65e803007a03000b0000030000010000000000e500001a00007a00000000000a0000030000")
+    name, figures = parse_food(banana, with_daily=True)
+    assert name == "Banane" and figures["calories"] == 89.0 and figures["protein"] == 1.1
+    assert food_payload(name, figures) == banana[:7] + banana[10:]      # byte for byte, less those three
+    assert food_payload("ADD 37 g") == b"\x08ADD 37 g" + bytes(33)
+    assert len(food_payload("x" * 40)) == 1 + 20 + 33                    # cut to 20 characters
+    assert food_payload("Hühnchen")[0] == 9                               # the length counts bytes
+    assert food_payload("", {"calories": 100})[1:4] == bytes.fromhex("e80300")
+    # The stored list: an entry is the same food with its place in front and
+    # the three reference-weight bytes back in, which is exactly what the
+    # scale reported for that banana.
+    assert stored_food(3, name, figures) == b"\x03" + banana
+    pages = stored_food_pages([(f"Food {i}", {"calories": i}) for i in range(1, 24)])
+    assert [p[:3] for p in pages] == [b"\x01\x03\x0a", b"\x02\x03\x0a", b"\x03\x03\x03"]
+    assert stored_food_pages([]) == [b"\x01\x01\x00"]
+    page, total, back = parse_food_page(pages[2])
+    assert (page, total) == (3, 3) and [f["seq"] for f in back] == [21, 22, 23]
+    assert back[0]["name"] == "Food 21" and back[0]["calories"] == 21.0 and back[0]["per_g"] == 100.0
+    try:
+        stored_food_pages([("x", {})] * 51)
+        raise AssertionError("51 foods should not fit")
+    except ValueError:
+        pass
+    frame = build_frame(CMD_SET_FOOD, 2, aes_cbc_encrypt(bytes(16), bytes(16), food_payload("ADD 37 g")), 1)
+    assert len(frame) == 11 + 48 and sum(frame) & 0xFF == 0xFF            # 42 bytes -> three AES blocks
     m = parse_measurement(bytes.fromhex("01" "fe0600" "0000" "01"))
     assert (m["value"], m["unit"], m["stable"]) == (-17.9, "oz", True)
     print("selftest OK")
@@ -396,6 +524,46 @@ async def cmd_live(args) -> None:
             await asyncio.sleep(args.tare)
             resp = await request(client, ch, CMD_TARE, b"", key_type=1)
             say(f"<- A185 tare reply {resp.hex(' ')}")
+        if getattr(args, "foods_action", None):
+            async def read_list() -> list[dict]:
+                foods, page, pages = [], 1, 1
+                while page <= pages and page <= 6:
+                    resp = await request(client, ch, CMD_QUERY_FOODS, bytes([page]), key_type=1, timeout=8.0)
+                    _, pages, got = parse_food_page(resp)
+                    foods += got
+                    page += 1
+                return foods
+
+            before = await read_list()
+            say(f"the scale holds {len(before)} foods: " + ", ".join(f["name"] for f in before))
+            if args.backup:
+                Path(args.backup).write_text(json.dumps(before, indent=1, ensure_ascii=False))
+                say(f"saved to {args.backup}")
+            if args.foods_action == "set":
+                for n, body in enumerate(stored_food_pages(args.new_foods), 1):
+                    try:
+                        resp = await request(client, ch, CMD_SET_ALL_FOODS, body, key_type=1, timeout=4.0)
+                        say(f"<- 4440 page {n} reply [{resp.hex(' ')}]")
+                    except asyncio.TimeoutError:
+                        say(f"   4440 page {n}: no reply")
+                    await asyncio.sleep(0.3)
+                after = await read_list()
+                say(f"now {len(after)} foods: " + ", ".join(f["name"] for f in after))
+                want = [name[:FOOD_NAME_CHARS] for name, _ in args.new_foods]
+                say("the list on the scale matches" if [f["name"] for f in after] == want
+                    else "THE LIST ON THE SCALE DOES NOT MATCH what was sent")
+        if getattr(args, "food", None):
+            # One named command (0x4444) with the given values and nothing
+            # else: no other opcode is sent from here.
+            for i, (name, figures) in enumerate(args.food):
+                if i:
+                    await asyncio.sleep(args.every)
+                try:
+                    resp = await request(client, ch, CMD_SET_FOOD, food_payload(name, figures),
+                                         key_type=1, timeout=3.0)
+                    say(f"<- 4444 reply [{resp.hex(' ')}] after {name!r}")
+                except asyncio.TimeoutError:
+                    say(f"   4444 {name!r}: no reply (the reference treats one as optional)")
 
         try:
             await asyncio.wait_for(gone.wait(), timeout=args.seconds)
@@ -449,7 +617,7 @@ async def task_a(req, session, say, out_path: str) -> None:
 
 # --------------------------------------------------------------------------- show
 
-def cmd_show(args) -> None:
+def cmd_summary(args) -> None:
     t0 = None
     for line in Path(args.capture).read_text().splitlines():
         r = json.loads(line)
@@ -475,12 +643,59 @@ def main() -> None:
     l.add_argument("--task-a", metavar="RESULT_JSON", help="test set-unit and standby; write results here")
     l.add_argument("--query", action="store_true", help="also send the 0xA188 status query")
     l.add_argument("--tare", type=float, metavar="AFTER_S", help="send tare (0xA185) this many seconds in")
-    s = sub.add_parser("show"); s.add_argument("capture")
+    s = sub.add_parser("summary"); s.add_argument("capture")
+
+    def display_parser(name: str, helptext: str):
+        d = sub.add_parser(name, help=helptext)
+        d.add_argument("address")
+        d.add_argument("-o", "--out")
+        d.add_argument("--seconds", type=float, default=20, help="how long to keep listening afterwards")
+        d.add_argument("--wait", type=float, default=120)
+        d.add_argument("--timeout", type=float, default=20)
+        d.add_argument("--mac")
+        d.add_argument("--every", type=float, default=1.0, help="seconds between texts when there are several")
+        d.add_argument("--tare-first", action="store_true",
+                       help="zero the scale first, so its figures count what is added from now")
+        d.add_argument("--clear", action="store_true", help="finish by sending an empty food")
+        return d
+
+    fd = display_parser("foods", "read, or replace, the list of foods the scale's arrow keys step through")
+    fd.add_argument("action", choices=["list", "set"])
+    fd.add_argument("file", nargs="?", help="for `set`: a foods file (see baking_foods.json)")
+    fd.add_argument("--backup", help="write the list the scale holds now to this file first")
+    sh = display_parser("show", "put text on the scale's screen, as the name of the food being weighed")
+    sh.add_argument("text", nargs="+", help="up to 20 characters; several are shown one after another")
+    for key in NUTRIENTS:
+        sh.add_argument(f"--{key.replace('_', '-')}", type=float, metavar="PER_100G", default=None)
+    sn = display_parser("show-number", "show a number as the scale's kcal figure")
+    sn.add_argument("number", type=float, help="what the kcal figure should read with `--at` grams on the scale")
+    sn.add_argument("--at", type=float, default=100.0,
+                    help="the weight at which it reads that (the scale scales the figure by weight)")
+    sn.add_argument("--label", default="", help="text to show with it")
     args = p.parse_args()
     if args.cmd == "selftest":
         cmd_selftest(args)
-    elif args.cmd == "show":
-        cmd_show(args)
+    elif args.cmd == "summary":
+        cmd_summary(args)
+    elif args.cmd == "foods":
+        if args.action == "set":
+            if not args.file:
+                sys.exit("foods set needs a file")
+            args.new_foods = load_foods(args.file)
+        args.foods_action, args.food, args.query, args.task_a, args.tare = args.action, None, True, None, None
+        asyncio.run(cmd_live(args))
+    elif args.cmd in ("show", "show-number"):
+        if args.cmd == "show":
+            figures = {k: getattr(args, k) for k in NUTRIENTS if getattr(args, k) is not None}
+            foods = [(text, figures) for text in args.text]
+        else:
+            # kcal shown = calories per 100 g x weight / 100
+            foods = [(args.label, {"calories": args.number * 100.0 / args.at})]
+        if args.clear:
+            foods.append(("", {}))
+        args.food, args.query, args.task_a = foods, True, None
+        args.tare = 0.5 if args.tare_first else None
+        asyncio.run(cmd_live(args))
     else:
         asyncio.run(cmd_live(args))
 

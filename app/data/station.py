@@ -39,6 +39,8 @@ BIG_LABELS: dict[str, str] = {
 NOTES: dict[str, str] = {
     "zeroing": "Zeroing the scale…",
     "clear_it": "Something is still on it.",
+    "wrong": "That is {got}. {jar} takes {want}.",
+    "unverified": "Not every ingredient was checked by its tag.",
     "heavy_jar": "{jar} weighs about {usual} empty. Is this one empty?",
     "too_light": "That is lighter than {jar} weighs empty. Is it the right jar?",
     "settling": "Hold still a moment…",
@@ -54,6 +56,7 @@ ACTIONS: dict[str, str] = {
     "accept": "Carry on with {have}",
     "accept_jar": "It is empty: {have}",
     "skip_clear": "The scale was at zero: carry on",
+    "use_anyway": "Use {got} anyway",
     "done": "Done",
     "scale_flour": "Scale flour to {target}",
     "keep_flour": "Keep {target}",
@@ -65,4 +68,23 @@ LINK: dict[str, tuple[str, str]] = {
     "asleep": ("Scale asleep", "Tap it to wake it."),
     "connecting": ("Connecting", "The scale is waking up…"),
     "offline": ("No counter node", "Nothing is reporting from the scale. Is the bridge running?"),
+}
+
+#: Under the instruction at the water and flour steps: has the ingredient
+#: been checked? `want` is what the jar takes, `got` what was tapped.
+CHECKS: dict[str, str] = {
+    "waiting": "Tap the {want} tag.",
+    "waiting_any": "Tap the ingredient's tag.",
+    "ok": "{got}: checked.",
+    "override": "{got}: used anyway.",
+    "wrong": "Tap the {want} tag instead.",
+    "refused": "(The scale did not show it.)",
+}
+
+#: Beside each row of the summary.
+VERIFIED: dict[str, str] = {
+    "tag": "{name}, by tag",
+    "scale": "{name}, chosen on the scale",
+    "override": "{name}, used anyway",
+    "none": "not checked",
 }

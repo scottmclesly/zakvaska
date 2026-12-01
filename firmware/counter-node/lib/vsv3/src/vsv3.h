@@ -17,6 +17,9 @@ using Bytes = std::vector<uint8_t>;
 
 constexpr uint16_t CMD_KEY = 0x4201;          // key negotiation, in the clear
 constexpr uint16_t CMD_BIND = 0x4202;         // hands over the session IV
+constexpr uint16_t CMD_SET_ALL_FOODS = 0x4440;  // replace the scale's stored food list, a page at a time
+constexpr uint16_t CMD_SET_FOOD = 0x4444;       // the food shown as being weighed
+constexpr uint16_t CMD_FOOD_REPORT = 0x4445;    // a stored food confirmed with the scale's SET key
 constexpr uint16_t CMD_ITEM = 0xA178;         // 01 something on the platform, 00 empty
 constexpr uint16_t CMD_SET_UNIT = 0xA180;
 constexpr uint16_t CMD_UNIT_REPORT = 0xA182;  // unit button pressed

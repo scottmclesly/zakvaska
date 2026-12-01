@@ -15,6 +15,29 @@ python scale_vsv3.py live <ADDR> --seconds 120 -o run.jsonl   # handshake, then 
 python summarize.py run.jsonl --stable                 # one line per distinct reading
 ```
 
+To put text on the scale's own screen (the "food being weighed"; see
+"Display commands" in the protocol doc):
+
+```bash
+python scale_vsv3.py show <ADDR> "ADD 37 g" --seconds 20
+python scale_vsv3.py show-number <ADDR> 100 --at 30
+```
+
+The list the scale's own arrow keys step through is read and replaced the
+same way; `app/data/baking_foods.json` is the baker's list Zakvaska starts with (the app
+now keeps the scale's menu in step by itself; this is for doing it by hand):
+
+```bash
+python scale_vsv3.py foods <ADDR> list
+python scale_vsv3.py foods <ADDR> set ../../app/data/baking_foods.json --backup before.json
+```
+
+The counter node normally holds the scale's one connection, so it has to let
+go first: stop the bridge agent and hold the board in its bootloader
+(`esptool --port <port> --after no-reset chip-id`), run the command, then
+reset the board (`esptool --port <port> --before no-reset --after hard-reset
+chip-id`) and start the agent again.
+
 `live` waits for the scale to advertise, so start it and then wake the scale.
 `--tare N` sends a tare N seconds in; `--query` asks for status once.
 `scale_re.py listen <ADDR>` is a timed, hands-off version of `capture`.

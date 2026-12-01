@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
 <script src="{{ url_for('static', path='/js/station.js') }}?v={{ asset_version }}" defer></script>
 {% endblock %}
-{% block nav %}<a href="/">Jars</a>{% endblock %}
+{% block nav %}<a href="/">Jars</a><a href="/ingredients">Ingredients</a>{% endblock %}
 {% block content %}
 <div id="station" data-mode="watch">
   <h1 class="section-title">Feeding station</h1>
@@ -15,8 +15,8 @@
     <span class="st-pill" data-scale-pill></span></p>
 
   {#- A tag on the reader that no jar owns yet. Shown by the script. -#}
-  <p class="card st-newtag" data-newtag hidden>There is a tag on the reader that belongs to no jar yet.
-    Open a jar's station page (its "Weigh it empty" button, or "Feed on the scale" on the jar's own page) to give it to that jar.</p>
+  <p class="card st-newtag" data-newtag hidden>There is a tag on the reader that marks nothing yet.
+    <a class="btn btn-small" href="/station/tag">Say what it is: a jar, or an ingredient</a></p>
 
   {% if jars %}
   <div class="st-jars">

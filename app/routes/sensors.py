@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.models.base import utcnow
-from app.services import jar_ident
+from app.services import ingredients as ingredient_service
+from app.services import jar_ident, station
 from app.services import scale as scale_service
 from app.services import scale_live
 
@@ -41,11 +42,14 @@ NODE_STATES = frozenset(
 
 
 @router.post("/scale/live")
-def post_scale_live(payload: Annotated[Any, Body()]) -> JSONResponse:
+def post_scale_live(payload: Annotated[Any, Body()], session: Db) -> JSONResponse:
     """The live weight, about five times a second, and the node's link state.
 
     `{"g": 412.0, "stable": false}` is a reading; `{"state": "scanning"}` is
-    the node saying where it is with the scale. Neither is stored: see
+    the node saying where it is with the scale; `{"ack": "4444", "ok": true}`
+    is whether the scale took a command it was passed; and
+    `{"food": "Bread flour"}` is a food confirmed on the scale itself, with
+    its SET key. None of it is stored: see
     `app/services/scale_live.py`. The answer carries any command waiting for
     the scale (`{"commands": ["tare"]}`), which the bridge passes on.
     """
@@ -61,11 +65,25 @@ def post_scale_live(payload: Annotated[Any, Body()]) -> JSONResponse:
         ):
             raise HTTPException(status_code=422, detail='"g" must be a weight in grams.')
         hub.publish(float(grams), payload.get("stable") is True)
+        # The scale is listening: if its food menu is out of date, now is
+        # when it can be told. Costs nothing when there is nothing to send.
+        ingredient_service.sync_if_needed(session, hub)
+    elif isinstance(payload.get("ack"), str):
+        ok = payload.get("ok") is True
+        hub.ack(payload["ack"].lower(), ok)
+        if payload["ack"].lower() == "4440" and not ok:
+            ingredient_service.menu_refused(session)
+    elif isinstance(payload.get("food"), str):
+        # Chosen with the scale's own keys: as good as a tap of its tag.
+        chosen = ingredient_service.by_name(session, payload["food"])
+        feed = station.current()
+        if chosen is not None and feed is not None:
+            feed.on_ingredient(chosen.id, chosen.name, "scale")
     elif isinstance(payload.get("state"), str):
         if payload["state"] in NODE_STATES - {"not_grams", "grams"}:
             hub.node_state(payload["state"])
     else:
-        raise HTTPException(status_code=422, detail='Send "g" or "state".')
+        raise HTTPException(status_code=422, detail='Send "g", "state", "ack" or "food".')
     return JSONResponse({"ok": True, "commands": hub.take_commands()})
 
 
@@ -77,8 +95,9 @@ def post_tag(payload: Annotated[Any, Body()], session: Db) -> JSONResponse:
     so on arrival and every few seconds while it stays);
     `{"uid": "...", "present": false}` says it has gone, and
     `{"present": false}` alone says the reader has nothing on it. Not stored:
-    see `app/services/jar_ident.py`. The answer names the jar the tag
-    belongs to, if it has been given to one.
+    see `app/services/jar_ident.py`. The answer names the jar or the
+    ingredient the tag marks, if it has been given to one. An ingredient's
+    tag arriving is a tap: the feed in progress is told.
     """
     if not isinstance(payload, dict):
         raise HTTPException(status_code=422, detail="The body must be one JSON object.")
@@ -90,8 +109,11 @@ def post_tag(payload: Annotated[Any, Body()], session: Db) -> JSONResponse:
         raise HTTPException(status_code=422, detail='"uid" must be 4 to 10 bytes of hex.')
     if not present:
         jar_ident.reader.left(uid)
-        return JSONResponse({"ok": True, "jar": None})
+        return JSONResponse({"ok": True, "jar": None, "ingredient": None})
     if uid is None:
         raise HTTPException(status_code=422, detail='Send the tag\'s "uid".')
-    tag = jar_ident.reader.arrived(session, uid)
-    return JSONResponse({"ok": True, "jar": tag.jar_name})
+    tag, tapped = jar_ident.reader.arrived(session, uid)
+    feed = station.current()
+    if tapped and tag.kind == jar_ident.INGREDIENT and feed is not None:
+        feed.on_ingredient(tag.ingredient_id, tag.ingredient_name, "tag")
+    return JSONResponse({"ok": True, "jar": tag.jar_name, "ingredient": tag.ingredient_name})

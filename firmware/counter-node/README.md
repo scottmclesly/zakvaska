@@ -51,7 +51,7 @@ Use `-e esp32c6` for the XIAO ESP32C6 and `-e esp32s3` for an S3.
 One JSON object per line, 115200 baud, over the board's own USB port.
 
 ```
-{"type":"hello","node":"counter-node","fw":"0.3.0","board":"esp32c3","selftest":"ok"}
+{"type":"hello","node":"counter-node","fw":"0.4.0","board":"esp32c3","selftest":"ok"}
 {"type":"status","state":"scanning","ts":412}
 {"type":"status","state":"connecting","ts":20533}
 {"type":"status","state":"ready","ts":21390}
@@ -72,13 +72,18 @@ One JSON object per line, 115200 baud, over the board's own USB port.
   version) or did not (`absent`; tried again every 10 s).
 - **tag** / **tag_gone**: a jar's tag arrived on the reader, or left it. `tag`
   is said again every 5 s while the tag stays. The `uid` is lower-case hex.
+- **ack**: whether the scale took a command it was passed (see below).
+- **food**: a food chosen on the scale itself, with its arrow keys and SET.
 - **status**: for whoever is watching the port; the bridge does not forward it.
   `not_grams` means the scale was found in another unit and has been told to
   switch.
 - `ts` is milliseconds since the board started. It has no clock; the bridge
   records the real time.
 
-Send the line `tare` to the port to zero the scale.
+Send the line `tare` to the port to zero the scale. `send 4444 <hex>` and
+`send 4440 <hex>` pass one command on to the scale: the food shown on its
+screen, and its stored food menu. Those two opcodes and no others; the
+payload layouts are in the protocol doc under "Display commands".
 
 ## How it behaves
 
@@ -112,7 +117,8 @@ used. On the ESP32-S3 the node runs on, SDA is GPIO 21 and SCL is GPIO 38;
 the other boards' pins are in `include/pins.h` and have not been tried.
 
 It reads ISO 14443-A tags (NTAG stickers, MIFARE cards) and reports only
-their UID. Nothing is written to a tag. Build with `-DUSE_NFC=0` to leave
+their UID. Two can be on the reader at once, each arriving and leaving on its
+own: a jar sitting on it while an ingredient's tag is tapped. Nothing is written to a tag. Build with `-DUSE_NFC=0` to leave
 the reader out.
 
 ## Wi-Fi (later)
