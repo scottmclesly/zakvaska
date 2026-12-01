@@ -238,9 +238,12 @@ switch it on, and it is the only time zakvaska itself sends anything out.
 1. Install the **ntfy** app on the phone (App Store, Google Play or F-Droid).
 2. Open **Settings → Phone notifications**. A long random topic is already
    filled in; press **Save phone notifications**.
-3. A QR code appears. Scan it with the phone's camera and the ntfy app
-   subscribes to the topic. The same address is shown as a link, both for the
-   app (`ntfy://…`) and for a browser (`https://…`).
+3. In the ntfy app tap **+** and type or paste the topic name shown on the
+   page: the name alone, not an address. (For a server of your own, turn on
+   **Use another server** there and give its address.) The QR code beside it
+   opens the topic's `https://…` page on the phone, which is an easy way to
+   get the name across to copy. An iPhone cannot subscribe the app by
+   scanning; on Android the `ntfy://…` link shown opens the app directly.
 4. Press **Send test**. It says on the page whether it went, and the phone
    should buzz.
 5. Tick **Send alerts to my phone** and save.

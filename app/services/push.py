@@ -88,7 +88,8 @@ class PushConfig:
 
     @property
     def app_link(self) -> str:
-        """The address the ntfy app subscribes from. This is what the QR holds."""
+        """The address Android's ntfy app subscribes from. iOS does not
+        answer to it, so it is offered as a link and is not what the QR holds."""
         parts = urlsplit(self.server)
         plain = "?secure=false" if parts.scheme == "http" else ""
         return f"ntfy://{parts.netloc}{parts.path}/{self.topic}{plain}"
