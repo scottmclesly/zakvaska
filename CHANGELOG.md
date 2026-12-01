@@ -7,6 +7,26 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.4.0] - 2026-11-30
+
+Zakvaska can take readings from a kitchen scale.
+
+### New
+
+- **A place for the scale to report.** A small counter node that reads a
+  Bluetooth kitchen scale can post each settled weight and each tare to
+  `POST /api/sensors/scale`, and `GET /api/sensors/scale/latest` answers
+  the newest one. Nothing in the notebook acts on a reading yet: it is
+  written down.
+- **The scale's last reading on the home page**, on one quiet line at the
+  bottom, in the weight unit you have chosen. It appears once the scale
+  has sent anything and is absent until then.
+
+The node's firmware, the bridge that carries its readings here, and the
+write-up of the scale's Bluetooth protocol are in the repository under
+`firmware/counter-node/`, `tools/counter-bridge/` and
+`docs/cosori-protocol.md`. They are not part of the installers.
+
 ## [1.3.0] - 2026-11-30
 
 Rye and the bread maker get tips of their own, and a rye is no longer

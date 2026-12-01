@@ -33,6 +33,14 @@ goes to `~/Library/Logs/zakvaska-bridge.log`:
 21:03:13 board: {"type":"status","state":"scanning","ts":374}
 ```
 
+### A Zakvaska to post to, before the installed one can take it
+
+The scale endpoint arrived in Zakvaska 1.4.0. Until the installed app is that
+new, `./install_sandbox_agent.sh` runs a second Zakvaska from this checkout on
+port 8421, with its own empty notebook in `data/counter-node-sandbox/`, as a
+launchd agent of its own (log: `~/Library/Logs/zakvaska-sandbox.log`).
+`./uninstall_sandbox_agent.sh` removes it.
+
 If macOS refuses the agent access to a repo kept under `~/Documents`, the log
 says "Operation not permitted": allow it under System Settings, Privacy &
 Security, Files and Folders.
