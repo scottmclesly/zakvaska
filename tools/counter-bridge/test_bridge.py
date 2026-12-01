@@ -209,27 +209,36 @@ class TestTagPayload:
 class TestCommandsForTheScalesScreen:
     def test_the_two_screen_commands_pass(self):
         assert bridge.allowed("tare")
-        assert bridge.allowed("send 4444 0857617465720000")
-        assert bridge.allowed("send 4440 010100")
-        assert bridge.allowed("send 4444 ")           # an empty payload
+        assert bridge.allowed("send 4444 0857617465720000 5f")
+        assert bridge.allowed("send 4440 010100 02")
+        assert bridge.allowed("send 4444  00")        # an empty payload
 
     @pytest.mark.parametrize("command", [
-        "send a087 01",            # factory reset
-        "send 8034 00",            # firmware update
-        "send 4447 01",            # language: restarts the scale
-        "send 4444 XYZ", "send 4444 08\nsend a087 01", "SEND 4444 08", "send 44440 08",
-        "reboot", "", 7, None, "send 4444 " + "0" * 1401,
+        "send a087 01 01",         # factory reset
+        "send 8034 00 00",         # firmware update
+        "send 4447 01 01",         # language: restarts the scale
+        "send 4444 0857",          # no checksum on the end
+        "send 4444 XYZ 00", "send 4444 08 08\nsend a087 01 01", "SEND 4444 08 08", "send 44440 08 08",
+        "reboot", "", 7, None, "send 4444 " + "0" * 1401 + " 00",
     ])
     def test_nothing_else_does(self, command):
         assert not bridge.allowed(command)
 
     def test_the_link_hands_them_on(self):
-        link = bridge.LiveLink(lambda p: {"commands": ["send 4444 0857", "send a087 01", "tare"]},
+        link = bridge.LiveLink(lambda p: {"commands": ["send 4444 0857 5f", "send a087 01 01", "tare"]},
                                clock=lambda: 0.0, log=lambda m: None)
-        assert link.push({"g": 1.0, "stable": True}) == ["send 4444 0857", "tare"]
+        assert link.push({"g": 1.0, "stable": True}) == ["send 4444 0857 5f", "tare"]
 
     def test_an_ack_and_a_food_chosen_on_the_scale_go_to_the_live_endpoint(self):
         assert bridge.live_payload('{"type":"ack","op":"4444","ok":true,"ts":5}') == {"ack": "4444", "ok": True}
         assert bridge.live_payload('{"type":"ack","op":"4440","ok":false,"why":"not_connected","ts":5}') == {
             "ack": "4440", "ok": False}
         assert bridge.live_payload('{"type":"food","name":"Bread flour","ts":9}') == {"food": "Bread flour"}
+
+    def test_a_long_line_is_written_in_pieces_with_a_newline_on_the_end(self):
+        written, naps = [], []
+        line = "send 4440 " + "ab" * 600 + " 00"
+        bridge.write_line(written.append, line, sleep=naps.append)
+        assert b"".join(written) == line.encode() + b"\n"
+        assert max(len(piece) for piece in written) <= 128 and len(written) == 10
+        assert len(naps) == 11                    # a pause after each piece, and one after the line

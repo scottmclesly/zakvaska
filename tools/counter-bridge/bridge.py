@@ -140,7 +140,19 @@ def tag_payload(line: str) -> dict | None:
 #: `send` carries one of two commands for the scale's screen (0x4440, its
 #: food menu; 0x4444, the food shown), which the node checks again.
 COMMANDS = ("tare",)
-SEND = re.compile(r"^send (4440|4444) [0-9a-f]{0,1400}$")
+SEND = re.compile(r"^send (4440|4444) [0-9a-f]{0,1400} [0-9a-f]{2}$")
+#: A long line is written in pieces with a pause between, and lines are
+#: spaced apart: the board's USB buffer is small and it is busy with the scale.
+WRITE_CHUNK, WRITE_PAUSE_S, LINE_GAP_S = 128, 0.01, 0.15
+
+
+def write_line(write, command: str, sleep=time.sleep) -> None:
+    """Send one command line to the board, gently."""
+    data = command.encode() + b"\n"
+    for at in range(0, len(data), WRITE_CHUNK):
+        write(data[at:at + WRITE_CHUNK])
+        sleep(WRITE_PAUSE_S)
+    sleep(LINE_GAP_S)
 
 
 def allowed(command: object) -> bool:
@@ -306,7 +318,7 @@ def main() -> None:
             for command in live.push(moving):
                 log(f"<- {command[:9] + ' …' if command.startswith('send ') else command}")
                 if write is not None:
-                    write(command.encode() + b"\n")
+                    write_line(write, command)
             if "g" in moving:
                 return  # five a second: not for the log
         tag = tag_payload(line)

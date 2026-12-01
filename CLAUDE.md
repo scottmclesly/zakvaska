@@ -208,8 +208,11 @@ written into the feeding's `scale_log` (`components`, `overrides`).
 The ingredient list (`app/services/ingredients.py`, `/ingredients`) is also
 the scale's own food menu: any change calls `mark_changed()`, and the menu is
 sent the next time a live reading arrives. Two commands reach the scale, as
-`send <opcode> <hex>` lines that the bridge and the node each check against
-the same two opcodes (`0x4440` the menu, `0x4444` the food shown). Nutrition
+`send <opcode> <hex> <sum>` lines that the bridge and the node each check
+against the same two opcodes (`0x4440` the menu, `0x4444` the food shown);
+the sum is there because a long line damaged over USB must be refused, not
+sent on. The menu counts as sent only when the scale has answered every page
+(`menu_ack`). Nutrition
 figures go as zeros unless `scale_food_figures` is on. **An empty ingredient
 list must never be sent**: it would empty the scale's menu.
 

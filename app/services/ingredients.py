@@ -192,8 +192,12 @@ def menu_pages(foods: list[tuple[str, dict[str, float] | None]]) -> list[bytes]:
 
 
 def command(opcode: int, payload: bytes) -> str:
-    """The line the bridge passes to the counter node, which passes it on."""
-    return f"send {opcode:04x} {payload.hex()}"
+    """The line the bridge passes to the counter node, which passes it on.
+
+    It ends with the sum of the payload's bytes. A page of the menu is a
+    thousand characters over USB serial, and a line that arrives damaged
+    must be refused by the node, not sent to the scale as half a menu."""
+    return f"send {opcode:04x} {payload.hex()} {sum(payload) & 0xFF:02x}"
 
 
 def show_command(session: Session, ingredient: Ingredient | None) -> str:
@@ -220,13 +224,18 @@ _check = True
 #: (on the hub's clock): readings arrive five a second, and so would retries.
 _not_before = float("-inf")
 RETRY_S = 60.0
+#: A menu sent and not yet answered: [pages still to be acknowledged, the
+#: hub time by which they must be]. Unanswered, it is sent again later.
+_awaiting: list[float] | None = None
+ANSWER_S = 15.0
 
 
 def mark_changed() -> None:
     """The list, or how it is sent, has changed."""
-    global _check, _not_before
+    global _check, _not_before, _awaiting
     with _lock:
         _check = True
+        _awaiting = None
         _not_before = float("-inf")  # a change made by hand is worth trying at once
 
 
@@ -236,10 +245,16 @@ def sync_if_needed(session: Session, hub: scale_live.Hub | None = None) -> bool:
     Called when a live reading arrives, which is when the scale can hear.
     Cheap when there is nothing to do. Returns True if it queued the menu.
     """
-    global _check
+    global _check, _awaiting
     hub = hub or scale_live.hub
     with _lock:
-        if not _check or hub.now() < _not_before:
+        overdue = _awaiting is not None and hub.now() > _awaiting[1]
+    if overdue:
+        # Sent, and the scale never said it had it: a line lost on the way.
+        menu_refused(session, hub)
+        return False
+    with _lock:
+        if not _check or _awaiting is not None or hub.now() < _not_before:
             return False
         _check = False
     if not all_ingredients(session):
@@ -252,18 +267,37 @@ def sync_if_needed(session: Session, hub: scale_live.Hub | None = None) -> bool:
         return False
     for line in commands:
         hub.send(line)
-    # Written down now, not when the scale answers: if it turns out not to
-    # have taken it (`menu_refused`), it is forgotten again.
-    settings_store.set_setting(session, SYNCED_KEY, digest)
-    session.commit()
+    # Not written down as sent until the scale has answered every page
+    # (`menu_ack`): the digest waits here with the count.
+    with _lock:
+        _awaiting = [len(commands), hub.now() + ANSWER_S, digest]
     return True
+
+
+def menu_ack(session: Session, ok: bool, hub: scale_live.Hub | None = None) -> None:
+    """The scale answered one page of the menu, or the node could not pass it."""
+    global _awaiting
+    if not ok:
+        return menu_refused(session, hub)
+    with _lock:
+        if _awaiting is None:
+            return
+        _awaiting[0] -= 1
+        done = _awaiting[0] <= 0
+        digest = _awaiting[2]
+        if done:
+            _awaiting = None
+    if done:
+        settings_store.set_setting(session, SYNCED_KEY, digest)
+        session.commit()
 
 
 def menu_refused(session: Session, hub: scale_live.Hub | None = None) -> None:
     """The scale, or the node, did not take a page: send it all again later."""
-    global _check, _not_before
+    global _check, _not_before, _awaiting
     settings_store.set_setting(session, SYNCED_KEY, "")
     session.commit()
     with _lock:
         _check = True
+        _awaiting = None
         _not_before = (hub or scale_live.hub).now() + RETRY_S

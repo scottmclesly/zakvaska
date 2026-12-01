@@ -322,15 +322,35 @@ void pump_notifications() {
     }
 }
 
-// "send 4444 0857617465720000..." : pass one command on to the scale, if it is
-// one of the two this will pass (see may_send). The payload is hex.
+int hex_digit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+// "send 4444 0857617465720000... 5f" : pass one command on to the scale, if
+// it is one of the two this will pass (see may_send). The payload is hex,
+// and the last two digits are the sum of its bytes. A line that arrived
+// damaged (a long one can overrun the USB buffer) does not add up, and is
+// refused: half a food menu must never reach the scale.
 void send_line(const String& line) {
     const uint16_t op = (uint16_t)strtoul(line.substring(5, 9).c_str(), nullptr, 16);
     if (line.length() < 9 || !may_send(op)) return;  // not ours to pass on: say nothing
-    if (state != State::Ready) return emit_ack(op, false, "not_connected");
+    const int last_space = line.lastIndexOf(' ');
+    const String hex = last_space > 9 ? line.substring(10, last_space) : String();
+    const String sum = last_space >= 9 ? line.substring(last_space + 1) : String();
+    bool sound = line.length() < SERIAL_LINE_MAX && hex.length() % 2 == 0 && sum.length() == 2 &&
+                 hex_digit(sum[0]) >= 0 && hex_digit(sum[1]) >= 0;
     Bytes payload;
-    for (unsigned i = 10; i + 1 < line.length(); i += 2)
-        payload.push_back((uint8_t)strtoul(line.substring(i, i + 2).c_str(), nullptr, 16));
+    uint8_t total = 0;
+    for (unsigned i = 0; sound && i < hex.length(); i += 2) {
+        const int hi = hex_digit(hex[i]), lo = hex_digit(hex[i + 1]);
+        if (hi < 0 || lo < 0) sound = false;
+        payload.push_back((uint8_t)(hi << 4 | lo));
+        total += payload.back();
+    }
+    if (!sound || total != (uint8_t)(hex_digit(sum[0]) << 4 | hex_digit(sum[1]))) return emit_ack(op, false, "bad_line");
+    if (state != State::Ready) return emit_ack(op, false, "not_connected");
     if (!write_frame(session.command(op, payload))) emit_ack(op, false, "write_failed");
 }
 
@@ -352,6 +372,7 @@ void read_serial() {
 }  // namespace
 
 void setup() {
+    Serial.setRxBufferSize(4096);  // a page of the scale's food menu is a 1 kB line
     Serial.begin(115200);
 #if ARDUINO_USB_CDC_ON_BOOT
     Serial.setTxTimeoutMs(0);  // never stall the BLE work because nobody is listening on USB
