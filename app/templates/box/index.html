@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{#- The proofing box: its newest photograph, where each jar is in it, what
+    its thermometers read, and its heater. A jar's box is drawn here once,
+    by dragging on the picture (static/js/box.js fills in the four numbers);
+    the level the reader found is drawn back as a line, so a box that is
+    wrong shows itself. -#}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
+<script src="{{ url_for('static', path='/js/box.js') }}?v={{ asset_version }}" defer></script>
+{% endblock %}
+{% block nav %}<a href="/">Jars</a><a href="/box/calibrate">Calibrate probes</a>{% endblock %}
+{% block content %}
+<h1 class="section-title">The box</h1>
+{% if error %}<div class="card errors"><ul><li>{{ error }}</li></ul></div>{% endif %}
+
+<section class="card stack">
+  <h2>Now</h2>
+  <p>
+    {%- if air_c is not none %}Air <strong>{{ air_c | temp(temp_unit) }}</strong>
+      {%- if rh_pct is not none %}, humidity <strong>{{ rh_pct | num }}%</strong>{% endif %}.
+    {%- else %}<span class="muted">The box node has not reported in the last two minutes.</span>{% endif %}
+  </p>
+  {% if probes %}
+  <table class="box-probes">
+    <thead><tr><th>Probe</th><th>Reads</th><th>On</th><th></th></tr></thead>
+    <tbody>
+    {%- for row in probes %}
+    <tr>
+      <td colspan="4">
+        <form method="post" action="/box/probes/{{ row.probe.id }}" class="st-ingredient-row">
+          <input type="text" name="label" value="{{ row.probe.label or '' }}" maxlength="40" aria-label="Name">
+          <span class="box-probe-now">
+            {%- if row.celsius is not none %}<strong>{{ row.celsius | temp(temp_unit) }}</strong>
+            {%- else %}<span class="muted">quiet</span>{% endif %}
+            {%- if row.probe.calibrated_at is none %} <span class="muted small">uncalibrated</span>{% endif %}
+          </span>
+          <select name="jar_id" aria-label="Which jar it is on">
+            <option value="">the air</option>
+            {%- for jar in jars %}<option value="{{ jar.id }}"{% if row.probe.jar_id == jar.id %} selected{% endif %}>{{ jar.name }}</option>{% endfor %}
+          </select>
+          <button class="btn btn-small" type="submit">Save</button>
+          <code class="muted small" title="The probe's own address">{{ row.probe.rom }}</code>
+        </form>
+      </td>
+    </tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No probes have reported yet. They appear here by themselves when the box node sees them.</p>
+  {% endif %}
+</section>
+
+<section class="card stack">
+  <h2>Where the jars are</h2>
+  {% if frame %}
+  <p class="muted">Pick a jar, then drag a box round the <strong>inside</strong> of it on the picture: its bottom edge
+    on the jar's floor, its top at the rim, its sides just inside the glass. The line across each box is where the
+    starter's top was read. Taken {{ frame.taken_at | since(now) }}.</p>
+  <div class="box-jars">
+    {%- for jar in jars %}
+    <label class="box-jar-pick">
+      <input type="radio" name="pick" value="{{ jar.id }}" data-jar-name="{{ jar.name }}"{% if loop.first %} checked{% endif %}>
+      {{ jar.name }}
+      {%- if jar.id in rois %}
+        {%- if jar.id in levels %} <span class="muted small">{{ (levels[jar.id].level * 100) | round | int }}% up
+          {%- if levels[jar.id].confidence < 0.3 %}, unsure{% endif %}</span>
+        {%- else %} <span class="muted small">not read</span>{% endif %}
+      {%- else %} <span class="st-jar-todo">no box yet</span>{% endif %}
+    </label>
+    {%- endfor %}
+  </div>
+  <div class="box-frame" id="box-frame">
+    <img src="/box/frame/{{ frame.id }}.jpg" alt="The newest photograph from the box" draggable="false">
+    {%- for jar in jars if jar.id in rois %}
+    {%- set roi = rois[jar.id] %}
+    <div class="box-roi" data-jar="{{ jar.id }}"
+         style="left: {{ roi.x * 100 }}%; top: {{ roi.y * 100 }}%; width: {{ roi.w * 100 }}%; height: {{ roi.h * 100 }}%;">
+      <span class="box-roi-name">{{ jar.name }}</span>
+      {%- if jar.id in levels %}
+      <span class="box-roi-level" style="bottom: {{ levels[jar.id].level * 100 }}%;"></span>
+      {%- endif %}
+    </div>
+    {%- endfor %}
+    <div class="box-roi box-roi-draft" id="box-draft" hidden></div>
+  </div>
+  <div class="row-actions">
+    <form method="post" action="/box/roi" id="box-roi-form">
+      <input type="hidden" name="jar_id"><input type="hidden" name="x"><input type="hidden" name="y">
+      <input type="hidden" name="w"><input type="hidden" name="h">
+      <button class="btn" type="submit" id="box-roi-save" disabled>Save this box</button>
+    </form>
+    <form method="post" action="/box/roi/clear" id="box-roi-clear">
+      <input type="hidden" name="jar_id">
+      <button class="btn btn-secondary" type="submit">Remove this jar's box</button>
+    </form>
+  </div>
+  {% else %}
+  <p class="muted">No photograph has arrived yet. When the box's camera sends one, it shows here and the jars
+    can be marked on it.</p>
+  {% endif %}
+</section>
+
+{% if heater is not none %}{% include "partials/heater_panel.html" ignore missing %}{% endif %}
+{% endblock %}

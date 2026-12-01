@@ -4532,3 +4532,20 @@ table.steps tr.is-clash td {
 .dup-rows li > span { display: block; }
 /* A form that is on its way (app.js, "One tap, one submission"). */
 .btn:disabled { opacity: 0.55; cursor: progress; }
+
+/* --- The proofing box's chart on a jar's page (the box's own pages are in station.css) --- */
+.box-chart svg { display: block; width: 100%; height: auto; }
+.box-chart figcaption { margin-bottom: var(--s-2); }
+.bc-plot { fill: none; stroke: var(--line); }
+.bc-grid { stroke: var(--line); stroke-dasharray: 2 4; }
+.bc-tick { fill: var(--ink-soft); font-size: 11px; font-family: var(--sans); }
+.bc-tick-temp { fill: var(--band-past); }
+.bc-feed { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.bc-rise { fill: none; stroke: var(--band-peak); stroke-width: 2.5; stroke-linejoin: round; }
+.bc-temp { fill: none; stroke: var(--band-past); stroke-width: 1.5; }
+.bc-air { fill: none; stroke: var(--band-rising); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.bc-key span { margin-right: var(--s-3); padding-left: var(--s-3); border-left: 3px solid; }
+.bc-key .bc-key-rise { border-color: var(--band-peak); }
+.bc-key .bc-key-temp { border-color: var(--band-past); }
+.bc-key .bc-key-air { border-color: var(--band-rising); }
+.bc-key .bc-key-feed { border-color: var(--accent); }

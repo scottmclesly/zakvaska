@@ -263,3 +263,20 @@
 .st-weigh-reading [data-settled="0"] { color: var(--ink-soft); }
 .st-weigh-reading [data-settled="1"] { color: var(--ok); }
 .st-weigh-form { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); width: min(100%, 26rem); }
+
+/* --- The box: its photograph, its probes, its chart -------------------------- */
+.box-probes { width: 100%; border-collapse: collapse; }
+.box-probes th { text-align: left; color: var(--ink-soft); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em; padding: 0 var(--s-2) var(--s-2) 0; }
+.box-probes td { padding: var(--s-2) var(--s-2) var(--s-2) 0; border-top: 1px solid var(--line); vertical-align: middle; }
+.box-probe-now { flex: 0 0 9rem; }
+.box-ok { color: var(--ok); font-weight: 600; }
+.box-jars { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
+.box-jar-pick { display: inline-flex; align-items: baseline; gap: var(--s-1); font-weight: 600; cursor: pointer; }
+.box-frame { position: relative; touch-action: none; user-select: none; cursor: crosshair; line-height: 0; border: 1px solid var(--line); }
+.box-frame img { display: block; width: 100%; height: auto; pointer-events: none; }
+.box-roi { position: absolute; box-sizing: border-box; border: 2px solid var(--accent); pointer-events: none; line-height: 1; }
+.box-roi[data-picked="1"] { border-color: var(--ok); box-shadow: 0 0 0 1px var(--paper); }
+.box-roi-draft { border: 2px dashed var(--now); background: color-mix(in srgb, var(--now) 12%, transparent); }
+.box-roi-name { position: absolute; left: 0; bottom: 100%; padding: var(--s-0) var(--s-1); background: var(--accent); color: var(--accent-ink); font-size: var(--text-xs); font-weight: 700; white-space: nowrap; }
+.box-roi[data-picked="1"] .box-roi-name { background: var(--ok); }
+.box-roi-level { position: absolute; left: -6px; right: -6px; height: 0; border-top: 2px solid var(--now); }

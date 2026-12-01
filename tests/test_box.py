@@ -1,0 +1,503 @@
+"""The proofing box through the front door: readings and frames posted as
+the box node would post them, the page where jars are marked, the ice bath,
+and the chart on a jar's page. Frames are drawn (tests/synth_jars.py)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import select
+
+from app.config import get_settings
+from app.models import BoxFrame, BoxReading, Jar, JarRoi, Probe, RiseReading
+from app.models.enums import JarOrigin
+from app.routes import deps
+from app.services import box, box_chart, box_live
+from app.services import jars as jar_service
+from tests.synth_jars import Jar as Drawn
+from tests.synth_jars import jpeg
+
+ROM_A, ROM_B = "28ff641e0f3c4a11", "28ff641e0f3c4a22"
+T0 = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = T0
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def tick(self, **delta) -> datetime:
+        self.now += timedelta(**delta)
+        return self.now
+
+
+@pytest.fixture
+def clock(monkeypatch) -> Clock:
+    """The server's idea of now, in the test's hands."""
+    clock = Clock()
+    monkeypatch.setattr(deps, "utcnow", clock)
+    return clock
+
+
+@pytest.fixture(autouse=True)
+def _fresh_box():
+    import shutil
+
+    box_live.live.reset()
+    shutil.rmtree(get_settings().box_dir, ignore_errors=True)
+    yield
+    box_live.live.reset()
+    shutil.rmtree(get_settings().box_dir, ignore_errors=True)
+
+
+@pytest.fixture
+def jar(session) -> Jar:
+    jar = jar_service.create_jar(session, name="Old Rye", origin=JarOrigin.PURCHASED)
+    session.commit()
+    return jar
+
+
+def reading(**fields) -> dict:
+    return {"device": "box-node", "ts": 1000, "air_c": 24.3, "rh": 61.2,
+            "probes": {ROM_A: 24.06, ROM_B: 23.9}, **fields}
+
+
+def post_frame(client, jars: list[Drawn], **kwargs):
+    data, made = jpeg(jars, **kwargs)
+    answer = client.post("/api/sensors/box/image", content=data,
+                         headers={"Content-Type": "image/jpeg", "X-Device": "box-node"})
+    return answer, made
+
+
+def mark(client, jar: Jar, roi) -> None:
+    x, y, w, h = roi
+    answer = client.post("/box/roi", data={"jar_id": jar.id, "x": x, "y": y, "w": w, "h": h},
+                         follow_redirects=False)
+    assert answer.headers["location"] == "/box", answer.headers["location"]
+
+
+class TestReadings:
+    def test_the_first_is_kept_and_the_probes_are_met(self, client, session, clock):
+        answer = client.post("/api/sensors/box", json=reading())
+        assert answer.status_code == 200 and answer.json() == {"ok": True, "kept": True}
+        row = session.scalars(select(BoxReading)).one()
+        assert (row.air_c, row.rh_pct, row.device) == (24.3, 61.2, "box-node")
+        assert sorted(p.celsius for p in row.probes) == [23.9, 24.06]
+        probes = session.scalars(select(Probe).order_by(Probe.id)).all()
+        assert [p.rom for p in probes] == [ROM_A, ROM_B] and probes[0].label == "Probe 1"
+        assert probes[0].offset_c == 0.0 and probes[0].calibrated_at is None
+
+    def test_half_a_minute_later_is_held_live_but_not_written_down(self, client, session, clock):
+        client.post("/api/sensors/box", json=reading())
+        clock.tick(seconds=30)
+        answer = client.post("/api/sensors/box", json=reading(air_c=24.9))
+        assert answer.json()["kept"] is False
+        assert len(session.scalars(select(BoxReading)).all()) == 1
+        assert box_live.live.air(clock.now).value == 24.9
+
+    def test_one_in_five_minutes_is_kept(self, client, session, clock):
+        for _ in range(21):                       # ten minutes at 30 s
+            client.post("/api/sensors/box", json=reading())
+            clock.tick(seconds=30)
+        assert len(session.scalars(select(BoxReading)).all()) == 3
+
+    def test_a_node_gone_quiet_is_not_the_present(self, client, clock):
+        client.post("/api/sensors/box", json=reading())
+        clock.tick(minutes=3)
+        assert box_live.live.air(clock.now) is None
+
+    def test_a_reading_without_the_air_sensor_is_still_a_reading(self, client, session, clock):
+        body = reading()
+        del body["air_c"], body["rh"]
+        assert client.post("/api/sensors/box", json=body).json()["kept"] is True
+        assert session.scalars(select(BoxReading)).one().air_c is None
+
+    def test_upper_case_addresses_are_the_same_probe(self, client, session, clock):
+        client.post("/api/sensors/box", json=reading(probes={ROM_A.upper(): 24.0}))
+        assert [p.rom for p in session.scalars(select(Probe))] == [ROM_A]
+
+    @pytest.mark.parametrize("body", [
+        {}, [1], {"air_c": "warm"}, {"air_c": 400}, {"air_c": True}, {"rh": 140},
+        {"probes": {"xyz": 20}}, {"probes": {ROM_A: "hot"}}, {"probes": {ROM_A: 900}},
+        {"probes": [20.0]}, {"probes": {f"28ff641e0f3c4a{i:02x}": 20 for i in range(17)}},
+    ])
+    def test_anything_else_is_refused(self, client, session, clock, body):
+        assert client.post("/api/sensors/box", json=body).status_code == 422
+        assert session.scalars(select(BoxReading)).all() == []
+
+
+class TestTheWayIn:
+    def test_the_home_page_says_nothing_of_a_box_that_has_never_reported(self, client, clock):
+        assert 'href="/box"' not in client.get("/").text
+
+    def test_once_it_has_the_home_page_links_to_it(self, client, clock):
+        client.post("/api/sensors/box", json=reading())
+        page = client.get("/").text
+        assert 'href="/box"' in page and "Proofing box" in page
+
+
+class TestFrames:
+    def test_a_frame_is_kept_as_a_file(self, client, session, clock):
+        answer, _ = post_frame(client, [Drawn(0.4)])
+        assert answer.status_code == 201 and answer.json()["jars"] == []
+        frame = session.scalars(select(BoxFrame)).one()
+        assert (frame.width, frame.height, frame.device) == (1600, 1200, "box-node")
+        assert frame.path == "20261201/120000.jpg" and box.frame_file(frame).is_file()
+        served = client.get(f"/box/frame/{frame.id}.jpg")
+        assert served.status_code == 200 and served.headers["content-type"] == "image/jpeg"
+
+    def test_a_marked_jar_is_read_from_every_frame(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.3)])
+        mark(client, jar, made.rois[0])
+        clock.tick(minutes=5)
+        answer, _ = post_frame(client, [Drawn(0.45)])
+        read = answer.json()["jars"]
+        assert len(read) == 1 and read[0]["jar_id"] == jar.id
+        assert abs(read[0]["level"] - 0.45) <= 0.02 and read[0]["confidence"] > 0.5
+
+    def test_marking_a_jar_reads_the_frame_already_there(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.3)])
+        assert session.scalars(select(RiseReading)).all() == []
+        mark(client, jar, made.rois[0])
+        (now_read,) = session.scalars(select(RiseReading)).all()
+        assert abs(now_read.level - 0.3) <= 0.02
+
+    def test_three_jars_three_boxes(self, client, session, clock, jar):
+        others = [jar_service.create_jar(session, name=n, origin=JarOrigin.HOMEMADE) for n in ("Rye DIY", "Wheat DIY")]
+        session.commit()
+        _, made = post_frame(client, [Drawn(0.25), Drawn(0.5), Drawn(0.7)])
+        for each, roi in zip([jar, *others], made.rois, strict=True):
+            mark(client, each, roi)
+        clock.tick(minutes=5)
+        answer, _ = post_frame(client, [Drawn(0.3), Drawn(0.6), Drawn(0.65, smear=0.6)])
+        by_jar = {r["jar_id"]: r["level"] for r in answer.json()["jars"]}
+        assert abs(by_jar[jar.id] - 0.3) <= 0.02
+        assert abs(by_jar[others[0].id] - 0.6) <= 0.02
+        assert abs(by_jar[others[1].id] - 0.65) <= 0.03
+
+    def test_a_frame_with_the_light_off_keeps_the_picture_and_reads_nothing(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.3)])
+        mark(client, jar, made.rois[0])
+        clock.tick(minutes=5)
+        answer, _ = post_frame(client, [Drawn(0.5)], lit=False)
+        assert answer.status_code == 201 and answer.json()["jars"] == []
+        assert len(session.scalars(select(BoxFrame)).all()) == 2
+
+    def test_an_archived_jar_is_not_read(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.3)])
+        mark(client, jar, made.rois[0])
+        jar_service.set_archived(session, jar, True)
+        session.commit()
+        clock.tick(minutes=5)
+        answer, _ = post_frame(client, [Drawn(0.5)])
+        assert answer.json()["jars"] == []
+
+    @pytest.mark.parametrize("body, kind", [
+        (b"", "image/jpeg"), (b"not a picture at all", "image/jpeg"),
+        (b"\x89PNG\r\n\x1a\n" + b"0" * 64, "image/png"),
+    ])
+    def test_what_is_not_a_jpeg_is_refused(self, client, session, clock, body, kind):
+        answer = client.post("/api/sensors/box/image", content=body, headers={"Content-Type": kind})
+        assert answer.status_code == 422
+        assert session.scalars(select(BoxFrame)).all() == []
+
+    def test_a_png_is_refused_even_though_it_is_an_image(self, client, clock):
+        import io
+
+        from PIL import Image
+
+        buffer = io.BytesIO()
+        Image.new("L", (64, 64), 200).save(buffer, "PNG")
+        answer = client.post("/api/sensors/box/image", content=buffer.getvalue())
+        assert answer.status_code == 422 and "JPEG" in answer.json()["detail"]
+
+    def test_too_large_is_refused_before_it_is_read(self, client, clock):
+        answer = client.post("/api/sensors/box/image", content=b"x" * (box.MAX_IMAGE_BYTES + 1))
+        assert answer.status_code == 413
+
+    def test_a_frame_can_only_come_from_the_boxs_own_folder(self, client, session, clock):
+        post_frame(client, [Drawn(0.4)])
+        frame = session.scalars(select(BoxFrame)).one()
+        frame.path = "../zakvaska.db"
+        session.commit()
+        assert client.get(f"/box/frame/{frame.id}.jpg").status_code == 404
+        assert client.get("/box/frame/99999.jpg").status_code == 404
+
+
+class TestFramesAreThinned:
+    def test_all_for_three_days_then_one_an_hour_then_none(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.3)])
+        mark(client, jar, made.rois[0])
+        for _ in range(11):                           # an hour of frames, five minutes apart
+            clock.tick(minutes=5)
+            post_frame(client, [Drawn(0.3)])
+        assert len(session.scalars(select(BoxFrame)).all()) == 12
+        files = lambda: sorted(p.name for p in get_settings().box_dir.rglob("*.jpg"))  # noqa: E731
+        assert len(files()) == 12
+
+        clock.tick(days=4)
+        post_frame(client, [Drawn(0.5)])              # arriving prunes
+        frames = session.scalars(select(BoxFrame).order_by(BoxFrame.taken_at)).all()
+        assert len(frames) == 2 and len(files()) == 2          # one from that hour, and today's
+        # what the lost frames said is kept
+        readings = session.scalars(select(RiseReading)).all()
+        assert len(readings) == 13
+        assert sum(r.frame_id is None for r in readings) == 11
+
+        clock.tick(days=40)
+        post_frame(client, [Drawn(0.5)])
+        assert len(session.scalars(select(BoxFrame)).all()) == 1
+        assert len(session.scalars(select(RiseReading)).all()) == 14
+
+
+class TestMarkingTheJars:
+    def test_the_page_before_anything_has_arrived(self, client, jar):
+        page = client.get("/box").text
+        assert "No photograph has arrived yet" in page and "has not reported" in page
+
+    def test_the_page_shows_the_frame_and_offers_each_jar(self, client, session, clock, jar):
+        post_frame(client, [Drawn(0.4)])
+        page = client.get("/box").text
+        frame = session.scalars(select(BoxFrame)).one()
+        assert f'src="/box/frame/{frame.id}.jpg"' in page
+        assert 'name="pick"' in page and "Old Rye" in page and "no box yet" in page
+        assert "/static/js/box.js" in page
+
+    def test_a_drawn_box_and_the_level_read_in_it_are_drawn_back(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.4)])
+        mark(client, jar, made.rois[0])
+        page = client.get("/box").text
+        assert f'class="box-roi" data-jar="{jar.id}"' in page
+        assert "box-roi-level" in page
+        assert any(f"{n}% up" in page for n in (39, 40, 41, 42))      # 0.4, give or take a row or two
+        roi = session.scalars(select(JarRoi)).one()
+        assert abs(roi.x - made.rois[0][0]) < 1e-6
+
+    def test_moving_a_box_replaces_it(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.4)])
+        mark(client, jar, made.rois[0])
+        mark(client, jar, (0.1, 0.1, 0.2, 0.5))
+        (roi,) = session.scalars(select(JarRoi)).all()
+        assert (roi.x, roi.w) == (0.1, 0.2)
+
+    def test_removing_it(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.4)])
+        mark(client, jar, made.rois[0])
+        client.post("/box/roi/clear", data={"jar_id": jar.id})
+        assert session.scalars(select(JarRoi)).all() == []
+
+    @pytest.mark.parametrize("roi", [(0.5, 0.5, 0.7, 0.3), (0.1, 0.1, 0.001, 0.5), (-0.1, 0.1, 0.2, 0.5), (0.1, 0.1, 0.2, 0.01)])
+    def test_a_box_that_is_not_in_the_picture_is_refused(self, client, session, clock, jar, roi):
+        post_frame(client, [Drawn(0.4)])
+        x, y, w, h = roi
+        answer = client.post("/box/roi", data={"jar_id": jar.id, "x": x, "y": y, "w": w, "h": h},
+                             follow_redirects=False)
+        assert "error=" in answer.headers["location"]
+        assert session.scalars(select(JarRoi)).all() == []
+
+    def test_the_script_is_served(self, client):
+        assert "pointerdown" in client.get("/static/js/box.js").text
+
+
+class TestProbes:
+    def test_they_can_be_named_and_put_on_a_jar(self, client, session, clock, jar):
+        client.post("/api/sensors/box", json=reading())
+        probe = session.scalars(select(Probe)).first()
+        client.post(f"/box/probes/{probe.id}", data={"label": "Old Rye's", "jar_id": str(jar.id)})
+        session.expire_all()
+        probe = session.get(Probe, probe.id)
+        assert (probe.label, probe.jar_id) == ("Old Rye's", jar.id)
+        page = client.get("/box").text
+        assert "Old Rye&#39;s" in page or "Old Rye's" in page
+        client.post(f"/box/probes/{probe.id}", data={"label": "Old Rye's", "jar_id": ""})
+        session.expire_all()
+        assert session.get(Probe, probe.id).jar_id is None
+
+    def test_the_page_shows_what_they_read_now_in_the_readers_unit(self, client, clock):
+        client.post("/api/sensors/box", json=reading(air_c=25.0))
+        page = client.get("/box").text
+        assert "77" in page and "°F" in page             # 25.0 °C, in the default display unit
+        assert "61" in page and "uncalibrated" in page
+
+
+class TestTheIceBath:
+    def soak(self, client, clock, value: float, minutes: float = 3, wobble: float = 0.0) -> None:
+        for i in range(int(minutes * 2)):
+            client.post("/api/sensors/box", json=reading(probes={ROM_A: value + (wobble if i % 2 else -wobble)}))
+            clock.tick(seconds=30)
+        clock.tick(seconds=-30)
+
+    def test_a_probe_steady_in_ice_can_be_set(self, client, session, clock):
+        self.soak(client, clock, 0.4)
+        page = client.get("/box/calibrate").text
+        assert "steady at freezing" in page and "would set -0.40" in page
+        probe = session.scalars(select(Probe)).one()
+        answer = client.post(f"/box/calibrate/{probe.id}", follow_redirects=False)
+        assert answer.headers["location"] == "/box/calibrate"
+        session.expire_all()
+        probe = session.get(Probe, probe.id)
+        assert probe.offset_c == pytest.approx(-0.4) and probe.calibrated_at == clock.now
+        assert probe.corrected(24.4) == pytest.approx(24.0)
+
+    def test_the_offset_is_what_the_probe_said_not_what_the_page_sent(self, client, session, clock):
+        self.soak(client, clock, -0.3)
+        probe = session.scalars(select(Probe)).one()
+        client.post(f"/box/calibrate/{probe.id}", data={"offset": "5"})
+        session.expire_all()
+        assert session.get(Probe, probe.id).offset_c == pytest.approx(0.3)
+
+    def test_a_probe_in_the_air_is_refused(self, client, session, clock):
+        self.soak(client, clock, 23.8)
+        probe = session.scalars(select(Probe)).one()
+        answer = client.post(f"/box/calibrate/{probe.id}", follow_redirects=False)
+        assert "not%20in%20ice" in answer.headers["location"] or "not in ice" in answer.headers["location"]
+        session.expire_all()
+        assert session.get(Probe, probe.id).calibrated_at is None
+        assert "not in ice" in client.get("/box/calibrate").text
+
+    def test_one_still_settling_is_refused(self, client, session, clock):
+        self.soak(client, clock, 0.5, wobble=0.4)
+        probe = session.scalars(select(Probe)).one()
+        client.post(f"/box/calibrate/{probe.id}")
+        session.expire_all()
+        assert session.get(Probe, probe.id).calibrated_at is None
+        assert "settling" in client.get("/box/calibrate").text
+
+    def test_one_just_dropped_in_has_too_few_readings(self, client, session, clock):
+        self.soak(client, clock, 0.2, minutes=1)
+        probe = session.scalars(select(Probe)).one()
+        assert not box.ice_bath(probe, clock.now).ready
+
+    def test_a_probe_gone_quiet_is_refused(self, client, session, clock):
+        self.soak(client, clock, 0.2)
+        clock.tick(minutes=10)
+        probe = session.scalars(select(Probe)).one()
+        answer = client.post(f"/box/calibrate/{probe.id}", follow_redirects=False)
+        assert "error=" in answer.headers["location"]
+
+    def test_forgetting_puts_it_back_to_nothing(self, client, session, clock):
+        self.soak(client, clock, 0.4)
+        probe = session.scalars(select(Probe)).one()
+        client.post(f"/box/calibrate/{probe.id}")
+        client.post(f"/box/calibrate/{probe.id}", data={"clear": "on"})
+        session.expire_all()
+        probe = session.get(Probe, probe.id)
+        assert probe.offset_c == 0.0 and probe.calibrated_at is None
+
+    def test_the_table_refreshes_itself(self, client, clock):
+        self.soak(client, clock, 0.4)
+        rows = client.get("/box/calibrate/readings").text
+        assert 'hx-get="/box/calibrate/readings"' in rows and "every 5s" in rows and "0.40 °C" in rows
+
+    def test_calibrating_later_corrects_what_was_already_written_down(self, client, session, clock, jar):
+        client.post("/api/sensors/box", json=reading(probes={ROM_A: 24.4}))
+        probe = session.scalars(select(Probe)).one()
+        probe.jar_id = jar.id
+        session.commit()
+        assert box.temperature_series(session, jar, T0 - timedelta(hours=1))[0].celsius == pytest.approx(24.4)
+        probe.offset_c = -0.4
+        session.commit()
+        assert box.temperature_series(session, jar, T0 - timedelta(hours=1))[0].celsius == pytest.approx(24.0)
+
+
+class TestTheRiseCurve:
+    def a_day(self, client, session, clock, jar, levels: list[float]) -> None:
+        """Mark the jar, feed it, then a frame every five minutes at `levels`."""
+        _, made = post_frame(client, [Drawn(levels[0])])
+        mark(client, jar, made.rois[0])
+        clock.tick(minutes=1)
+        jar_service.log_feeding(session, jar, fed_at=clock.now, starter_g=30.0, flour_g=100.0, water_g=100.0)
+        session.commit()
+        for i, level in enumerate(levels):
+            clock.tick(minutes=5)
+            post_frame(client, [Drawn(level)], seed=i + 1)
+            client.post("/api/sensors/box", json=reading(air_c=25.0 + i * 0.1))
+
+    def test_rise_is_measured_from_the_first_frame_after_the_feed(self, client, session, clock, jar):
+        self.a_day(client, session, clock, jar, [0.3, 0.3, 0.36, 0.45, 0.6])
+        points = box.rise_series(session, jar, T0 - timedelta(hours=1))
+        assert len(points) == 5
+        assert abs(points[0].rise_pct) < 4                       # just fed: nothing risen
+        assert 85 <= points[-1].rise_pct <= 115                  # doubled
+        assert [p.rise_pct for p in points] == sorted(p.rise_pct for p in points)
+
+    def test_a_new_feed_starts_from_nothing_again(self, client, session, clock, jar):
+        self.a_day(client, session, clock, jar, [0.3, 0.45, 0.6])
+        clock.tick(minutes=1)
+        jar_service.log_feeding(session, jar, fed_at=clock.now, starter_g=30.0, flour_g=100.0, water_g=100.0)
+        session.commit()
+        clock.tick(minutes=5)
+        post_frame(client, [Drawn(0.28)])
+        clock.tick(minutes=5)
+        post_frame(client, [Drawn(0.35)])
+        points = box.rise_series(session, jar, T0 - timedelta(hours=1))
+        assert abs(points[-2].rise_pct) < 4 and 15 <= points[-1].rise_pct <= 35
+
+    def test_frames_from_before_any_feed_have_nothing_to_rise_from(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.3)])
+        mark(client, jar, made.rois[0])
+        clock.tick(minutes=5)
+        post_frame(client, [Drawn(0.5)])
+        assert box.rise_series(session, jar, T0 - timedelta(hours=1)) == []
+
+    def test_the_jars_page_draws_it_with_the_temperatures_and_the_feed(self, client, session, clock, jar):
+        client.post("/api/sensors/box", json=reading())
+        probe = session.scalars(select(Probe)).first()
+        probe.jar_id = jar.id
+        session.commit()
+        self.a_day(client, session, clock, jar, [0.3, 0.36, 0.45, 0.6])
+        chart = box_chart.for_jar(session, jar, clock.now, UTC)
+        assert chart is not None and chart.rise and chart.air_temp and len(chart.feeds) == 1
+        assert 85 <= chart.last_rise <= 115
+        page = client.get(f"/jars/{jar.id}").text
+        assert "In the box" in page and 'class="bc-rise"' in page and 'class="bc-feed"' in page
+        assert 'class="bc-air"' in page
+
+    def test_a_jar_the_box_knows_nothing_about_has_no_chart(self, client, session, jar):
+        assert box_chart.for_jar(session, jar, T0, UTC) is None
+        assert "In the box" not in client.get(f"/jars/{jar.id}").text
+
+
+def test_the_box_migration_touches_no_existing_table(tmp_path):
+    import os
+    import sqlite3
+    import subprocess
+    import sys
+
+    from app.config import PROJECT_ROOT
+
+    env = {**os.environ, "ZAKVASKA_DATA_DIR": str(tmp_path)}
+
+    def alembic(*args: str) -> None:
+        done = subprocess.run([sys.executable, "-m", "alembic", *args], cwd=PROJECT_ROOT, env=env,
+                              capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+
+    def schema(table: str) -> str:
+        with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
+            return conn.execute("SELECT sql FROM sqlite_master WHERE name=?", (table,)).fetchone()[0]
+
+    alembic("upgrade", "3d9f5a1c7b62")       # the schema as 1.8.1 left it
+    with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute(
+            "INSERT INTO jar (id, name, origin, state, feed_interval_room_h, feed_interval_fridge_h,"
+            " is_control, archived, created_at) VALUES (1, 'Old Rye', 'PURCHASED', 'ACTIVE', 12, 168, 0, 0, '2026-11-01 09:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO feeding (jar_id, fed_at, starter_g, flour_g, water_g, source, created_at)"
+            " VALUES (1, '2026-11-30 08:00:00', 30, 100, 100, 'manual', '2026-11-30 08:00:05')"
+        )
+    before = {t: schema(t) for t in ("jar", "feeding", "ingredient")}
+    alembic("upgrade", "head")
+    assert {t: schema(t) for t in before} == before
+    with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
+        assert conn.execute("SELECT count(*) FROM feeding").fetchone()[0] == 1
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"probe", "box_reading", "probe_reading", "box_frame", "jar_roi", "rise_reading"} <= tables
+    alembic("downgrade", "3d9f5a1c7b62")
+    with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
+        assert conn.execute("SELECT count(*) FROM feeding").fetchone()[0] == 1

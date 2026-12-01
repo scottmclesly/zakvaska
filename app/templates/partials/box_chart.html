@@ -1,0 +1,36 @@
+{#- The box's chart for one jar: rise read by the camera, the jar's own
+    temperature and the air's, and a line at each feed. Expects `box_chart`
+    (services/box_chart.for_jar). Inline SVG, coloured by the stylesheet. -#}
+{% if box_chart and not box_chart.empty %}
+{%- set c = box_chart %}
+<figure class="card box-chart">
+  <figcaption>
+    <strong>In the box</strong>
+    {%- if c.last_rise is not none %} · risen <strong>{{ c.last_rise | round | int }}%</strong>
+      {%- if c.peak_rise is not none and c.peak_rise > c.last_rise + 5 %}, peaked at {{ c.peak_rise | round | int }}%{% endif %}{% endif %}
+    <span class="muted small">last 36 hours</span> <a class="small" href="/box">the box</a>
+  </figcaption>
+  <svg viewBox="0 0 {{ c.width }} {{ c.height }}" role="img"
+       aria-label="Rise read by the box's camera, with the jar's temperature and the air's">
+    <rect class="bc-plot" x="{{ c.plot[0] }}" y="{{ c.plot[1] }}" width="{{ c.plot[2] - c.plot[0] }}" height="{{ c.plot[3] - c.plot[1] }}"/>
+    {%- for y, label in c.rise_ticks %}
+    <line class="bc-grid" x1="{{ c.plot[0] }}" x2="{{ c.plot[2] }}" y1="{{ y }}" y2="{{ y }}"/>
+    <text class="bc-tick" x="{{ c.plot[0] - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ label }}</text>
+    {%- endfor %}
+    {%- for y, celsius in c.temp_ticks %}
+    <text class="bc-tick bc-tick-temp" x="{{ c.plot[2] + 6 }}" y="{{ y + 4 }}">{{ celsius | temp(temp_unit) }}</text>
+    {%- endfor %}
+    {%- for x, label in c.time_ticks %}
+    <text class="bc-tick" x="{{ x }}" y="{{ c.height - 8 }}" text-anchor="middle">{{ label }}</text>
+    {%- endfor %}
+    {%- for x in c.feeds %}
+    <line class="bc-feed" x1="{{ x }}" x2="{{ x }}" y1="{{ c.plot[1] }}" y2="{{ c.plot[3] }}"/>
+    {%- endfor %}
+    {%- if c.air_temp %}<polyline class="bc-air" points="{{ c.air_temp }}"/>{% endif %}
+    {%- if c.jar_temp %}<polyline class="bc-temp" points="{{ c.jar_temp }}"/>{% endif %}
+    {%- if c.rise %}<polyline class="bc-rise" points="{{ c.rise }}"/>{% endif %}
+  </svg>
+  <p class="muted small bc-key"><span class="bc-key-rise">rise</span> <span class="bc-key-temp">the jar</span>
+    <span class="bc-key-air">the air</span> <span class="bc-key-feed">fed</span></p>
+</figure>
+{% endif %}

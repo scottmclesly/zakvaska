@@ -118,9 +118,20 @@ Two install paths, both built by `.github/workflows/release.yml` on a `v*.*.*` t
   name (`is-desktop` on `<html>`), used only to hide the browser-notification offer.
   A link the window should save (an export) needs nothing special; a link that
   leaves `127.0.0.1` opens in the real browser.
-- **The server never calls out**, with one exception the baker switches on: the
-  ntfy phone push (`app/services/push.py`). The update check is the browser asking
-  GitHub, on a button press. Keep it that way.
+- **The server never calls out**, with two exceptions, each one the baker switches
+  on: the ntfy phone push (`app/services/push.py`) and the proofing box's heater
+  plug, which is on the LAN and never the internet (`app/services/shelly.py`). The
+  update check is the browser asking GitHub, on a button press. Keep it that way.
+- **The heater plug** (a Shelly Plug, switched by `app/services/heater.py` from the
+  scheduler tick) is off by default and must never block or break anything: plain
+  `urllib` with a 3 s timeout, every failure caught and kept as `last_error`. The
+  client has two RPC methods, `Switch.GetStatus` and `Switch.Set`, and gets no
+  others: no reboot, reset, update or config write, and the address is validated so
+  none can be typed in. The watchdog is the plug's own timer: every ON is sent with
+  `toggle_after=150` and renewed each 60 s tick, so a Zakvaska that dies, hangs or
+  loses the network leaves a plug that turns itself off. Tests replace
+  `shelly.http_get` and run against the simulator in `tests/test_heater.py`; never
+  aim one at a real plug.
 - **Phone push** is off by default and must never block or break anything: one
   POST per alert with a 5 s timeout, every failure caught and written on the alert
   (`push_error`). `Alert.pushed_at` is what makes it exactly once; a snooze that has
@@ -215,6 +226,46 @@ sent on. The menu counts as sent only when the scale has answered every page
 (`menu_ack`). Nutrition
 figures go as zeros unless `scale_food_figures` is on. **An empty ingredient
 list must never be sent**: it would empty the scale's menu.
+
+**The proofing box** (`/box`) is station 2: a second node
+(`firmware/box-node/`, a XIAO ESP32-S3 Sense) that photographs the jars
+against a light pad and reads the air and five probes. It is told nothing
+back; there are no commands for it. Things to hold to:
+- **Readings are live every thirty seconds and written down every five
+  minutes.** `POST /api/sensors/box` always lands in `box_live.live` (memory,
+  stale after two minutes, what the heater and the pages read) and becomes a
+  `BoxReading` only when the last one kept is `box.KEEP_EVERY` old. Probe
+  temperatures are stored **raw**; `Probe.offset_c` is applied on the way
+  out (`Probe.corrected`), so a recalibration corrects the past too.
+- **A probe is its 64-bit address** (`Probe.rom`), met the first time it
+  reports. Which jar it stands in is `Probe.jar_id`, a plain integer like
+  every new pointer at `jar`. The ice bath (`/box/calibrate`,
+  `box.ice_bath`) only offers an offset to a probe that is steady and within
+  3 °C of freezing, so a probe on the bench cannot be "calibrated" by a slip.
+- **Frames are files, readings are rows.** `POST /api/sensors/box/image`
+  takes a raw JPEG into `data/box/YYYYMMDD/HHMMSS.jpg` (`BoxFrame`), reads
+  every marked jar at once (`RiseReading`: level 0..1 of the jar's inside,
+  confidence, band) and thins the files: all for three days, one an hour for
+  thirty, then none. The readings outlive their frames. Frames are not in
+  the backup export.
+- **The reader is Pillow, not OpenCV** (`app/services/rise_vision.py`): one
+  threshold and a scan up a column do not need a 60 MB dependency that has
+  no wheel for every Pi. It reads the middle of the jar's box only, takes
+  the dark run that starts at the floor, and knows the feeding band (above
+  the starter, hidden behind it, or capping it, where the level is the
+  band's middle). A `JarRoi` is the **inside** of a jar as fractions of the
+  frame. Rise is against the first trusted reading after each feed
+  (`box.rise_series`); nothing is stored as a percentage.
+- **It is tested against drawn frames.** `tests/synth_jars.py` draws backlit
+  jars with smeared walls, condensation, bubbles and the band, with the
+  truth known. No real frame has been read yet: every threshold in
+  `rise_vision.py` is a first guess to be set against the real camera.
+- The chart on a jar's page is `services/box_chart.py` + inline SVG
+  (`partials/box_chart.html`); its styles are in `app.css` because the jar
+  page does not load `station.css`.
+- Over USB instead of Wi-Fi the node's lines go through the same bridge:
+  `bridge.py --node box-node`. With two boards plugged in each bridge asks
+  the boards their names (`find_port(node=...)`) and never guesses.
 
 **Never aim a destructive command at real hardware.** Not the scale, not
 the counter node, not any board: no factory reset, firmware update or OTA,

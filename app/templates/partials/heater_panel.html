@@ -1,0 +1,88 @@
+{# The proofing box's heater: what it is doing, and its one form.
+
+   Expects `heater` (services/heater.panel) and `temp_unit`. Everything in
+   `heater` is in Celsius; it is put in the display unit here, and the
+   target box is typed in that unit too. Posts to /box/heater, which always
+   comes back to /box. No script: the page it sits in refreshes it. #}
+<section class="card stack" id="heater">
+  <h2 class="section-title">Heater</h2>
+
+  {% if heater.form_error %}
+  <p class="small" role="alert"><strong>Not saved:</strong> {{ heater.form_error }}. The setting from before was kept.</p>
+  {% endif %}
+
+  {% if not heater.enabled %}
+  <p><strong>The heater is switched off.</strong>
+    <span class="muted">Zakvaska is not talking to the plug at all.</span></p>
+  {% elif not heater.ip %}
+  <p><strong>The heater has no plug to switch.</strong>
+    <span class="muted">Give it the plug's address below.</span></p>
+  {% else %}
+  <p>
+    <strong>
+      {%- if heater.plug_on is none %}The plug has not answered yet
+      {%- elif heater.plug_on %}The heater is on
+      {%- else %}The heater is off{% endif -%}
+    </strong>
+    {%- if heater.plug_on and heater.power_w is not none %}
+    <span class="muted">drawing {{ "%.0f" | format(heater.power_w) }} W</span>
+    {%- endif -%}
+    {%- if heater.plug_on is not none and heater.changed_at %}
+    <span class="muted">since {{ heater.changed_at | local_time }} ({{ heater.changed_at | since(heater.now) }})</span>
+    {%- endif %}
+  </p>
+  <p class="small">{{ heater.reason_text }}</p>
+  {% endif %}
+
+  <div class="field-row small">
+    <span>Air in the box:
+      <strong>{% if heater.air_c is not none %}{{ heater.air_c | temp(temp_unit) }}{% else %}no reading{% endif %}</strong>
+    </span>
+    <span>Target:
+      <strong>{% if heater.target_c is not none %}{{ heater.target_c | temp(temp_unit) }}{% else %}none{% endif %}</strong>
+      <span class="muted">({{ heater.target_from }})</span>
+    </span>
+  </div>
+  {% if heater.target_c is not none and not heater.target_ok %}
+  <p class="small">That target is outside {{ heater.min_c | temp(temp_unit) }} to {{ heater.max_c | temp(temp_unit) }}, so the heater will not chase it.</p>
+  {% endif %}
+
+  {% if heater.last_error and heater.running %}
+  <p class="small" role="status"><strong>The plug:</strong> {{ heater.last_error }}
+    <span class="muted">({{ heater.last_error_at | local_time }}). It is asked again every minute.</span></p>
+  {% endif %}
+
+  <form class="form stack" method="post" action="/box/heater">
+    <label class="check">
+      <input type="checkbox" name="enabled" value="1" {% if heater.enabled %}checked{% endif %}>
+      <span>Let Zakvaska switch the heater</span>
+    </label>
+
+    <div class="field-row">
+      <label class="field">
+        <span>The plug's address</span>
+        <input type="text" name="ip" inputmode="url" autocomplete="off" spellcheck="false"
+               maxlength="260" value="{{ heater.ip }}" placeholder="192.168.1.40">
+        <em class="muted small">A Shelly plug on this network.</em>
+      </label>
+      <label class="field">
+        <span>Hold it at (°{{ temp_unit }})</span>
+        <input type="text" name="target" inputmode="decimal" autocomplete="off"
+               value="{{ heater.override_c | temp_value(temp_unit) }}" placeholder="Follow the jars">
+        <em class="muted small">Blank follows what the jars' plans assume.
+          {{ heater.min_c | temp(temp_unit) }} to {{ heater.max_c | temp(temp_unit) }}.</em>
+      </label>
+    </div>
+
+    <div><button class="btn" type="submit">Save heater</button></div>
+  </form>
+
+  <p class="muted small">
+    The plug's own auto-off is the safety net. Every time Zakvaska turns the
+    heater on it tells the plug to turn itself off again {{ heater.watchdog_s }}
+    seconds later, and repeats that each minute while heat is wanted. If
+    Zakvaska stops, hangs or drops off the network, the plug switches off by
+    itself. The heater is also off whenever the box has not reported for two
+    minutes, or reads {{ heater.ceiling_c | temp(temp_unit) }} or more.
+  </p>
+</section>

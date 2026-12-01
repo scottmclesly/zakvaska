@@ -147,6 +147,8 @@
 {% include "partials/feed_plan.html" %}
 </div>
 
+{% include "partials/box_chart.html" %}
+
 {% if rise_chart %}
 {% with chart = rise_chart, chart_title = "How it rises", chart_legend = false %}
   {% include "partials/rise_chart.html" %}

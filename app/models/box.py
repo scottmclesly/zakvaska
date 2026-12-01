@@ -1,0 +1,126 @@
+"""The proofing box: its thermometers, its camera, and what they saw.
+
+Station 2 is a box the jars live in, with a node of its own: an air
+temperature and humidity sensor, five probe thermometers, a camera looking
+at the jars against a light pad, and a heater on a smart plug. This is what
+of all that is written down.
+
+- `Probe` is one DS18B20, known by the address burned into it (`rom`), with
+  the offset found for it in an ice bath and, if it is stuck to a jar, which.
+- `BoxReading` is the air in the box at one moment; `ProbeReading` is each
+  probe at that moment, **as the probe gave it**. The offset is applied when
+  a reading is used, so calibrating a probe later corrects its past too.
+- `BoxFrame` is one photograph, kept as a file under the data directory.
+- `JarRoi` is where a jar is in the picture: a box drawn round the inside of
+  it, as fractions of the frame, so a change of resolution moves nothing.
+- `RiseReading` is how high the starter stood in a jar in one frame, as a
+  fraction of that box, bottom to top. Percent rise is worked out against
+  the first reading after a feed, when it is asked for.
+
+Readings arrive every half minute and are kept every five (see
+`services/box.py`); the frames are thinned as they age. None of the ids here
+are database foreign keys to `jar`, for the reason in CLAUDE.md.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import Boolean, Float, ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.models.base import Base, created_at_column, utcnow
+from app.models.types import UtcDateTime
+
+
+class Probe(Base):
+    __tablename__ = "probe"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # The DS18B20's own 64-bit address, as sixteen lower-case hex digits.
+    rom: Mapped[str] = mapped_column(String(16), nullable=False, unique=True)
+    label: Mapped[str | None] = mapped_column(String(40))
+    # The jar it is taped to, if it is; null for one hanging in the air.
+    jar_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    # Added to what the probe says. Found in an ice bath: 0 - what it read.
+    offset_c: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    calibrated_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at = created_at_column()
+
+    def corrected(self, raw_c: float) -> float:
+        return raw_c + self.offset_c
+
+
+class BoxReading(Base):
+    __tablename__ = "box_reading"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    taken_at: Mapped[datetime] = mapped_column(
+        UtcDateTime, nullable=False, default=utcnow, index=True
+    )
+    device: Mapped[str | None] = mapped_column(String(64))
+    air_c: Mapped[float | None] = mapped_column(Float)
+    rh_pct: Mapped[float | None] = mapped_column(Float)
+
+    probes: Mapped[list[ProbeReading]] = relationship(
+        back_populates="reading", cascade="all, delete-orphan"
+    )
+
+
+class ProbeReading(Base):
+    __tablename__ = "probe_reading"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    box_reading_id: Mapped[int] = mapped_column(
+        ForeignKey("box_reading.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    probe_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    # Uncorrected: see the module docstring.
+    celsius: Mapped[float] = mapped_column(Float, nullable=False)
+
+    reading: Mapped[BoxReading] = relationship(back_populates="probes")
+
+
+class BoxFrame(Base):
+    __tablename__ = "box_frame"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    taken_at: Mapped[datetime] = mapped_column(
+        UtcDateTime, nullable=False, default=utcnow, index=True
+    )
+    device: Mapped[str | None] = mapped_column(String(64))
+    # Relative to the box directory in the data dir: "20261201/143000.jpg".
+    path: Mapped[str] = mapped_column(String(120), nullable=False)
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class JarRoi(Base):
+    __tablename__ = "jar_roi"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    jar_id: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
+    # Fractions of the frame, origin top left. The box is the *inside* of
+    # the jar: its bottom edge is the jar's floor, its top the rim.
+    x: Mapped[float] = mapped_column(Float, nullable=False)
+    y: Mapped[float] = mapped_column(Float, nullable=False)
+    w: Mapped[float] = mapped_column(Float, nullable=False)
+    h: Mapped[float] = mapped_column(Float, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+
+class RiseReading(Base):
+    __tablename__ = "rise_reading"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    jar_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    # The frame it was read from, while that frame is still kept.
+    frame_id: Mapped[int | None] = mapped_column(Integer)
+    taken_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, index=True)
+    # How far up the jar's box the starter's top stands: 0 the floor, 1 the rim.
+    level: Mapped[float] = mapped_column(Float, nullable=False)
+    # 0 to 1: how clean the edge was. A smeared or fogged jar reads low.
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    # Where the black feeding band is, on the same scale, if one was seen.
+    band: Mapped[float | None] = mapped_column(Float)

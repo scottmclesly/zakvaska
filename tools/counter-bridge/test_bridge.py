@@ -2,6 +2,7 @@
 Needs nothing but pytest: no board, no pyserial, no network."""
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -242,3 +243,105 @@ class TestCommandsForTheScalesScreen:
         assert b"".join(written) == line.encode() + b"\n"
         assert max(len(piece) for piece in written) <= 128 and len(written) == 10
         assert len(naps) == 11                    # a pause after each piece, and one after the line
+
+
+class TestSeveralBoards:
+    PORTS = [port("/dev/cu.usbmodem1"), port("/dev/cu.usbmodem2")]
+
+    def test_each_is_asked_its_name_and_the_right_one_is_taken(self):
+        names = {"/dev/cu.usbmodem1": "box-node", "/dev/cu.usbmodem2": "counter-node"}
+        assert bridge.find_port(self.PORTS, node="counter-node", ask=names.get) == "/dev/cu.usbmodem2"
+        assert bridge.find_port(self.PORTS, node="box-node", ask=names.get) == "/dev/cu.usbmodem1"
+
+    def test_one_board_is_not_asked_anything(self):
+        asked = []
+        assert bridge.find_port(self.PORTS[:1], node="counter-node", ask=asked.append) == "/dev/cu.usbmodem1"
+        assert asked == []
+
+    def test_a_board_that_says_nothing_is_not_guessed_at(self):
+        with pytest.raises(LookupError):
+            bridge.find_port(self.PORTS, node="counter-node", ask=lambda p: None)
+
+    def test_two_that_say_the_same_name_is_an_error(self):
+        with pytest.raises(LookupError):
+            bridge.find_port(self.PORTS, node="counter-node", ask=lambda p: "counter-node")
+
+    def test_a_nodes_name_is_read_from_its_first_line(self):
+        hello = '{"type":"hello","node":"box-node","fw":"0.1.0","board":"xiao_esp32s3","camera":"ok"}'
+        assert bridge.node_name(hello) == "box-node"
+        assert bridge.node_name('{"type":"status","state":"scanning","ts":1}') is None
+        assert bridge.node_name("ESP-ROM:esp32s3-20210327") is None
+
+
+class TestTheBoxNode:
+    def test_a_reading_becomes_the_body_for_the_box_endpoint(self):
+        line = ('{"type":"box","device":"box-node","ts":30000,"air_c":24.31,"rh":61.20,'
+                '"probes":{"28ff641e0f3c4a11":24.06}}')
+        assert bridge.box_payload(line) == {
+            "device": "box-node", "ts": 30000, "air_c": 24.31, "rh": 61.2,
+            "probes": {"28ff641e0f3c4a11": 24.06}}
+
+    def test_one_without_the_air_sensor(self):
+        line = '{"type":"box","device":"box-node","ts":1,"probes":{"28ff641e0f3c4a11":24.06}}'
+        assert "air_c" not in bridge.box_payload(line)
+
+    def test_nothing_else_is_a_box_reading(self):
+        for line in ("", '{"type":"box","probes":{}}', '{"type":"live","g":4}', '{"type":"weight","g":4.0}'):
+            assert bridge.box_payload(line) is None
+        assert bridge.parse_line('{"type":"box","air_c":24.3,"probes":{}}') is None
+
+    def lines(self, data: bytes, image_id: int = 7, size: int = 3072) -> list[str]:
+        import base64
+        import zlib
+        parts = [data[i:i + size] for i in range(0, len(data), size)]
+        out = [json.dumps({"type": "image", "id": image_id, "bytes": len(data), "chunks": len(parts)},
+                          separators=(",", ":"))]
+        out += [json.dumps({"type": "chunk", "id": image_id, "i": i, "b64": base64.b64encode(p).decode()},
+                           separators=(",", ":")) for i, p in enumerate(parts)]
+        out.append(json.dumps({"type": "image_end", "id": image_id, "crc": f"{zlib.crc32(data) & 0xFFFFFFFF:08x}"},
+                              separators=(",", ":")))
+        return out
+
+    def test_a_photograph_is_put_back_together(self):
+        data = bytes(range(256)) * 40
+        assembler, got = bridge.ImageAssembler(log=lambda m: None), None
+        for line in self.lines(data):
+            got = assembler.feed(line) or got
+        assert got == data
+
+    def test_other_lines_between_the_pieces_do_not_matter(self):
+        data = b"jpeg" * 3000
+        assembler, got = bridge.ImageAssembler(log=lambda m: None), None
+        for line in self.lines(data):
+            assert assembler.feed('{"type":"box","air_c":24.3,"probes":{}}') is None
+            got = assembler.feed(line) or got
+        assert got == data
+
+    def test_a_missing_piece_drops_the_photograph_and_says_so(self):
+        data, said = b"jpeg" * 3000, []
+        lines = self.lines(data)
+        del lines[2]
+        assembler = bridge.ImageAssembler(log=said.append)
+        assert all(assembler.feed(line) is None for line in lines)
+        assert said == ["a photograph arrived damaged and was dropped"]
+
+    def test_a_damaged_piece_fails_the_checksum(self):
+        data = b"jpeg" * 3000
+        lines = self.lines(data)
+        lines[1] = lines[1].replace("anBlZ", "anBlY", 1)
+        assembler = bridge.ImageAssembler(log=lambda m: None)
+        assert all(assembler.feed(line) is None for line in lines)
+
+    def test_a_new_photograph_starting_abandons_the_old_one(self):
+        first, second = b"a" * 5000, b"b" * 5000
+        assembler, got = bridge.ImageAssembler(log=lambda m: None), []
+        for line in self.lines(first, image_id=1)[:2] + self.lines(second, image_id=2):
+            done = assembler.feed(line)
+            if done:
+                got.append(done)
+        assert got == [second]
+
+    def test_an_absurd_size_is_not_started(self):
+        assembler = bridge.ImageAssembler(log=lambda m: None)
+        assert assembler.feed('{"type":"image","id":1,"bytes":999999999,"chunks":4}') is None
+        assert assembler.id is None
