@@ -47,6 +47,10 @@ CMD_BATTERY_REPORT = 0xA101
 CMD_BUTTON_REPORT = 0x444A
 CMD_SET_FOOD = 0x4444          # a food's name and nutrition, for the scale's screen
 CMD_FOOD_REPORT = 0x4445
+CMD_SET_ALL_FOODS = 0x4440     # replace the scale's stored list, ten foods a page
+CMD_QUERY_FOODS = 0x4443       # read it back, a page at a time
+FOODS_PER_PAGE = 10
+MAX_FOODS = 50
 
 #: The eleven figures of a food, per 100 g, in the order the scale takes them.
 #: Each is sent as tenths, three bytes, little-endian.
@@ -238,6 +242,56 @@ def food_payload(name: str, per_100g: dict[str, float] | None = None) -> bytes:
     return bytes(out)
 
 
+def stored_food(seq: int, name: str, figures: dict[str, float], per_g: float = 100.0) -> bytes:
+    """One entry of the scale's stored list: its place, the name, the weight
+    the figures are for (100 g), and the same 33 bytes 0x4444 carries."""
+    body = food_payload(name, figures)
+    n = body[0]
+    return bytes([seq]) + body[:1 + n] + round(per_g * 10).to_bytes(3, "little") + body[1 + n:]
+
+
+def stored_food_pages(foods: list[tuple[str, dict[str, float]]]) -> list[bytes]:
+    """The payloads of 0x4440 that replace the stored list with `foods`.
+
+    Ten foods a page: page number, pages in all, foods on this page, then
+    the foods, numbered from 1 through the whole list. An empty list is one
+    empty page, which empties the scale's.
+    """
+    if len(foods) > MAX_FOODS:
+        raise ValueError(f"the scale holds {MAX_FOODS} foods; {len(foods)} given")
+    pages = [foods[i:i + FOODS_PER_PAGE] for i in range(0, len(foods), FOODS_PER_PAGE)] or [[]]
+    out = []
+    for p, page in enumerate(pages):
+        body = bytearray([p + 1, len(pages), len(page)])
+        for i, (name, figures) in enumerate(page):
+            body += stored_food(p * FOODS_PER_PAGE + i + 1, name, figures)
+        out.append(bytes(body))
+    return out
+
+
+def parse_food_page(payload: bytes) -> tuple[int, int, list[dict]]:
+    """A reply to 0x4443: (this page, pages in all, the foods on it)."""
+    page, pages, count = payload[0], payload[1], payload[2]
+    at, foods = 3, []
+    for _ in range(count):
+        seq, n = payload[at], payload[at + 1]
+        name, figures = parse_food(payload[at + 1:at + 2 + n + 36], with_daily=True)
+        per_g = int.from_bytes(payload[at + 2 + n:at + 5 + n], "little") / 10
+        foods.append({"seq": seq, "name": name, "per_g": per_g, **figures})
+        at += 2 + n + 36
+    return page, pages, foods
+
+
+def load_foods(path: str) -> list[tuple[str, dict[str, float]]]:
+    """A foods file: {"columns": ["name", ...], "foods": [[...], ...]}, or what
+    `foods list -o` wrote: a list of {"name": ..., "calories": ...}."""
+    data = json.loads(Path(path).read_text())
+    if isinstance(data, list):
+        return [(f["name"], {k: f.get(k, 0.0) for k in NUTRIENTS}) for f in data]
+    columns = data["columns"]
+    return [(row[0], dict(zip(columns[1:], row[1:]))) for row in data["foods"]]
+
+
 def parse_food(payload: bytes, with_daily: bool = False) -> tuple[str, dict[str, float]]:
     """A food payload back into its name and figures. `with_daily` for the
     scale's own 0x4445 report, which carries three more bytes after the name."""
@@ -306,6 +360,21 @@ def cmd_selftest(_args) -> None:
     assert len(food_payload("x" * 40)) == 1 + 20 + 33                    # cut to 20 characters
     assert food_payload("Hühnchen")[0] == 9                               # the length counts bytes
     assert food_payload("", {"calories": 100})[1:4] == bytes.fromhex("e80300")
+    # The stored list: an entry is the same food with its place in front and
+    # the three reference-weight bytes back in, which is exactly what the
+    # scale reported for that banana.
+    assert stored_food(3, name, figures) == b"\x03" + banana
+    pages = stored_food_pages([(f"Food {i}", {"calories": i}) for i in range(1, 24)])
+    assert [p[:3] for p in pages] == [b"\x01\x03\x0a", b"\x02\x03\x0a", b"\x03\x03\x03"]
+    assert stored_food_pages([]) == [b"\x01\x01\x00"]
+    page, total, back = parse_food_page(pages[2])
+    assert (page, total) == (3, 3) and [f["seq"] for f in back] == [21, 22, 23]
+    assert back[0]["name"] == "Food 21" and back[0]["calories"] == 21.0 and back[0]["per_g"] == 100.0
+    try:
+        stored_food_pages([("x", {})] * 51)
+        raise AssertionError("51 foods should not fit")
+    except ValueError:
+        pass
     frame = build_frame(CMD_SET_FOOD, 2, aes_cbc_encrypt(bytes(16), bytes(16), food_payload("ADD 37 g")), 1)
     assert len(frame) == 11 + 48 and sum(frame) & 0xFF == 0xFF            # 42 bytes -> three AES blocks
     m = parse_measurement(bytes.fromhex("01" "fe0600" "0000" "01"))
@@ -453,6 +522,34 @@ async def cmd_live(args) -> None:
             await asyncio.sleep(args.tare)
             resp = await request(client, ch, CMD_TARE, b"", key_type=1)
             say(f"<- A185 tare reply {resp.hex(' ')}")
+        if getattr(args, "foods_action", None):
+            async def read_list() -> list[dict]:
+                foods, page, pages = [], 1, 1
+                while page <= pages and page <= 6:
+                    resp = await request(client, ch, CMD_QUERY_FOODS, bytes([page]), key_type=1, timeout=8.0)
+                    _, pages, got = parse_food_page(resp)
+                    foods += got
+                    page += 1
+                return foods
+
+            before = await read_list()
+            say(f"the scale holds {len(before)} foods: " + ", ".join(f["name"] for f in before))
+            if args.backup:
+                Path(args.backup).write_text(json.dumps(before, indent=1, ensure_ascii=False))
+                say(f"saved to {args.backup}")
+            if args.foods_action == "set":
+                for n, body in enumerate(stored_food_pages(args.new_foods), 1):
+                    try:
+                        resp = await request(client, ch, CMD_SET_ALL_FOODS, body, key_type=1, timeout=4.0)
+                        say(f"<- 4440 page {n} reply [{resp.hex(' ')}]")
+                    except asyncio.TimeoutError:
+                        say(f"   4440 page {n}: no reply")
+                    await asyncio.sleep(0.3)
+                after = await read_list()
+                say(f"now {len(after)} foods: " + ", ".join(f["name"] for f in after))
+                want = [name[:FOOD_NAME_CHARS] for name, _ in args.new_foods]
+                say("the list on the scale matches" if [f["name"] for f in after] == want
+                    else "THE LIST ON THE SCALE DOES NOT MATCH what was sent")
         if getattr(args, "food", None):
             # One named command (0x4444) with the given values and nothing
             # else: no other opcode is sent from here.
@@ -560,6 +657,10 @@ def main() -> None:
         d.add_argument("--clear", action="store_true", help="finish by sending an empty food")
         return d
 
+    fd = display_parser("foods", "read, or replace, the list of foods the scale's arrow keys step through")
+    fd.add_argument("action", choices=["list", "set"])
+    fd.add_argument("file", nargs="?", help="for `set`: a foods file (see baking_foods.json)")
+    fd.add_argument("--backup", help="write the list the scale holds now to this file first")
     sh = display_parser("show", "put text on the scale's screen, as the name of the food being weighed")
     sh.add_argument("text", nargs="+", help="up to 20 characters; several are shown one after another")
     for key in NUTRIENTS:
@@ -574,6 +675,13 @@ def main() -> None:
         cmd_selftest(args)
     elif args.cmd == "summary":
         cmd_summary(args)
+    elif args.cmd == "foods":
+        if args.action == "set":
+            if not args.file:
+                sys.exit("foods set needs a file")
+            args.new_foods = load_foods(args.file)
+        args.foods_action, args.food, args.query, args.task_a, args.tare = args.action, None, True, None, None
+        asyncio.run(cmd_live(args))
     elif args.cmd in ("show", "show-number"):
         if args.cmd == "show":
             figures = {k: getattr(args, k) for k in NUTRIENTS if getattr(args, k) is not None}

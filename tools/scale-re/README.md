@@ -23,6 +23,14 @@ python scale_vsv3.py show <ADDR> "ADD 37 g" --seconds 20
 python scale_vsv3.py show-number <ADDR> 100 --at 30
 ```
 
+The list the scale's own arrow keys step through is read and replaced the
+same way; `baking_foods.json` is a baker's list for it:
+
+```bash
+python scale_vsv3.py foods <ADDR> list
+python scale_vsv3.py foods <ADDR> set baking_foods.json --backup before.json
+```
+
 The counter node normally holds the scale's one connection, so it has to let
 go first: stop the bridge agent and hold the board in its bootloader
 (`esptool --port <port> --after no-reset chip-id`), run the command, then

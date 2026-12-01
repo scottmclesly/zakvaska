@@ -316,7 +316,8 @@ Status of each finding, and where it comes from:
 | `0x4444` sets the food shown: name + nutrition per 100 g | **confirmed accepted** by this scale (five sends, each answered); **what the screen then showed has not been seen** | HA-Vesync-BT `devices/cns_r002s_s.py` (`set_food_context`); VeSync app 6.0.20, `CNSR001Command.buildSetFoodInfoToScaleCommand` (constant `SET_FOOD_INFO_TO_SCALE`) |
 | The name is free text, UTF-8, cut to 20 characters | found, as above; display untested | same two; the reference captured `Hühnchenbrust` coming back from a scale |
 | The eleven numbers are multiplied by the weight on the scale | found, untested | the manual's display diagram; the reference's "nutrient-mode weighing" |
-| A stored list of up to 50 foods, chosen with the scale's own arrow keys (`0x4440` to `0x4443`) | found, untested here | reference `add_quick_food` and friends; app `SET_ALL_QUICK_WEIGHT_FOOD`, `ADD_QUICK_WEIGHT_FOOD`, `SORT_QUICK_WEIGHT_FOOD`, `QUERY_ALL_QUICK_WEIGHT_FOOD` |
+| A stored list of up to 50 foods, chosen with the scale's own arrow keys: read with `0x4443`, replaced with `0x4440` | **confirmed**: read (the 5 it shipped with), replaced with 31, read back identical | app `QUERY_ALL_QUICK_WEIGHT_FOOD`, `SET_ALL_QUICK_WEIGHT_FOOD`; reference `query_quick_foods` |
+| Adding one food (`0x4441`) and reordering or dropping (`0x4442`) | found, untested here | reference `add_quick_food`, `reorder_quick_foods`; app `ADD_QUICK_WEIGHT_FOOD`, `SORT_QUICK_WEIGHT_FOOD` |
 | A target weight, goal, limit or percentage set by the host | **not present** | the app's command class for this scale has no such command; nor has the reference |
 | A free number, message or icon code | **not present** | same |
 | Brightness (`0xA105`: 40, 60 or 90) and language (`0x4447`) | found, untested here | reference; app `SET_BRIGHTNESS`, `SET_LANGUAGE`. Changing language restarts the scale |
@@ -391,7 +392,48 @@ What was **not** confirmed, because nobody was reading the screen:
 - that an empty name puts the screen back to plain weighing. It is what was
   sent to tidy up, and it is a guess.
 
-`tools/scale-re/scale_vsv3.py` has both as commands:
+A second look, with someone watching (same day): four names eight seconds
+apart made the screen "change modes a couple of times and blink", and no
+text was read; afterwards it showed a steady 0 g. The connection had been
+dropped 12 s after the last send, and the counter node had reconnected, so
+the screen may simply have gone back to plain weighing. One name was then
+held for a full minute with the connection up. What that showed is not yet
+recorded here.
+
+### The stored list: `0x4443` and `0x4440`
+
+The foods the scale's arrow keys step through. Confirmed on this scale.
+
+`0x4443`, payload one byte, the page wanted (from 1). The reply:
+
+```
+page, pages in all, foods on this page
+then per food:  place (1 byte), name length, name,
+                reference weight (3 bytes, tenths of a gram: 100.0 g),
+                the eleven figures (33 bytes, as in 0x4444)
+```
+
+`0x4440` replaces the whole list, in pages of the same shape, ten foods a
+page, places numbered from 1 through the whole list; each page is answered
+with an empty reply. A page of ten is about 500 bytes, sent as several
+writes. An empty list is one page saying `01 01 00`.
+
+This scale shipped with five: Egg, Banana, Chicken Breast, Blueberry,
+Avocado. It now holds the 31 in `tools/scale-re/baking_foods.json` (starter,
+water, the flours, salt, sugar, malt and so on, with approximate figures per
+100 g). The five are saved beside it, out of git, and go back with the same
+command.
+
+```bash
+python scale_vsv3.py foods <ADDRESS> list
+python scale_vsv3.py foods <ADDRESS> set baking_foods.json --backup before.json
+```
+
+When a food is confirmed with the scale's SET key, the scale reports it
+(`0x4445`: the entry without its place number). That is a way for the
+counter node to learn which ingredient is being weighed, with no typing.
+
+`tools/scale-re/scale_vsv3.py` has the single-food command too:
 
 ```bash
 python scale_vsv3.py show <ADDRESS> "ADD 37 g"                 # text
