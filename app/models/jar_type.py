@@ -47,6 +47,9 @@ class JarFeedFlour(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     flour_type: Mapped[str] = mapped_column(String(80), nullable=False)
     grams: Mapped[float] = mapped_column(Float, nullable=False)
+    # Which ingredient this is (`ingredient.id`), so its tag can be checked
+    # when it goes in. Null means "whichever ingredient has this name".
+    ingredient_id: Mapped[int | None] = mapped_column(Integer)
 
     def __repr__(self) -> str:
         return f"JarFeedFlour(jar_id={self.jar_id!r}, {self.flour_type!r}, {self.grams})"

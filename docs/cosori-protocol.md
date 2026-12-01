@@ -400,6 +400,32 @@ the screen may simply have gone back to plain weighing. One name was then
 held for a full minute with the connection up. What that showed is not yet
 recorded here.
 
+### Can the host choose which food is shown?
+
+**Yes, by content; not by number.** Neither the app nor the reference has a
+command that points at an entry of the stored list. What the app does when
+you pick a food in it is send that food, name and figures, as `0x4444`. So
+"select Bread flour" is: send `0x4444` with the name `Bread flour`.
+
+Confirmed on this scale as far as the wire shows: `Whole rye flour`, `Water`
+and an empty name were each answered with an empty reply, weight reporting
+carried on, and the scale went back to the counter node normally. **What the
+screen showed has still not been seen by anyone**: the one report from the
+counter is that it "changed modes and blinked" on earlier sends.
+
+The other direction is observed and needs nothing from the host: a food
+chosen with the scale's own arrow keys and confirmed with SET is reported as
+`0x4445`. The counter node passes that on, and the feeding station treats it
+as the same check as a tag tap, so the check works whichever of the two the
+screen turns out to honour.
+
+**Nutrition as zeros.** The stored list and every `0x4444` are sent with all
+eleven figures zero unless Zakvaska's "send nutrition figures" switch is on.
+A list of 31 foods with zeros was accepted and read back identical. Whether
+the screen is quieter for it (rows of 0.0, or the table hidden) has not been
+seen either; zeros are the default on the reasoning that a calorie table
+beside a jar of starter is noise, and it is one switch to change.
+
 ### The stored list: `0x4443` and `0x4440`
 
 The foods the scale's arrow keys step through. Confirmed on this scale.
@@ -419,14 +445,14 @@ with an empty reply. A page of ten is about 500 bytes, sent as several
 writes. An empty list is one page saying `01 01 00`.
 
 This scale shipped with five: Egg, Banana, Chicken Breast, Blueberry,
-Avocado. It now holds the 31 in `tools/scale-re/baking_foods.json` (starter,
+Avocado. It now holds the 31 in `app/data/baking_foods.json` (starter,
 water, the flours, salt, sugar, malt and so on, with approximate figures per
 100 g). The five are saved beside it, out of git, and go back with the same
 command.
 
 ```bash
 python scale_vsv3.py foods <ADDRESS> list
-python scale_vsv3.py foods <ADDRESS> set baking_foods.json --backup before.json
+python scale_vsv3.py foods <ADDRESS> set ../../app/data/baking_foods.json --backup before.json
 ```
 
 When a food is confirmed with the scale's SET key, the scale reports it

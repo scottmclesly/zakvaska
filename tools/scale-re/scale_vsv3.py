@@ -289,7 +289,9 @@ def load_foods(path: str) -> list[tuple[str, dict[str, float]]]:
     if isinstance(data, list):
         return [(f["name"], {k: f.get(k, 0.0) for k in NUTRIENTS}) for f in data]
     columns = data["columns"]
-    return [(row[0], dict(zip(columns[1:], row[1:]))) for row in data["foods"]]
+    # A column that is not a figure (the app's file has each food's role) is skipped.
+    return [(row[0], {k: v for k, v in zip(columns[1:], row[1:]) if k in NUTRIENTS})
+            for row in data["foods"]]
 
 
 def parse_food(payload: bytes, with_daily: bool = False) -> tuple[str, dict[str, float]]:

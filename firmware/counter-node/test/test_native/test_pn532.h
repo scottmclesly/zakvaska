@@ -188,7 +188,90 @@ inline void test_presence_survives_the_millis_rollover() {
     TEST_ASSERT_TRUE(p.poll(false, none, 0x00000600) == Event::Left);
 }
 
+inline void test_two_tags_in_one_reply() {
+    // A jar's NTAG and an ingredient's, on the reader together.
+    const Bytes data{0x4B, 0x02,
+                     0x01, 0x00, 0x44, 0x00, 0x07, 0x04, 0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6,
+                     0x02, 0x00, 0x04, 0x08, 0x04, 0xDE, 0xAD, 0xBE, 0xEF};
+    pn532::Tag tags[2];
+    TEST_ASSERT_EQUAL_INT(2, pn532::parse_targets(data, tags, 2));
+    char hex[21];
+    pn532::uid_hex(tags[0], hex);
+    TEST_ASSERT_EQUAL_STRING("04a1b2c3d4e5f6", hex);
+    pn532::uid_hex(tags[1], hex);
+    TEST_ASSERT_EQUAL_STRING("deadbeef", hex);
+    TEST_ASSERT_EQUAL_INT(1, pn532::parse_targets(data, tags, 1));
+    TEST_ASSERT_EQUAL_INT(0, pn532::parse_targets({0x4B, 0x00}, tags, 2));
+    bytes_equal({0x00, 0x00, 0xFF, 0x04, 0xFC, 0xD4, 0x4A, 0x02, 0x00, 0xE0, 0x00},
+                pn532::in_list_passive_target(2));
+}
+
+inline void test_a_card_with_an_ats_does_not_hide_the_tag_after_it() {
+    // SEL_RES 0x20: ISO 14443-4, so five bytes of ATS follow its UID.
+    const Bytes data{0x4B, 0x02,
+                     0x01, 0x03, 0x44, 0x20, 0x07, 0x04, 1, 2, 3, 4, 5, 6, 0x05, 0x75, 0x77, 0x81, 0x02,
+                     0x02, 0x00, 0x44, 0x00, 0x07, 0x04, 9, 9, 9, 9, 9, 9};
+    pn532::Tag tags[2];
+    TEST_ASSERT_EQUAL_INT(2, pn532::parse_targets(data, tags, 2));
+    TEST_ASSERT_TRUE(tags[1] == tag_of({4, 9, 9, 9, 9, 9, 9}));
+}
+
+inline int count(const pn532::PresenceSet::Change* c, int n, pn532::Presence::Event kind) {
+    int k = 0;
+    for (int i = 0; i < n; i++) k += c[i].kind == kind;
+    return k;
+}
+
+inline void test_an_ingredient_tapped_while_a_jar_sits_on_the_reader() {
+    using Event = pn532::Presence::Event;
+    pn532::PresenceSet set;
+    pn532::PresenceSet::Change ch[4];
+    const pn532::Tag jar = tag_of({4, 1, 2, 3, 4, 5, 6}), flour = tag_of({4, 9, 9, 9, 9, 9, 9});
+    pn532::Tag both[2] = {jar, flour}, here[2];
+    TEST_ASSERT_EQUAL_INT(0, set.poll(&jar, 1, 0, ch));
+    TEST_ASSERT_EQUAL_INT(1, set.poll(&jar, 1, 250, ch));
+    TEST_ASSERT_TRUE(ch[0].kind == Event::Arrived && ch[0].tag == jar);
+    // the flour bag is tapped for a second
+    TEST_ASSERT_EQUAL_INT(0, set.poll(both, 2, 500, ch));
+    TEST_ASSERT_EQUAL_INT(1, set.poll(both, 2, 750, ch));
+    TEST_ASSERT_TRUE(ch[0].kind == Event::Arrived && ch[0].tag == flour);
+    TEST_ASSERT_EQUAL_INT(2, set.present(here));
+    // and taken away; the jar never left
+    int left = 0;
+    for (uint32_t t = 1000; t <= 2500; t += 250) {
+        const int n = set.poll(&jar, 1, t, ch);
+        left += count(ch, n, Event::Left);
+        TEST_ASSERT_EQUAL_INT(0, count(ch, n, Event::Arrived));
+    }
+    TEST_ASSERT_EQUAL_INT(1, left);
+    TEST_ASSERT_EQUAL_INT(1, set.present(here));
+    TEST_ASSERT_TRUE(here[0] == jar);
+    // tapped again: it arrives again
+    set.poll(both, 2, 2750, ch);
+    TEST_ASSERT_EQUAL_INT(1, set.poll(both, 2, 3000, ch));
+    TEST_ASSERT_TRUE(ch[0].tag == flour);
+}
+
+inline void test_a_misread_does_not_use_up_a_place() {
+    pn532::PresenceSet set;
+    pn532::PresenceSet::Change ch[4];
+    const pn532::Tag a = tag_of({4, 1, 2, 3, 4, 5, 6}), b = tag_of({4, 9, 9, 9, 9, 9, 9});
+    const pn532::Tag junk1 = tag_of({1, 1, 1, 1}), junk2 = tag_of({2, 2, 2, 2});
+    set.poll(&junk1, 1, 0, ch);
+    set.poll(nullptr, 0, 250, ch);
+    set.poll(&junk2, 1, 500, ch);
+    set.poll(nullptr, 0, 750, ch);
+    pn532::Tag both[2] = {a, b}, here[2];
+    set.poll(both, 2, 1000, ch);
+    TEST_ASSERT_EQUAL_INT(2, set.poll(both, 2, 1250, ch));
+    TEST_ASSERT_EQUAL_INT(2, set.present(here));
+}
+
 inline void run_all() {
+    RUN_TEST(test_two_tags_in_one_reply);
+    RUN_TEST(test_a_card_with_an_ats_does_not_hide_the_tag_after_it);
+    RUN_TEST(test_an_ingredient_tapped_while_a_jar_sits_on_the_reader);
+    RUN_TEST(test_a_misread_does_not_use_up_a_place);
     RUN_TEST(test_command_frames);
     RUN_TEST(test_every_frame_checks_itself);
     RUN_TEST(test_ack);

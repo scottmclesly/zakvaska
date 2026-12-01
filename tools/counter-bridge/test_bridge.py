@@ -204,3 +204,32 @@ class TestTagPayload:
     def test_a_tag_is_neither_a_weight_nor_a_live_reading(self):
         line = '{"type":"tag","uid":"04a1b2c3d4e5f6","ts":1}'
         assert bridge.parse_line(line) is None and bridge.live_payload(line) is None
+
+
+class TestCommandsForTheScalesScreen:
+    def test_the_two_screen_commands_pass(self):
+        assert bridge.allowed("tare")
+        assert bridge.allowed("send 4444 0857617465720000")
+        assert bridge.allowed("send 4440 010100")
+        assert bridge.allowed("send 4444 ")           # an empty payload
+
+    @pytest.mark.parametrize("command", [
+        "send a087 01",            # factory reset
+        "send 8034 00",            # firmware update
+        "send 4447 01",            # language: restarts the scale
+        "send 4444 XYZ", "send 4444 08\nsend a087 01", "SEND 4444 08", "send 44440 08",
+        "reboot", "", 7, None, "send 4444 " + "0" * 1401,
+    ])
+    def test_nothing_else_does(self, command):
+        assert not bridge.allowed(command)
+
+    def test_the_link_hands_them_on(self):
+        link = bridge.LiveLink(lambda p: {"commands": ["send 4444 0857", "send a087 01", "tare"]},
+                               clock=lambda: 0.0, log=lambda m: None)
+        assert link.push({"g": 1.0, "stable": True}) == ["send 4444 0857", "tare"]
+
+    def test_an_ack_and_a_food_chosen_on_the_scale_go_to_the_live_endpoint(self):
+        assert bridge.live_payload('{"type":"ack","op":"4444","ok":true,"ts":5}') == {"ack": "4444", "ok": True}
+        assert bridge.live_payload('{"type":"ack","op":"4440","ok":false,"why":"not_connected","ts":5}') == {
+            "ack": "4440", "ok": False}
+        assert bridge.live_payload('{"type":"food","name":"Bread flour","ts":9}') == {"food": "Bread flour"}

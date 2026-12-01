@@ -20,6 +20,8 @@ from scale_sim import SimScale  # noqa: E402
 
 from app.models import Feeding, Jar, JarFeedFlour, JarType  # noqa: E402
 from app.models.enums import JarOrigin  # noqa: E402
+from app.models import Ingredient  # noqa: E402
+from app.services import ingredients as ingredient_service  # noqa: E402
 from app.services import jar_ident, scale_live, station  # noqa: E402
 from app.services import jars as jar_service  # noqa: E402
 from app.services import settings_store  # noqa: E402
@@ -35,6 +37,8 @@ class Counter:
         self.t = 1000.0
         self.scale = SimScale()
         self.tares = 0
+        self.sent: list[str] = []      # what would go on to the scale's screen
+        self.scale_takes_names = True
         scale_live.hub._clock = lambda: self.t
         jar_ident.reader._clock = lambda: self.t
 
@@ -50,9 +54,35 @@ class Counter:
             )
             assert answer.status_code == 200
             for command in answer.json()["commands"]:
-                assert command == "tare"
-                self.scale.tare()
-                self.tares += 1
+                if command == "tare":
+                    self.scale.tare()
+                    self.tares += 1
+                else:
+                    assert command.startswith("send 44"), command
+                    self.sent.append(command)
+                    # ...and the node says whether the scale took it.
+                    self.client.post(
+                        "/api/sensors/scale/live",
+                        json={"ack": command.split()[1], "ok": self.scale_takes_names},
+                    )
+
+    def tap(self, uid: str) -> None:
+        """Hold a tag to the reader for a moment, as the node reports it."""
+        self.client.post("/api/sensors/tag", json={"uid": uid})
+        self.run(0.6)
+        self.client.post("/api/sensors/tag", json={"uid": uid, "present": False})
+
+    def shown(self) -> list[str]:
+        """The names sent to the scale's screen, in order ("" clears it)."""
+        names = []
+        for line in self.sent:
+            op, payload = line.split()[1], bytes.fromhex(line.split()[2])
+            if op == "4444":
+                names.append(payload[1:1 + payload[0]].decode())
+        return names
+
+    def view(self) -> dict:
+        return self.client.get("/api/station/state").json()["session"]
 
     def step(self) -> str:
         return self.client.get("/api/station/state").json()["session"]["step"]
@@ -75,6 +105,7 @@ def _fresh_station():
     station.cancel()
     scale_live.hub.reset()
     jar_ident.reader.reset()
+    ingredient_service.mark_changed()
     yield
     station.cancel()
     scale_live.hub.reset()
@@ -555,10 +586,10 @@ TAG = "04a1b2c3d4e5f6"
 class TestTheTagEndpoint:
     def test_a_tag_nobody_owns_is_held_and_named_to_no_jar(self, client):
         answer = client.post("/api/sensors/tag", json={"uid": TAG})
-        assert answer.status_code == 200 and answer.json() == {"ok": True, "jar": None}
-        assert client.get("/api/station/state").json()["tag"] == {
-            "uid": TAG, "jar_id": None, "jar": None,
-        }
+        assert answer.status_code == 200
+        assert answer.json() == {"ok": True, "jar": None, "ingredient": None}
+        tag = client.get("/api/station/state").json()["tag"]
+        assert (tag["uid"], tag["kind"], tag["jar_id"], tag["ingredient_id"]) == (TAG, None, None, None)
 
     def test_a_jars_tag_names_the_jar(self, client, session, jar):
         jar.nfc_uid = TAG
@@ -739,3 +770,563 @@ def test_the_nfc_migration_keeps_every_feeding(tmp_path):
     assert feedings() == 1
     alembic("downgrade", "6701e9a68e4f")
     assert feedings() == 1
+
+
+# --- ingredients and their tags ----------------------------------------------------
+
+RYE_TAG, BREAD_TAG, WATER_TAG = "04aaaaaaaaaa01", "04aaaaaaaaaa02", "04aaaaaaaaaa03"
+
+
+@pytest.fixture
+def pantry(session, jar) -> dict[str, Ingredient]:
+    """Water, the rye this jar is fed, and a bread flour it is not. Tagged."""
+    made = {}
+    for place, (name, role, uid) in enumerate(
+        [("Water", "water", WATER_TAG), ("Whole rye flour", "flour", RYE_TAG),
+         ("Bread flour", "flour", BREAD_TAG), ("Salt", "salt", None)], start=1,
+    ):
+        made[name] = Ingredient(name=name, role=role, position=place, nfc_uid=uid, calories=float(place))
+        session.add(made[name])
+    session.flush()
+    jar.feed_flours[0].flour_type = "whole rye"          # called something else...
+    jar.feed_flours[0].ingredient_id = made["Whole rye flour"].id   # ...but it is this
+    session.commit()
+    return made
+
+
+def to_the_water(counter: Counter, jar: Jar) -> None:
+    counter.client.post("/station/start", data={"jar_id": jar.id})
+    counter.until("jar_on")
+    counter.scale.put(EMPTY + 180.0)
+    counter.until("discard")
+    counter.scale.put(EMPTY + 30.0)
+    counter.until("water")
+
+
+def to_the_flour(counter: Counter, jar: Jar) -> None:
+    to_the_water(counter, jar)
+    counter.scale.add(100.0, over=2.0)
+    counter.until("mix")
+    counter.press("done")
+    counter.run(1.5)
+
+
+class TestTheRightTag:
+    def test_the_step_says_what_to_tap(self, client, counter, jar, pantry):
+        to_the_water(counter, jar)
+        check = counter.view()["check"]
+        assert check == {
+            "expected": "Water", "state": "waiting", "name": None, "prompt": "Tap the Water tag.",
+        }
+
+    def test_tapping_it_checks_it_and_names_it_on_the_scale(self, client, counter, jar, pantry):
+        to_the_water(counter, jar)
+        counter.tap(WATER_TAG)
+        check = counter.view()["check"]
+        assert check["state"] == "ok" and check["prompt"] == "Water: checked."
+        assert counter.shown() == ["Water"]
+        assert not counter.view()["blocked"]
+
+    def test_the_flour_is_checked_against_what_the_jar_takes(self, client, counter, jar, pantry):
+        to_the_flour(counter, jar)
+        assert counter.view()["check"]["prompt"] == "Tap the Whole rye flour tag."
+        counter.tap(RYE_TAG)
+        assert counter.view()["check"]["state"] == "ok"
+        assert counter.shown()[-1] == "Whole rye flour"
+
+    def test_a_whole_checked_feed_records_each_ingredient(self, client, session, counter, jar, pantry):
+        to_the_water(counter, jar)
+        counter.tap(WATER_TAG)
+        counter.scale.add(100.0, over=2.0)
+        counter.until("mix")
+        counter.press("done")
+        counter.run(1.5)
+        counter.tap(RYE_TAG)
+        counter.scale.add(100.0, over=2.0)
+        counter.until("summary")
+        summary = counter.view()["summary"]
+        assert not summary["unverified"] and summary["unverified_note"] is None
+        assert [row.get("check") for row in summary["rows"]] == [
+            None, "Water, by tag", "Whole rye flour, by tag",
+        ]
+        # the scale's screen: each name as it was tapped, taken off after
+        assert counter.shown() == ["Water", "", "Whole rye flour", ""]
+
+        counter.press("save")
+        session.expire_all()
+        feeding = session.scalars(select(Feeding)).one()
+        log = json.loads(feeding.scale_log)
+        assert log["components"] == [
+            {"what": "water", "g": 100.0, "expected": "Water", "ingredient": "Water", "verified": "tag"},
+            {"what": "whole rye", "g": 100.0, "expected": "Whole rye flour",
+             "ingredient": "Whole rye flour", "verified": "tag"},
+        ]
+        assert log["unverified"] is False and not feeding.unverified
+        assert "unverified" not in client.get(f"/jars/{jar.id}").text
+
+
+class TestTheWrongTag:
+    def test_bread_flour_into_a_rye_jar_stops_the_step(self, client, counter, jar, pantry):
+        to_the_flour(counter, jar)
+        counter.tap(BREAD_TAG)
+        view = counter.view()
+        assert view["blocked"] and view["check"]["state"] == "wrong"
+        assert view["note"] == "That is Bread flour. Old Rye takes Whole rye flour."
+        assert view["check"]["prompt"] == "Tap the Whole rye flour tag instead."
+        assert view["buttons"] == [{"id": "use_anyway", "label": "Use Bread flour anyway"}]
+        assert view["big"] == "\u2014"
+        assert "Bread flour" not in counter.shown()        # not put on the scale
+
+    def test_nothing_is_recorded_while_it_stands(self, client, counter, jar, pantry):
+        to_the_flour(counter, jar)
+        counter.tap(BREAD_TAG)
+        counter.scale.add(100.0, over=2.0)                 # poured anyway
+        counter.run(6.0)
+        assert counter.step() == "flour"                   # on target and still, and going nowhere
+        assert station.current().flour_g == []
+
+    def test_tapping_the_right_one_puts_it_right(self, client, counter, jar, pantry):
+        to_the_flour(counter, jar)
+        counter.tap(BREAD_TAG)
+        counter.tap(RYE_TAG)
+        view = counter.view()
+        assert not view["blocked"] and view["check"]["state"] == "ok"
+        counter.scale.add(100.0, over=2.0)
+        counter.until("summary")
+        assert json.loads(station.current().scale_log())["components"][1]["verified"] == "tag"
+
+    def test_use_it_anyway_carries_on_and_is_written_down(self, client, session, counter, jar, pantry):
+        to_the_flour(counter, jar)
+        counter.tap(BREAD_TAG)
+        assert counter.press("use_anyway").status_code == 200
+        view = counter.view()
+        assert not view["blocked"] and view["check"]["prompt"] == "Bread flour: used anyway."
+        counter.run(0.4)                                    # the name goes out with the next reading
+        assert counter.shown()[-1] == "Bread flour"
+        counter.scale.add(100.0, over=2.0)
+        counter.until("summary")
+        assert counter.view()["summary"]["rows"][2]["check"] == "Bread flour, used anyway"
+        counter.press("save")
+        session.expire_all()
+        log = json.loads(session.scalars(select(Feeding)).one().scale_log)
+        assert log["overrides"] == [
+            {"step": "flour", "expected": "Whole rye flour", "used": "Bread flour"}
+        ]
+        assert log["components"][1]["verified"] == "override"
+        assert log["components"][1]["ingredient"] == "Bread flour"
+
+    def test_the_wrong_thing_at_the_water_step_too(self, client, counter, jar, pantry):
+        to_the_water(counter, jar)
+        counter.tap(RYE_TAG)
+        assert counter.view()["note"] == "That is Whole rye flour. Old Rye takes Water."
+
+    def test_use_anyway_is_not_on_offer_without_a_wrong_tap(self, client, counter, jar, pantry):
+        to_the_water(counter, jar)
+        assert counter.press("use_anyway").status_code == 409
+
+
+class TestNoTag:
+    def test_the_step_still_works_and_the_feed_is_marked(self, client, session, counter, jar, pantry):
+        feed(counter, jar)
+        summary = counter.view()["summary"]
+        assert summary["unverified"]
+        assert summary["unverified_note"] == "Not every ingredient was checked by its tag."
+        assert [row.get("check") for row in summary["rows"]] == [None, "not checked", "not checked"]
+        assert counter.shown() == []                        # and nothing went to the scale's screen
+        counter.press("save")
+        session.expire_all()
+        feeding = session.scalars(select(Feeding)).one()
+        assert feeding.unverified and json.loads(feeding.scale_log)["unverified"] is True
+        assert "unverified" in client.get(f"/jars/{jar.id}").text
+
+    def test_one_checked_and_one_not_is_still_unverified(self, client, counter, jar, pantry):
+        to_the_water(counter, jar)
+        counter.tap(WATER_TAG)
+        counter.scale.add(100.0, over=2.0)
+        counter.until("mix")
+        counter.press("done")
+        counter.run(1.5)
+        counter.scale.add(100.0, over=2.0)
+        counter.until("summary")
+        assert counter.view()["summary"]["unverified"]
+
+    def test_a_feed_typed_into_the_form_is_not_called_unverified(self, client, session, jar):
+        jar_service.log_feeding(session, jar, starter_g=30.0, flour_g=100.0, water_g=100.0)
+        session.commit()
+        assert not session.scalars(select(Feeding)).one().unverified
+
+    def test_a_jars_tag_is_not_an_ingredient(self, client, session, counter, jar, pantry):
+        jar.nfc_uid = TAG
+        session.commit()
+        to_the_water(counter, jar)
+        counter.tap(TAG)
+        assert counter.view()["check"]["state"] == "waiting"
+
+    def test_a_tap_outside_the_two_steps_does_nothing(self, client, counter, jar, pantry):
+        client.post("/station/start", data={"jar_id": jar.id})
+        counter.until("jar_on")
+        counter.tap(WATER_TAG)
+        assert counter.view()["check"] is None and counter.shown() == []
+
+
+class TestTheScalesScreen:
+    def test_a_scale_that_will_not_take_the_name_does_not_stop_the_feed(self, client, session, counter, jar, pantry):
+        counter.scale_takes_names = False
+        to_the_water(counter, jar)
+        counter.tap(WATER_TAG)
+        counter.run(0.4)
+        check = counter.view()["check"]
+        assert check["state"] == "ok"
+        assert check["prompt"] == "Water: checked. (The scale did not show it.)"
+        counter.scale.add(100.0, over=2.0)
+        counter.until("mix")
+        assert json.loads(station.current().scale_log())["display_refused"] is True
+        assert station.current().components[0]["verified"] == "tag"
+
+    def test_a_sleeping_scale_is_sent_nothing_and_the_tap_still_counts(self, client, counter, jar, pantry):
+        to_the_water(counter, jar)
+        counter.scale.sleep()
+        client.post("/api/sensors/scale/live", json={"state": "scale_off"})
+        counter.t += 30
+        client.post("/api/sensors/tag", json={"uid": WATER_TAG})
+        assert counter.view()["check"]["state"] == "ok"
+        assert client.get("/api/station/state").json()["scale"]["link"] != "live"
+        assert counter.shown() == []                        # nothing reached the scale...
+        client.post("/api/sensors/scale/live", json={"state": "connecting"})
+        counter.scale.wake()
+        client.post("/api/sensors/scale/live", json={"state": "ready"})
+        counter.run(3.0)
+        assert counter.shown() == []                        # ...and a stale name is not sent late
+        assert counter.view()["check"]["state"] == "ok"
+
+    def test_cancelling_takes_the_name_off_the_scale(self, client, counter, jar, pantry):
+        to_the_water(counter, jar)
+        counter.tap(WATER_TAG)
+        client.post("/station/cancel")
+        counter.run(0.4)
+        assert counter.shown() == ["Water", ""]
+
+    def test_zeros_are_sent_unless_figures_are_switched_on(self, client, session, counter, jar, pantry):
+        to_the_water(counter, jar)
+        counter.tap(WATER_TAG)
+        payload = bytes.fromhex(counter.sent[-1].split()[2])
+        assert payload == b"\x05Water" + bytes(33)
+        client.post("/station/cancel")
+        client.post("/ingredients/figures", data={"on": "on"})
+        counter.scale.lift()
+        counter.run(2.0)
+        counter.sent.clear()
+        to_the_water(counter, jar)
+        counter.tap(WATER_TAG)
+        shown = [line for line in counter.sent if line.split()[1] == "4444"]
+        assert bytes.fromhex(shown[-1].split()[2])[6:9] == (10).to_bytes(3, "little")   # 1.0 kcal
+
+
+class TestChosenOnTheScaleItself:
+    """The fallback: the food picked with the scale's own keys and SET."""
+
+    def test_it_counts_as_the_check(self, client, counter, jar, pantry):
+        to_the_flour(counter, jar)
+        client.post("/api/sensors/scale/live", json={"food": "Whole rye flour"})
+        check = counter.view()["check"]
+        assert check["state"] == "ok"
+        counter.scale.add(100.0, over=2.0)
+        counter.until("summary")
+        assert counter.view()["summary"]["rows"][2]["check"] == "Whole rye flour, chosen on the scale"
+
+    def test_the_wrong_one_is_caught_the_same_way(self, client, counter, jar, pantry):
+        to_the_flour(counter, jar)
+        client.post("/api/sensors/scale/live", json={"food": "bread flour"})
+        assert counter.view()["blocked"]
+
+    def test_a_food_the_notebook_does_not_know_is_ignored(self, client, counter, jar, pantry):
+        to_the_flour(counter, jar)
+        client.post("/api/sensors/scale/live", json={"food": "Banana"})
+        assert counter.view()["check"]["state"] == "waiting"
+
+
+class TestWhatAJarExpects:
+    def test_a_jar_fed_as_last_time_names_its_flour(self, client, session, counter, jar, pantry):
+        jar.feed_flours = []
+        jar_service.log_feeding(
+            session, jar, starter_g=30.0, flour_g=100.0, water_g=100.0, flour_type="One in a Mill"
+        )
+        session.commit()
+        assert station.plan_for(session, jar).flours[0].expected is None     # the bag's brand says nothing
+        answer = client.post(
+            f"/jars/{jar.id}/station",
+            data={"flour_ingredient_id": str(pantry["Whole rye flour"].id), "empty_g": "412"},
+            follow_redirects=False,
+        )
+        assert answer.status_code == 303
+        session.expire_all()
+        plan = station.plan_for(session, session.get(Jar, jar.id))
+        assert plan.flours[0].expected == station.Expected(pantry["Whole rye flour"].id, "Whole rye flour")
+        assert plan.flours[0].grams == 100.0                                  # the amounts still follow the last feed
+
+    def test_a_flour_called_what_an_ingredient_is_called_needs_no_telling(self, session, jar, pantry):
+        jar.feed_flours[0].ingredient_id = None
+        jar.feed_flours[0].flour_type = "bread flour"
+        session.commit()
+        assert station.plan_for(session, jar).flours[0].expected.name == "Bread flour"
+
+    def test_with_nothing_expected_any_ingredient_tag_checks_it(self, client, session, counter, jar, pantry):
+        jar.feed_flours[0].ingredient_id = None
+        jar.feed_flours[0].flour_type = "the good stuff"
+        session.commit()
+        to_the_flour(counter, jar)
+        assert counter.view()["check"]["prompt"] == "Tap the ingredient's tag."
+        counter.tap(BREAD_TAG)
+        assert counter.view()["check"]["state"] == "ok"
+
+    def test_the_jar_page_offers_the_flours(self, client, jar, pantry):
+        page = client.get(f"/jars/{jar.id}/station").text
+        assert 'name="flour_ingredient_id"' in page and "Whole rye flour" in page
+        assert ">Salt<" not in page                                           # flours only
+
+
+class TestAssigningTags:
+    def test_an_unknown_tag_is_a_jar_or_an_ingredient(self, client, jar, pantry):
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        page = client.get("/station/tag").text
+        assert TAG in page and "marks nothing yet" in page
+        assert 'name="kind" value="jar"' in page and 'name="kind" value="ingredient"' in page
+        assert "Old Rye" in page and "Bread flour" in page
+
+    def test_giving_it_to_an_ingredient(self, client, session, jar, pantry):
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        answer = client.post(
+            "/station/tag", data={"kind": "ingredient", "target": pantry["Salt"].id},
+            follow_redirects=False,
+        )
+        assert answer.status_code == 303
+        session.expire_all()
+        assert session.get(Ingredient, pantry["Salt"].id).nfc_uid == TAG
+        tag = client.get("/api/station/state").json()["tag"]
+        assert tag["kind"] == "ingredient" and tag["ingredient"] == "Salt"
+
+    def test_giving_it_to_a_jar(self, client, session, jar, pantry):
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        client.post("/station/tag", data={"kind": "jar", "target": jar.id})
+        session.expire_all()
+        assert session.get(Jar, jar.id).nfc_uid == TAG
+
+    def test_a_tag_is_one_or_the_other_never_both(self, client, session, jar, pantry):
+        client.post("/api/sensors/tag", json={"uid": RYE_TAG})            # the rye flour's
+        client.post("/station/tag", data={"kind": "jar", "target": jar.id})
+        session.expire_all()
+        assert session.get(Jar, jar.id).nfc_uid == RYE_TAG
+        assert session.get(Ingredient, pantry["Whole rye flour"].id).nfc_uid is None
+        client.post("/station/tag", data={"kind": "ingredient", "target": pantry["Salt"].id})
+        session.expire_all()
+        assert session.get(Jar, jar.id).nfc_uid is None
+        assert session.get(Ingredient, pantry["Salt"].id).nfc_uid == RYE_TAG
+
+    def test_with_no_tag_on_the_reader_there_is_nothing_to_give(self, client, jar, pantry):
+        assert "no tag on the reader" in client.get("/station/tag").text
+        answer = client.post("/station/tag", data={"kind": "jar", "target": jar.id})
+        assert answer.status_code == 409
+
+    def test_a_jar_and_an_ingredient_can_be_on_the_reader_together(self, client, session, jar, pantry):
+        jar.nfc_uid = TAG
+        session.commit()
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        client.post("/api/sensors/tag", json={"uid": WATER_TAG})
+        state = client.get("/api/station/state").json()
+        assert {t["kind"] for t in state["tags"]} == {"jar", "ingredient"}
+        assert state["tag"]["jar"] == "Old Rye"                           # the picker still knows the jar
+        client.post("/api/sensors/tag", json={"uid": WATER_TAG, "present": False})
+        assert [t["kind"] for t in client.get("/api/station/state").json()["tags"]] == ["jar"]
+
+    def test_a_tag_held_on_the_reader_is_one_tap_not_one_every_five_seconds(self, client, counter, jar, pantry):
+        to_the_flour(counter, jar)
+        client.post("/api/sensors/tag", json={"uid": BREAD_TAG})
+        counter.press("use_anyway")
+        counter.t += 5
+        client.post("/api/sensors/tag", json={"uid": BREAD_TAG})          # the node saying it again
+        assert not counter.view()["blocked"]
+
+
+class TestTheIngredientList:
+    def test_the_page_lists_them_in_order(self, client, pantry):
+        page = client.get("/ingredients").text
+        assert page.index('value="Water"') < page.index('value="Whole rye flour"') < page.index('value="Salt"')
+        assert "tag …aa01" in page and "no tag" in page
+
+    def test_adding_one(self, client, session, pantry):
+        assert client.post("/ingredients", data={"name": "Red rye malt", "role": "other"},
+                           follow_redirects=False).status_code == 303
+        names = [i.name for i in ingredient_service.all_ingredients(session)]
+        assert names[-1] == "Red rye malt"
+
+    def test_a_name_longer_than_the_scale_shows_is_refused(self, client, pantry):
+        answer = client.post("/ingredients", data={"name": "Stone-ground whole rye flour"})
+        assert answer.status_code == 400 and "20 characters" in answer.text
+
+    def test_two_cannot_have_one_name(self, client, pantry):
+        answer = client.post("/ingredients", data={"name": "bread FLOUR"})
+        assert answer.status_code == 400 and "already" in answer.text
+
+    def test_renaming_and_its_figures(self, client, session, pantry):
+        salt = pantry["Salt"]
+        client.post(f"/ingredients/{salt.id}", data={
+            "action": "save", "name": "Sea salt", "role": "salt", "sodium": "38758", "calories": "0",
+        })
+        session.expire_all()
+        salt = session.get(Ingredient, salt.id)
+        assert (salt.name, salt.sodium, salt.calories) == ("Sea salt", 38758.0, 0.0)
+
+    def test_moving_one_up_changes_its_place_on_the_scale(self, client, session, pantry):
+        client.post(f"/ingredients/{pantry['Salt'].id}", data={"action": "up"})
+        names = [i.name for i in ingredient_service.all_ingredients(session)]
+        assert names == ["Water", "Whole rye flour", "Salt", "Bread flour"]
+
+    def test_putting_one_away_keeps_it_and_frees_its_tag(self, client, session, pantry):
+        bread = pantry["Bread flour"]
+        client.post(f"/ingredients/{bread.id}", data={"action": "archive"})
+        session.expire_all()
+        bread = session.get(Ingredient, bread.id)
+        assert bread.archived and bread.nfc_uid is None
+        assert "Bread flour" not in [i.name for i in ingredient_service.all_ingredients(session)]
+        assert "Bring back Bread flour" in client.get("/ingredients").text
+        client.post(f"/ingredients/{bread.id}", data={"action": "restore"})
+        session.expire_all()
+        assert not session.get(Ingredient, bread.id).archived
+
+    def test_giving_and_removing_a_tag_from_the_list(self, client, session, pantry):
+        salt = pantry["Salt"]
+        assert client.post(f"/ingredients/{salt.id}", data={"action": "tag"}).status_code == 400
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        client.post(f"/ingredients/{salt.id}", data={"action": "tag"})
+        session.expire_all()
+        assert session.get(Ingredient, salt.id).nfc_uid == TAG
+        client.post(f"/ingredients/{salt.id}", data={"action": "untag"})
+        session.expire_all()
+        assert session.get(Ingredient, salt.id).nfc_uid is None
+
+
+class TestTheScalesMenuFollowsTheList:
+    def menus(self, counter: Counter) -> list[list[str]]:
+        """Each menu sent to the scale, as the names on it."""
+        out, names = [], []
+        for line in counter.sent:
+            if line.split()[1] != "4440":
+                continue
+            body = bytes.fromhex(line.split()[2])
+            page, pages, count = body[0], body[1], body[2]
+            at = 3
+            for _ in range(count):
+                n = body[at + 1]
+                names.append(body[at + 2:at + 2 + n].decode())
+                at += 2 + n + 36
+            if page == pages:
+                out.append(names)
+                names = []
+        return out
+
+    def test_it_is_sent_when_the_scale_is_first_heard_from(self, client, counter, pantry):
+        counter.run(1.0)
+        assert self.menus(counter) == [["Water", "Whole rye flour", "Bread flour", "Salt"]]
+
+    def test_and_not_again_until_something_changes(self, client, counter, pantry):
+        counter.run(1.0)
+        counter.run(5.0)
+        ingredient_service.mark_changed()          # a restart looks again, and finds nothing new
+        counter.run(1.0)
+        assert len(self.menus(counter)) == 1
+
+    def test_a_change_made_while_the_scale_sleeps_goes_when_it_wakes(self, client, counter, pantry):
+        counter.run(1.0)
+        counter.scale.sleep()
+        counter.t += 60
+        client.post("/ingredients", data={"name": "Red rye malt"})
+        assert len(self.menus(counter)) == 1
+        counter.scale.wake()
+        counter.run(1.0)
+        assert self.menus(counter)[-1] == ["Water", "Whole rye flour", "Bread flour", "Salt", "Red rye malt"]
+
+    def test_a_menu_the_scale_did_not_take_is_sent_again(self, client, counter, pantry):
+        counter.scale_takes_names = False
+        counter.run(3.0)
+        assert len(self.menus(counter)) == 1       # refused once, and not offered five times a second
+        counter.scale_takes_names = True
+        counter.t += 61
+        counter.run(1.0)
+        assert len(self.menus(counter)) == 2
+        counter.run(3.0)
+        assert len(self.menus(counter)) == 2       # taken: that is the end of it
+
+    def test_an_empty_notebook_never_empties_the_scale(self, client, counter):
+        counter.run(2.0)
+        assert counter.sent == []
+
+    def test_the_figures_are_zeros_unless_switched_on(self, client, counter, pantry):
+        counter.run(1.0)
+        body = bytes.fromhex(counter.sent[0].split()[2])
+        assert body[3:5] == b"\x01\x05" and body[5:10] == b"Water"
+        assert body[10:13] == (1000).to_bytes(3, "little")                # per 100.0 g
+        assert body[13:46] == bytes(33)
+        client.post("/ingredients/figures", data={"on": "on"})
+        counter.run(1.0)
+        body = bytes.fromhex([l for l in counter.sent if l.split()[1] == "4440"][-1].split()[2])
+        assert body[13:16] == (10).to_bytes(3, "little")                  # Water's 1.0 kcal
+
+
+def test_the_ingredients_migration_seeds_the_list_and_keeps_every_feeding(tmp_path):
+    import os
+    import sqlite3
+    import subprocess
+
+    from app.config import PROJECT_ROOT
+
+    env = {**os.environ, "ZAKVASKA_DATA_DIR": str(tmp_path)}
+
+    def alembic(*args: str) -> None:
+        done = subprocess.run(
+            [sys.executable, "-m", "alembic", *args],
+            cwd=PROJECT_ROOT, env=env, capture_output=True, text=True,
+        )
+        assert done.returncode == 0, done.stderr
+
+    def count(table: str) -> int:
+        with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
+            return conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+    alembic("upgrade", "8b41c7d2a9e0")  # the schema as 1.7.0 left it
+    with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute(
+            "INSERT INTO jar (id, name, origin, state, feed_interval_room_h,"
+            " feed_interval_fridge_h, is_control, archived, created_at)"
+            " VALUES (1, 'Old Rye', 'PURCHASED', 'ACTIVE', 12, 168, 0, 0, '2026-11-01 09:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO feeding (jar_id, fed_at, starter_g, flour_g, water_g, source, created_at)"
+            " VALUES (1, '2026-11-30 08:00:00', 30, 100, 100, 'manual', '2026-11-30 08:00:05')"
+        )
+    alembic("upgrade", "3d9f5a1c7b62")
+    assert count("feeding") == 1 and count("jar") == 1
+    with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
+        rows = conn.execute("SELECT name, role, position FROM ingredient ORDER BY position").fetchall()
+    assert rows[:4] == [("Starter", "levain", 1), ("Water", "water", 2),
+                        ("Bread flour", "flour", 3), ("Whole rye flour", "flour", 4)]
+    assert len(rows) == 31 and all(len(name) <= 20 for name, _, _ in rows)
+    alembic("downgrade", "8b41c7d2a9e0")
+    assert count("feeding") == 1
+
+
+def test_the_seed_list_in_the_migration_is_the_data_file():
+    """Two copies of one list: the file a reader finds, and the migration
+    that cannot depend on it. They must say the same thing."""
+    import importlib.util
+
+    from app.config import PROJECT_ROOT
+
+    spec = importlib.util.spec_from_file_location(
+        "ingredients_migration", PROJECT_ROOT / "migrations/versions/20261201_0900_ingredients.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    data = json.loads((PROJECT_ROOT / "app/data/baking_foods.json").read_text())
+    assert [list(row) for row in module.STARTING_LIST] == data["foods"]
+    assert data["columns"] == ["name", "role", *module.FIGURES]

@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -102,6 +103,12 @@ def live_payload(line: str) -> dict | None:
         return {"g": g, "stable": obj.get("stable") is True}
     if obj.get("type") == "status" and isinstance(obj.get("state"), str):
         return {"state": obj["state"]}
+    # Whether the scale took a command it was passed, and a food confirmed
+    # on the scale itself with its SET key.
+    if obj.get("type") == "ack" and isinstance(obj.get("op"), str):
+        return {"ack": obj["op"], "ok": obj.get("ok") is True}
+    if obj.get("type") == "food" and isinstance(obj.get("name"), str):
+        return {"food": obj["name"]}
     return None
 
 
@@ -130,7 +137,14 @@ def tag_payload(line: str) -> dict | None:
 
 #: What the server may ask of the scale. Anything else in an answer is
 #: ignored: this writes to a serial port and will not pass on just anything.
+#: `send` carries one of two commands for the scale's screen (0x4440, its
+#: food menu; 0x4444, the food shown), which the node checks again.
 COMMANDS = ("tare",)
+SEND = re.compile(r"^send (4440|4444) [0-9a-f]{0,1400}$")
+
+
+def allowed(command: object) -> bool:
+    return isinstance(command, str) and (command in COMMANDS or bool(SEND.match(command)))
 
 
 class LiveLink:
@@ -161,7 +175,7 @@ class LiveLink:
             self.log("live readings getting through again")
             self.down = False
         commands = answer.get("commands", []) if isinstance(answer, dict) else []
-        return [c for c in commands if c in COMMANDS]
+        return [c for c in commands if allowed(c)]
 
     def _fail(self, why: str, wait: float) -> None:
         if not self.down:
@@ -290,7 +304,7 @@ def main() -> None:
         moving = live_payload(line)
         if moving is not None:
             for command in live.push(moving):
-                log(f"<- {command}")
+                log(f"<- {command[:9] + ' …' if command.startswith('send ') else command}")
                 if write is not None:
                     write(command.encode() + b"\n")
             if "g" in moving:

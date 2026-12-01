@@ -4,5 +4,3 @@ __pycache__/
 *.jsonl
 *.json
 *.out
-# the baker's food list is source, not a capture
-!baking_foods.json

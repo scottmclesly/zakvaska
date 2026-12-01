@@ -24,11 +24,12 @@ python scale_vsv3.py show-number <ADDR> 100 --at 30
 ```
 
 The list the scale's own arrow keys step through is read and replaced the
-same way; `baking_foods.json` is a baker's list for it:
+same way; `app/data/baking_foods.json` is the baker's list Zakvaska starts with (the app
+now keeps the scale's menu in step by itself; this is for doing it by hand):
 
 ```bash
 python scale_vsv3.py foods <ADDR> list
-python scale_vsv3.py foods <ADDR> set baking_foods.json --backup before.json
+python scale_vsv3.py foods <ADDR> set ../../app/data/baking_foods.json --backup before.json
 ```
 
 The counter node normally holds the scale's one connection, so it has to let

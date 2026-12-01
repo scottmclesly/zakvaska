@@ -17,10 +17,11 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Stre
 
 from app.data import station as words
 from app.db import get_sessionmaker
-from app.models import JarFeedFlour, JarType
+from app.models import Ingredient, JarFeedFlour, JarType
 from app.models.enums import IngredientRole
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
+from app.services import ingredients as ingredient_service
 from app.services import jar_ident, scale_live, settings_store, station
 from app.services import jars as jar_service
 from app.templates_env import render, weigh_total
@@ -75,11 +76,21 @@ def snapshot(unit: str) -> dict[str, Any]:
     if session is not None:
         session.touch()
         view = session.view(weigh)
+    def told(tag: jar_ident.OnReader) -> dict[str, Any]:
+        return {
+            "uid": tag.uid, "kind": tag.kind, "jar_id": tag.jar_id, "jar": tag.jar_name,
+            "ingredient_id": tag.ingredient_id, "ingredient": tag.ingredient_name,
+        }
+
+    # `tag` is the one a page should talk about (see TagReader.current);
+    # `tags` is everything on the reader, which can be a jar and an ingredient.
     on_reader = jar_ident.reader.current()
-    tag = None
-    if on_reader is not None:
-        tag = {"uid": on_reader.uid, "jar_id": on_reader.jar_id, "jar": on_reader.jar_name}
-    return {"scale": scale, "session": view, "tag": tag}
+    return {
+        "scale": scale,
+        "session": view,
+        "tag": told(on_reader) if on_reader is not None else None,
+        "tags": [told(tag) for tag in jar_ident.reader.all()],
+    }
 
 
 def _chime_on(ctx: ViewContext) -> bool:
@@ -134,7 +145,7 @@ def start(
     if mode == station.SAME and jar.empty_weight_g is None:
         # It cannot say what is in a jar it has never weighed empty.
         return _see_other(f"/jars/{jar.id}/station?weigh=1")
-    on_reader = jar_ident.reader.current()
+    on_reader = jar_ident.reader.jar()
     by_tag = on_reader is not None and on_reader.jar_id == jar.id
     station.start(ctx.session, jar, mode=mode, identified_by="tag" if by_tag else "hand")
     return _see_other("/station/feed")
@@ -260,6 +271,10 @@ def _settings_context(ctx: ViewContext, jar, errors=None, values=None) -> dict[s
         "values": values or {},
         "initial": snapshot(ctx.weight_unit),
         "min_jar_g": MIN_JAR_G,
+        "flour_ingredients": [
+            i for i in ingredient_service.all_ingredients(ctx.session) if i.role == "flour"
+        ],
+        "flour_picks": [row.ingredient_id for row in jar.feed_flours] + [None] * FLOUR_ROWS,
     }
 
 
@@ -294,12 +309,17 @@ async def save_jar_settings(request: Request, ctx: Ctx, jar_id: int):
     empty = weight("empty_g", "Empty weight", "jar", IngredientRole.OTHER)
     keep = weight("feed_keep_g", "Starter kept", "starter", IngredientRole.LEVAIN)
     water = weight("feed_water_g", "Water", "water", IngredientRole.WATER)
-    flours: list[tuple[str, float]] = []
+    flours: list[tuple[str, float, int | None]] = []
     for row in range(FLOUR_ROWS):
         name = f.opt_str(values.get(f"flour_type_{row}"))
         grams = weight(f"flour_g_{row}", "Flour", name or "flour", IngredientRole.FLOUR)
+        which = ingredient_service.get(
+            ctx.session, f.opt_int(values.get(f"flour_ingredient_{row}"), field="Ingredient")
+        )
+        if which is not None and not name:
+            name = which.name  # picking the ingredient names the flour
         if name and grams:
-            flours.append((name[:80], grams))
+            flours.append((name[:80], grams, which.id if which else None))
         elif grams and not name:
             errors.append("A flour amount needs the flour's name beside it.")
 
@@ -326,9 +346,13 @@ async def save_jar_settings(request: Request, ctx: Ctx, jar_id: int):
     jar.feed_keep_g = keep
     jar.feed_water_g = water
     jar.feed_flours = [
-        JarFeedFlour(position=i, flour_type=name, grams=grams)
-        for i, (name, grams) in enumerate(flours)
+        JarFeedFlour(position=i, flour_type=name, grams=grams, ingredient_id=which)
+        for i, (name, grams, which) in enumerate(flours)
     ]
+    fed = ingredient_service.get(
+        ctx.session, f.opt_int(values.get("flour_ingredient_id"), field="Flour")
+    )
+    jar.flour_ingredient_id = fed.id if fed is not None else None
     ctx.session.commit()
     return _see_other(f"/jars/{jar.id}/station")
 
@@ -375,3 +399,148 @@ def give_tag(ctx: Ctx, jar_id: int, remove: Annotated[str | None, Form()] = None
     jar_ident.assign(ctx.session, jar, on_reader.uid)
     ctx.session.commit()
     return _see_other(f"/jars/{jar.id}/station")
+
+
+# --- tags that mark nothing yet, and the ingredient list ---------------------------
+
+
+@router.get("/station/tag", response_class=HTMLResponse)
+def new_tag(request: Request, ctx: Ctx):
+    """A tag on the reader: is it a jar's, or an ingredient's?"""
+    return render(
+        request=request,
+        ctx=ctx,
+        name="station/tag.html",
+        context={
+            "title": "A new tag",
+            "on_reader": jar_ident.reader.current(),
+            "jars": jar_service.list_jars(ctx.session),
+            "ingredients": ingredient_service.all_ingredients(ctx.session),
+            "initial": snapshot(ctx.weight_unit),
+        },
+    )
+
+
+@router.post("/station/tag")
+def give_new_tag(
+    ctx: Ctx,
+    kind: Annotated[str, Form()],
+    target: Annotated[int, Form()],
+    back: Annotated[str, Form()] = "/station",
+):
+    """Give the tag on the reader to a jar or to an ingredient. The tag is
+    read here, from what the reader last said, not sent by the page."""
+    on_reader = jar_ident.reader.current()
+    if on_reader is None:
+        raise HTTPException(status_code=409, detail="There is no tag on the reader.")
+    if kind == jar_ident.JAR:
+        jar_ident.assign(ctx.session, _load(ctx, target), on_reader.uid)
+    elif kind == jar_ident.INGREDIENT:
+        ingredient = ingredient_service.get(ctx.session, target)
+        if ingredient is None or ingredient.archived:
+            raise HTTPException(status_code=404, detail="No such ingredient")
+        jar_ident.assign_ingredient(ctx.session, ingredient, on_reader.uid)
+    else:
+        raise HTTPException(status_code=422, detail="A tag is a jar's or an ingredient's.")
+    ctx.session.commit()
+    return _see_other(back if back.startswith("/") else "/station")
+
+
+def _ingredient(ctx: ViewContext, ingredient_id: int) -> Ingredient:
+    ingredient = ingredient_service.get(ctx.session, ingredient_id)
+    if ingredient is None:
+        raise HTTPException(status_code=404, detail="No such ingredient")
+    return ingredient
+
+
+def _ingredients_page(request: Request, ctx: ViewContext, errors=None, status_code: int = 200):
+    everything = ingredient_service.all_ingredients(ctx.session, include_archived=True)
+    return render(
+        request=request,
+        ctx=ctx,
+        name="station/ingredients.html",
+        context={
+            "title": "Ingredients",
+            "ingredients": [i for i in everything if not i.archived],
+            "put_away": [i for i in everything if i.archived],
+            "roles": ingredient_service.ROLES,
+            "figures": ingredient_service.FIGURES,
+            "send_figures": ingredient_service.send_figures(ctx.session),
+            "on_scale": ingredient_service.MAX_ON_SCALE,
+            "errors": errors or [],
+            "initial": snapshot(ctx.weight_unit),
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/ingredients", response_class=HTMLResponse)
+def ingredients(request: Request, ctx: Ctx):
+    return _ingredients_page(request, ctx)
+
+
+@router.post("/ingredients")
+def add_ingredient(
+    request: Request,
+    ctx: Ctx,
+    name: Annotated[str, Form()] = "",
+    role: Annotated[str, Form()] = "other",
+):
+    try:
+        ingredient_service.create(ctx.session, name=name, role=role)
+    except ingredient_service.IngredientError as exc:
+        ctx.session.rollback()
+        return _ingredients_page(request, ctx, errors=[str(exc)], status_code=400)
+    ctx.session.commit()
+    return _see_other("/ingredients")
+
+
+@router.post("/ingredients/figures")
+def set_send_figures(ctx: Ctx, on: Annotated[str | None, Form()] = None):
+    """Whether the scale is sent real nutrition figures, or zeros."""
+    settings_store.set_setting(
+        ctx.session, ingredient_service.SEND_FIGURES_KEY, "1" if f.checkbox(on) else "0"
+    )
+    ctx.session.commit()
+    ingredient_service.mark_changed()
+    return _see_other("/ingredients")
+
+
+@router.post("/ingredients/{ingredient_id}")
+async def change_ingredient(request: Request, ctx: Ctx, ingredient_id: int):
+    """One form, several buttons: save, move, put away, tag."""
+    ingredient = _ingredient(ctx, ingredient_id)
+    form = await request.form()
+    action = str(form.get("action", "save"))
+    try:
+        if action == "save":
+            figures = {}
+            for key in ingredient_service.FIGURES:
+                if key in form:
+                    figures[key] = f.opt_float(str(form.get(key)), field=key) or 0.0
+            ingredient_service.update(
+                ctx.session,
+                ingredient,
+                name=str(form.get("name", ingredient.name)),
+                role=str(form.get("role", ingredient.role)),
+                figures=figures,
+            )
+        elif action in ("up", "down"):
+            ingredient_service.move(ctx.session, ingredient, up=action == "up")
+        elif action in ("archive", "restore"):
+            ingredient_service.set_archived(ctx.session, ingredient, action == "archive")
+            jar_ident.reader.relabel(ctx.session)
+        elif action == "tag":
+            on_reader = jar_ident.reader.current()
+            if on_reader is None:
+                raise ingredient_service.IngredientError("There is no tag on the reader.")
+            jar_ident.assign_ingredient(ctx.session, ingredient, on_reader.uid)
+        elif action == "untag":
+            jar_ident.unassign(ctx.session, ingredient)
+        else:
+            raise HTTPException(status_code=422, detail="No such action")
+    except (ingredient_service.IngredientError, ValueError) as exc:
+        ctx.session.rollback()
+        return _ingredients_page(request, ctx, errors=[str(exc)], status_code=400)
+    ctx.session.commit()
+    return _see_other("/ingredients")

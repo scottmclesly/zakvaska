@@ -1,7 +1,7 @@
 // Compile-time switches. Override any of them with -D in platformio.ini.
 #pragma once
 
-#define FW_VERSION "0.3.0"
+#define FW_VERSION "0.4.0"
 
 // 1 = also POST each event to Zakvaska over Wi-Fi. Needs include/secrets.h
 // (copy secrets.h.example). Off for milestone 1: events go out over USB serial
@@ -33,6 +33,10 @@
 #define SCALE_NAME "COSORI Nutrition Scale"
 #define SCALE_COMPANY_ID 0x06D0   // Etekcity / VeSync
 #define SCALE_MODEL_ID 0x009B     // last two bytes of the manufacturer data
+
+// The longest line taken on the serial port: a page of ten foods for the
+// scale is about 500 bytes, sent as hex.
+#define SERIAL_LINE_MAX 1400
 
 #define HANDSHAKE_TIMEOUT_MS 8000
 #define SILENCE_TIMEOUT_MS 3000   // the scale powers off without disconnecting

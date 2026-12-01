@@ -123,6 +123,13 @@ class Jar(Base):
     # which jar is on the scale without being told. One tag, one jar.
     nfc_uid: Mapped[str | None] = mapped_column(String(32), index=True, unique=True)
 
+    # The flour this jar is fed, as an ingredient (`ingredient.id`): what
+    # the feeding station expects to see tapped at the flour step. Used when
+    # the jar's usual feed is "as last time"; a feed spelled out in
+    # `jar_feed_flour` names its own. Not a database foreign key, for the
+    # reason `jar_type_id` is not.
+    flour_ingredient_id: Mapped[int | None] = mapped_column(Integer)
+
     feed_keep_g: Mapped[float | None] = mapped_column(Float)
     feed_water_g: Mapped[float | None] = mapped_column(Float)
 

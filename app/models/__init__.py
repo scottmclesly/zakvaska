@@ -17,6 +17,7 @@ from app.models.enums import (
     RecipeCategory,
 )
 from app.models.feeding import Feeding
+from app.models.ingredient import Ingredient
 from app.models.jar import Jar
 from app.models.jar_state_change import JarStateChange
 from app.models.jar_type import JarFeedFlour, JarType
@@ -46,6 +47,7 @@ __all__ = [
     "BusyKind",
     "EquipmentProgram",
     "Feeding",
+    "Ingredient",
     "IngredientRole",
     "Jar",
     "JarFeedFlour",

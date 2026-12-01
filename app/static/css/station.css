@@ -90,6 +90,32 @@
   text-wrap: balance;
 }
 
+/* Which ingredient: quiet while waiting, green once its tag is tapped, red
+   and loud when the wrong one was. */
+.st-check {
+  margin: 0;
+  padding: var(--s-1) var(--s-3);
+  border-radius: var(--r-sm);
+  font-size: clamp(var(--text-md), 3vmin, 1.625rem);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.st-check[data-state="ok"] { color: var(--ok); }
+.st-check[data-state="override"] { color: var(--warn); }
+.st-check[data-state="wrong"] { color: var(--danger); }
+.station[data-blocked="1"] .st-note {
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-sm);
+  background: var(--danger);
+  color: var(--accent-ink);
+  font-size: clamp(var(--text-xl), 4.6vmin, 2.75rem);
+}
+.station[data-blocked="1"] .st-button { background: var(--card); color: var(--danger); border: 2px solid var(--danger); }
+.st-summary td[data-verified] { font-size: 0.7em; font-weight: 400; color: var(--ink-soft); }
+.st-summary td[data-verified="tag"], .st-summary td[data-verified="scale"] { color: var(--ok); }
+.st-summary td[data-verified="override"], .st-summary td[data-verified="none"] { color: var(--warn); }
+.st-unverified { margin: var(--s-2) 0 0; color: var(--warn); font-size: 0.8em; font-weight: 600; }
+
 /* --- The gauge ---------------------------------------------------------------- */
 .st-meter { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); width: 100%; }
 .st-meter[data-zone="on"] { --st-zone: var(--ok); }
@@ -211,6 +237,19 @@
 .st-jar-plan { font-variant-numeric: tabular-nums; }
 .st-jar-empty { color: var(--ink-soft); font-size: var(--text-sm); }
 .st-jar-todo { color: var(--warn); font-size: var(--text-sm); font-weight: 600; }
+
+/* --- Ingredients and new tags ------------------------------------------------ */
+.st-choices { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.st-ingredients { width: 100%; border-collapse: collapse; }
+.st-ingredients th { text-align: left; color: var(--ink-soft); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em; padding-bottom: var(--s-2); }
+.st-ingredients td { padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+.st-ingredients tr[data-here="1"] td { box-shadow: inset 3px 0 0 var(--ok); }
+.st-ingredient-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.st-ingredient-row input[name="name"] { flex: 1 1 11rem; min-width: 0; }
+.st-ingredient-row select { flex: 0 0 auto; }
+.st-ingredient-tag { flex: 0 0 6rem; font-size: var(--text-sm); }
+.st-ingredient-buttons { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.st-figures { flex: 1 1 100%; }
 
 /* --- Weighing a jar empty --------------------------------------------------- */
 .st-weigh { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); text-align: center; }

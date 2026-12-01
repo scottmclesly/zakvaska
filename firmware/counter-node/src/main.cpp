@@ -233,9 +233,38 @@ void connect_to_scale() {
     state_since = last_frame_ms = millis();
 }
 
+// What the host may have sent on to the scale, and nothing else: this is a
+// serial port that anything on the Mac can write to.
+bool may_send(uint16_t op) { return op == vsv3::CMD_SET_FOOD || op == vsv3::CMD_SET_ALL_FOODS; }
+
+void emit_ack(uint16_t op, bool ok, const char* why = "") {
+    Serial.printf("{\"type\":\"ack\",\"op\":\"%04x\",\"ok\":%s%s%s%s,\"ts\":%lu}\n", op, ok ? "true" : "false",
+                  *why ? ",\"why\":\"" : "", why, *why ? "\"" : "", (unsigned long)millis());
+}
+
+// A food confirmed on the scale itself, with its SET key: say which.
+void emit_food(const Bytes& payload) {
+    if (payload.empty() || payload.size() < 1u + payload[0]) return;
+    String name;
+    for (size_t i = 1; i <= payload[0]; i++) {
+        const char c = payload[i];
+        if (c == '"' || c == '\\') name += '\\';
+        if ((uint8_t)c >= 0x20) name += c;  // UTF-8 goes through as it is
+    }
+    Serial.printf("{\"type\":\"food\",\"name\":\"%s\",\"ts\":%lu}\n", name.c_str(), (unsigned long)millis());
+}
+
 void on_payload(const vsv3::Frame& frame, const Bytes& payload) {
     if (frame.command == vsv3::CMD_TARE_REPORT) {
         emit_tare();
+        return;
+    }
+    if (frame.is_reply() && may_send(frame.command)) {
+        emit_ack(frame.command, true);
+        return;
+    }
+    if (frame.command == vsv3::CMD_FOOD_REPORT && !frame.is_reply()) {
+        emit_food(payload);
         return;
     }
     if (frame.command != vsv3::CMD_MEASUREMENT || frame.is_reply()) return;
@@ -293,15 +322,29 @@ void pump_notifications() {
     }
 }
 
-// "tare" on the serial port zeroes the scale. Anything else is ignored.
+// "send 4444 0857617465720000..." : pass one command on to the scale, if it is
+// one of the two this will pass (see may_send). The payload is hex.
+void send_line(const String& line) {
+    const uint16_t op = (uint16_t)strtoul(line.substring(5, 9).c_str(), nullptr, 16);
+    if (line.length() < 9 || !may_send(op)) return;  // not ours to pass on: say nothing
+    if (state != State::Ready) return emit_ack(op, false, "not_connected");
+    Bytes payload;
+    for (unsigned i = 10; i + 1 < line.length(); i += 2)
+        payload.push_back((uint8_t)strtoul(line.substring(i, i + 2).c_str(), nullptr, 16));
+    if (!write_frame(session.command(op, payload))) emit_ack(op, false, "write_failed");
+}
+
+// "tare" on the serial port zeroes the scale; "send ..." is above. Anything
+// else is ignored.
 void read_serial() {
     while (Serial.available()) {
         const char ch = Serial.read();
         if (ch != '\n' && ch != '\r') {
-            if (serial_line.length() < 32) serial_line += ch;
+            if (serial_line.length() < SERIAL_LINE_MAX) serial_line += ch;
             continue;
         }
         if (serial_line == "tare" && state == State::Ready) write_frame(session.command(vsv3::CMD_TARE));
+        else if (serial_line.startsWith("send ")) send_line(serial_line);
         serial_line = "";
     }
 }

@@ -34,8 +34,10 @@ Bytes sam_configuration();
 // try, so a poll with nothing on the reader answers at once instead of
 // never.
 Bytes passive_activation_retries(uint8_t retries);
-// Look for one ISO 14443-A tag (106 kbps).
-Bytes in_list_passive_target();
+// Look for ISO 14443-A tags (106 kbps): up to `max_targets`, which the chip
+// caps at two. Two, because a jar's tag and an ingredient's can be on the
+// reader together.
+Bytes in_list_passive_target(uint8_t max_targets = 1);
 
 // The six bytes the reader sends to say a command arrived whole.
 bool is_ack(const uint8_t* frame, size_t len);
@@ -56,6 +58,9 @@ struct Tag {
 // The data of an InListPassiveTarget reply -> the tag found. False when the
 // reader found none, or the reply is not one.
 bool parse_target(const Bytes& data, Tag& tag);
+
+// The same reply -> every tag in it, at most `max`. Returns how many.
+int parse_targets(const Bytes& data, Tag* tags, int max);
 
 // "04a1b2c3d4e5f6": lower-case hex, no separators. `out` needs 21 bytes.
 void uid_hex(const Tag& tag, char* out);
@@ -79,6 +84,29 @@ class Presence {
     uint8_t seen_ = 0;
     bool present_ = false;
     uint32_t last_seen_ms_ = 0;
+};
+
+// Presence for the two tags the reader can hold at once, each arriving and
+// leaving on its own.
+class PresenceSet {
+  public:
+    static constexpr int SLOTS = 2;
+    struct Change {
+        Presence::Event kind;
+        Tag tag;
+    };
+
+    // One poll's answer: the tags found (`n` of them, possibly none). Fills
+    // `out` (room for 2 * SLOTS) and returns how many changes there were.
+    int poll(const Tag* tags, int n, uint32_t now_ms, Change* out);
+    // The tags present now. Returns how many.
+    int present(Tag* out) const;
+    void clear() { *this = PresenceSet(); }
+
+  private:
+    Presence slot_[SLOTS];
+    Tag watching_[SLOTS];
+    bool used_[SLOTS] = {};
 };
 
 }  // namespace pn532

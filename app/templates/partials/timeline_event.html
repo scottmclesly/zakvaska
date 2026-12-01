@@ -19,6 +19,7 @@
         {%- if feeding.flour_type %} · {{ feeding.flour_type }}{% endif %}
         {%- if feeding.source == "scale" %} · weighed{% endif %}
         {%- if feeding.fresh_jar %} · into a clean jar{% endif %}
+        {%- if feeding.unverified %} · unverified{% endif %}
       </p>
       <p class="timeline-facts muted">
         {{ event.detail.hydration_pct | percent }} hydration ·

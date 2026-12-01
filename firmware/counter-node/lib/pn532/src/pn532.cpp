@@ -35,8 +35,8 @@ Bytes passive_activation_retries(uint8_t retries) {
     return build_frame({CMD_RF_CONFIGURATION, 0x05, 0xFF, 0x01, retries});
 }
 
-Bytes in_list_passive_target() {
-    return build_frame({CMD_IN_LIST_PASSIVE_TARGET, 0x01, 0x00});  // one target, 106 kbps type A
+Bytes in_list_passive_target(uint8_t max_targets) {
+    return build_frame({CMD_IN_LIST_PASSIVE_TARGET, max_targets, 0x00});  // 106 kbps type A
 }
 
 bool is_ack(const uint8_t* frame, size_t len) {
@@ -71,6 +71,70 @@ bool parse_target(const Bytes& d, Tag& tag) {
     tag.uid_len = n;
     memcpy(tag.uid, &d[7], n);
     return true;
+}
+
+int parse_targets(const Bytes& d, Tag* tags, int max) {
+    // 4B NbTg, then per target: Tg SENS_RES(2) SEL_RES NFCIDLength NFCID [ATS]
+    if (d.size() < 2 || d[0] != CMD_IN_LIST_PASSIVE_TARGET + 1) return 0;
+    const int said = d[1];
+    size_t at = 2;
+    int n = 0;
+    for (int i = 0; i < said && n < max; i++) {
+        if (d.size() < at + 5) break;
+        const uint8_t sel_res = d[at + 3], len = d[at + 4];
+        if (len == 0 || len > sizeof tags[n].uid || d.size() < at + 5 + len) break;
+        tags[n].uid_len = len;
+        memcpy(tags[n].uid, &d[at + 5], len);
+        n++;
+        at += 5 + len;
+        // A card that speaks ISO 14443-4 (bit 5 of SEL_RES) adds its ATS,
+        // whose first byte is its own length.
+        if (sel_res & 0x20) {
+            if (d.size() <= at || d[at] == 0) break;
+            at += d[at];
+        }
+    }
+    return n;
+}
+
+int PresenceSet::poll(const Tag* tags, int n, uint32_t now_ms, Change* out) {
+    int changes = 0;
+    bool claimed[SLOTS] = {};  // which of `tags` a slot already watches
+    for (int s = 0; s < SLOTS; s++) {
+        if (!used_[s]) continue;
+        bool found = false;
+        for (int i = 0; i < n && i < SLOTS; i++) {
+            if (tags[i] == watching_[s]) {
+                found = true;
+                claimed[i] = true;
+            }
+        }
+        const bool was = slot_[s].present();
+        const Presence::Event ev = slot_[s].poll(found, watching_[s], now_ms);
+        if (ev != Presence::Event::None) out[changes++] = {ev, watching_[s]};
+        // A tag seen once and then not again was a misread: let the slot go.
+        if (!slot_[s].present() && !found && (ev == Presence::Event::Left || !was)) used_[s] = false;
+    }
+    for (int i = 0; i < n && i < SLOTS; i++) {
+        if (claimed[i]) continue;
+        for (int s = 0; s < SLOTS; s++) {
+            if (used_[s]) continue;
+            used_[s] = true;
+            watching_[s] = tags[i];
+            slot_[s] = Presence();
+            const Presence::Event ev = slot_[s].poll(true, tags[i], now_ms);
+            if (ev != Presence::Event::None) out[changes++] = {ev, tags[i]};
+            break;
+        }
+    }
+    return changes;
+}
+
+int PresenceSet::present(Tag* out) const {
+    int n = 0;
+    for (int s = 0; s < SLOTS; s++)
+        if (used_[s] && slot_[s].present()) out[n++] = watching_[s];
+    return n;
 }
 
 void uid_hex(const Tag& tag, char* out) {

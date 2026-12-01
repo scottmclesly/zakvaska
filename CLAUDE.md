@@ -194,6 +194,25 @@ Three things to hold to:
   jar is marked on the picker; it never starts a feed, because the way to
   feed is a person's choice.
 
+**Ingredients and their tags.** A tag is a jar's (`Jar.nfc_uid`: which
+starter) or an ingredient's (`Ingredient.nfc_uid`: what is in a container),
+never both; `jar_ident.assign*` moves it. The reader can hold two at once and
+`jar_ident.reader` keeps both; an ingredient's tag *arriving* is a tap, told
+to the feed in progress (`Session.on_ingredient`), and so is a food confirmed
+on the scale with its SET key. The session checks the tap against what the
+step expects (`FlourPlan.expected`, from `JarFeedFlour.ingredient_id`, else
+`Jar.flour_ingredient_id`, else an ingredient of the same name; water is the
+first ingredient whose role is water). A wrong tap blocks the step until it
+is put right or overridden; no tap leaves the feed `unverified`. All of it is
+written into the feeding's `scale_log` (`components`, `overrides`).
+The ingredient list (`app/services/ingredients.py`, `/ingredients`) is also
+the scale's own food menu: any change calls `mark_changed()`, and the menu is
+sent the next time a live reading arrives. Two commands reach the scale, as
+`send <opcode> <hex>` lines that the bridge and the node each check against
+the same two opcodes (`0x4440` the menu, `0x4444` the food shown). Nutrition
+figures go as zeros unless `scale_food_figures` is on. **An empty ingredient
+list must never be sent**: it would empty the scale's menu.
+
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with
 foreign keys on that cascades through every feeding the jar owns. Add

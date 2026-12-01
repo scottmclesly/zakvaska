@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{#- The ingredient list: what goes on tags, and what the scale's own food
+    menu holds, in this order. Changing anything here sends the menu to the
+    scale the next time it is awake (services/ingredients.sync_if_needed). -#}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
+<script src="{{ url_for('static', path='/js/station.js') }}?v={{ asset_version }}" defer></script>
+{% endblock %}
+{% block nav %}<a href="/station">Feeding station</a>{% endblock %}
+{% block content %}
+<div id="station" data-mode="watch">
+  <h1 class="section-title">Ingredients</h1>
+  <p class="muted">What is in the bags, bins and bottles. Each can have an NFC tag on its container;
+    tapping it during a feed says what is going in. This list, in this order, is also the scale's own
+    food menu (its arrow keys). The scale shows {{ 20 }} characters of a name and holds {{ on_scale }} foods.
+    <span class="st-pill" data-tag-status></span></p>
+
+  {% if errors %}
+  <div class="card errors"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+  {% endif %}
+
+  <div class="card">
+    <table class="st-ingredients">
+      <thead><tr><th>Name</th><th>Kind</th><th>Tag</th><th></th></tr></thead>
+      <tbody>
+      {%- for ingredient in ingredients %}
+      <tr data-ingredient="{{ ingredient.id }}">
+        <td colspan="4">
+          <form method="post" action="/ingredients/{{ ingredient.id }}" class="st-ingredient-row">
+            <input type="text" name="name" value="{{ ingredient.name }}" maxlength="20" aria-label="Name">
+            <select name="role" aria-label="Kind">
+              {%- for role in roles %}<option value="{{ role }}"{% if role == ingredient.role %} selected{% endif %}>{{ role }}</option>{% endfor %}
+            </select>
+            <span class="st-ingredient-tag">
+              {%- if ingredient.nfc_uid %}<code title="{{ ingredient.nfc_uid }}">tag …{{ ingredient.nfc_uid[-4:] }}</code>
+              {%- else %}<span class="muted">no tag</span>{% endif %}
+            </span>
+            <span class="st-ingredient-buttons">
+              <button class="btn btn-small" type="submit" name="action" value="save">Save</button>
+              <button class="btn btn-small btn-secondary" type="submit" name="action" value="tag" data-give-tag disabled
+                      title="Give this ingredient the tag that is on the reader">Give tag</button>
+              {%- if ingredient.nfc_uid %}
+              <button class="btn btn-small btn-secondary" type="submit" name="action" value="untag">Remove tag</button>
+              {%- endif %}
+              <button class="btn btn-small btn-secondary" type="submit" name="action" value="up" aria-label="Move up">↑</button>
+              <button class="btn btn-small btn-secondary" type="submit" name="action" value="down" aria-label="Move down">↓</button>
+              <button class="btn btn-small btn-secondary" type="submit" name="action" value="archive">Put away</button>
+            </span>
+            <details class="st-figures">
+              <summary class="muted small">Nutrition per 100 g</summary>
+              <div class="field-row">
+                {%- for key in figures %}
+                <label class="field field--num"><span>{{ key | replace("_", " ") }}</span>
+                  <input type="text" inputmode="decimal" name="{{ key }}" value="{{ ingredient[key] | num }}"></label>
+                {%- endfor %}
+              </div>
+            </details>
+          </form>
+        </td>
+      </tr>
+      {%- endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <form method="post" action="/ingredients" class="card stack">
+    <h2>Add an ingredient</h2>
+    <div class="field-row">
+      <label class="field field--text"><span>Name <em>20 characters at most</em></span>
+        <input type="text" name="name" maxlength="20" required></label>
+      <label class="field"><span>Kind</span>
+        <select name="role">{% for role in roles %}<option value="{{ role }}"{% if role == "other" %} selected{% endif %}>{{ role }}</option>{% endfor %}</select></label>
+    </div>
+    <div><button class="btn" type="submit">Add</button></div>
+  </form>
+
+  <form method="post" action="/ingredients/figures" class="card stack">
+    <h2>On the scale's screen</h2>
+    <label><input type="checkbox" name="on" value="on"{% if send_figures %} checked{% endif %}>
+      Send each ingredient's nutrition figures to the scale</label>
+    <p class="muted small">Off, the scale is sent zeros and its nutrition table stays still while you weigh.
+      On, it works out calories and the rest for what is on it, from the figures above.</p>
+    <div><button class="btn btn-secondary" type="submit">Save</button></div>
+  </form>
+
+  {% if put_away %}
+  <section class="card stack">
+    <h2>Put away</h2>
+    <p class="muted small">Off the list and off the scale, but kept: a feeding may name them.</p>
+    <div class="st-choices">
+      {%- for ingredient in put_away %}
+      <form method="post" action="/ingredients/{{ ingredient.id }}">
+        <button class="btn btn-secondary btn-small" type="submit" name="action" value="restore">Bring back {{ ingredient.name }}</button>
+      </form>
+      {%- endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+<script type="application/json" id="station-initial">{{ initial | tojson }}</script>
+{% endblock %}

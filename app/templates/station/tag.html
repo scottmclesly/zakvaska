@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{#- A tag on the reader that marks nothing yet (or one being moved): is it a
+    jar's, or an ingredient's? One tap either way. The tag itself is read by
+    the server from what the reader last said (routes/station.give_new_tag). -#}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
+<script src="{{ url_for('static', path='/js/station.js') }}?v={{ asset_version }}" defer></script>
+{% endblock %}
+{% block nav %}<a href="/station">Feeding station</a><a href="/ingredients">Ingredients</a>{% endblock %}
+{% block content %}
+<div id="station" data-mode="watch">
+  <h1 class="section-title">A tag on the reader</h1>
+  {% if on_reader is none %}
+  <p class="card">There is no tag on the reader. Hold one to it and this page will show it.
+    <span class="muted" data-tag-status></span></p>
+  {% else %}
+  <p class="card">Tag <code>{{ on_reader.uid }}</code>
+    {%- if on_reader.jar_name %} is <strong>{{ on_reader.jar_name }}</strong>'s. Choosing below moves it.
+    {%- elif on_reader.ingredient_name %} marks <strong>{{ on_reader.ingredient_name }}</strong>. Choosing below moves it.
+    {%- else %} marks nothing yet. What is it stuck to?{% endif %}</p>
+
+  <section class="card stack">
+    <h2>A jar</h2>
+    <p class="muted">The tag says which starter this is.</p>
+    <div class="st-choices">
+      {%- for jar in jars %}
+      <form method="post" action="/station/tag">
+        <input type="hidden" name="kind" value="jar"><input type="hidden" name="target" value="{{ jar.id }}">
+        <button class="btn{% if jar.nfc_uid %} btn-secondary{% endif %}" type="submit">{{ jar.name }}</button>
+      </form>
+      {%- endfor %}
+    </div>
+  </section>
+
+  <section class="card stack">
+    <h2>An ingredient</h2>
+    <p class="muted">The tag says what is in the bag, bin or bottle, whatever it is kept in.</p>
+    <div class="st-choices">
+      {%- for ingredient in ingredients %}
+      <form method="post" action="/station/tag">
+        <input type="hidden" name="kind" value="ingredient"><input type="hidden" name="target" value="{{ ingredient.id }}">
+        <button class="btn{% if ingredient.nfc_uid %} btn-secondary{% endif %}" type="submit">{{ ingredient.name }}</button>
+      </form>
+      {%- endfor %}
+    </div>
+    <p class="muted small">Greyed ones already have a tag; giving them this one replaces it.
+      Not in the list? <a href="/ingredients">Add it.</a></p>
+  </section>
+  {% endif %}
+</div>
+<script type="application/json" id="station-initial">{{ initial | tojson }}</script>
+{% endblock %}

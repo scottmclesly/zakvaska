@@ -15,6 +15,12 @@ How the weights are worked out:
   enough is in. The clean jar goes on empty, so its weight is simply read
   off the scale there and then, and becomes the jar's empty weight from
   that feed on.
+- **Which ingredient** goes in at the water and flour steps is checked, if
+  its container has a tag: tapping the tag (or choosing the food on the scale
+  with its own keys) says what it is. The right one puts its name on the
+  scale's screen. The wrong one stops the step until the right one is tapped
+  or "Use it anyway" is pressed, which is written down. No tap at all still
+  works, and the feed is marked unverified.
 - **What was added** in a pouring step is the reading less the reading the
   step began at.
 - The scale *is* zeroed once, at the start, if it is sitting empty and not
@@ -46,6 +52,7 @@ from app.data import station as words
 from app.models.feeding import SOURCE_SCALE, Feeding
 from app.models.jar import Jar
 from app.services import alerts as alert_service
+from app.services import ingredients as ingredient_service
 from app.services import jars as jar_service
 from app.services import plan as plan_service
 from app.services import scale_live
@@ -105,9 +112,20 @@ _JAR_STEPS = (Step.DISCARD, Step.STARTER, Step.WATER, Step.MIX, Step.FLOUR)
 
 
 @dataclass(frozen=True)
+class Expected:
+    """The ingredient a step is waiting for."""
+
+    id: int
+    name: str
+
+
+@dataclass(frozen=True)
 class FlourPlan:
     name: str
     grams: float
+    # The ingredient this flour is, if the notebook knows: what its tag is
+    # checked against.
+    expected: Expected | None = None
 
 
 @dataclass(frozen=True)
@@ -136,12 +154,27 @@ def plan_for(session: DbSession, jar: Jar) -> Plan:
     water = jar.feed_water_g
     if water is None:
         water = previous.water_g if previous else DEFAULT_WATER_G
+    def expected(ingredient_id: int | None, name: str | None) -> Expected | None:
+        # The one the jar names, else the one that is simply called that.
+        found = ingredient_service.get(session, ingredient_id) or ingredient_service.by_name(
+            session, name
+        )
+        return Expected(found.id, found.name) if found is not None else None
+
     flours = tuple(
-        FlourPlan(row.flour_type, row.grams) for row in jar.feed_flours if row.grams > 0
+        FlourPlan(row.flour_type, row.grams, expected(row.ingredient_id, row.flour_type))
+        for row in jar.feed_flours
+        if row.grams > 0
     )
     if not flours:
         name = (previous.flour_type if previous else None) or jar.flour_type or "flour"
-        flours = (FlourPlan(name, previous.flour_g if previous else DEFAULT_FLOUR_G),)
+        flours = (
+            FlourPlan(
+                name,
+                previous.flour_g if previous else DEFAULT_FLOUR_G,
+                expected(jar.flour_ingredient_id, name),
+            ),
+        )
     return Plan(keep_g=keep, water_g=water, flours=flours)
 
 
@@ -181,7 +214,7 @@ def scale_flours(
     if water_planned <= 0 or water_actual <= water_planned:
         return flours
     factor = water_actual / water_planned
-    return tuple(FlourPlan(f.name, float(round(f.grams * factor))) for f in flours)
+    return tuple(FlourPlan(f.name, float(round(f.grams * factor)), f.expected) for f in flours)
 
 
 # --- the session -------------------------------------------------------------
@@ -204,6 +237,8 @@ class Session:
         hub: Hub,
         mode: str = SAME,
         identified_by: str = "hand",
+        water: Expected | None = None,
+        show: dict[int | None, str] | None = None,
     ) -> None:
         self.jar_id = jar_id
         self.jar_name = jar_name
@@ -217,6 +252,21 @@ class Session:
         self.plan = plan
         self.flours = plan.flours  # the targets in force; may be scaled
         self.key = secrets.token_urlsafe(16)  # makes the save idempotent
+        # The ingredient the water step waits for (the flours carry theirs).
+        self.expected_water = water
+        # The command that puts each ingredient's name on the scale's screen,
+        # by ingredient id; None is the one that takes it off. Worked out
+        # when the feed starts, because nothing here reads the database.
+        self._show_commands = show or {}
+        # What has been tapped for the step in hand: {"id", "name", "how"},
+        # how being tag, scale (chosen with the scale's keys) or override.
+        self.tap: dict[str, Any] | None = None
+        # A tap that was the wrong ingredient, until it is put right.
+        self.wrong: dict[str, Any] | None = None
+        self.display_refused = False
+        self._showing = False
+        #: One entry per thing weighed in, with what it was checked against.
+        self.components: list[dict[str, Any]] = []
         self._hub = hub
         self._lock = threading.RLock()
 
@@ -404,6 +454,66 @@ class Session:
         self.chime += 1 if chime else 0
         self._go(Step.WATER)
 
+    # --- which ingredient ----------------------------------------------------
+    def _expected(self) -> Expected | None:
+        if self.step is Step.WATER:
+            return self.expected_water
+        if self.step is Step.FLOUR and self.flour_index < len(self.flours):
+            return self.flours[self.flour_index].expected
+        return None
+
+    def _show(self, ingredient_id: int | None) -> None:
+        if ingredient_id is None and not self._showing:
+            return  # nothing of ours is on the scale's screen to take off
+        line = self._show_commands.get(ingredient_id)
+        if line is not None:
+            self._hub.send(line)
+            self._showing = ingredient_id is not None
+
+    def on_ingredient(self, ingredient_id: int, name: str, how: str = "tag") -> None:
+        """An ingredient's tag was tapped, or it was chosen on the scale."""
+        with self._lock:
+            if self.step not in (Step.WATER, Step.FLOUR):
+                return
+            wanted = self._expected()
+            if wanted is None or wanted.id == ingredient_id:
+                self.tap = {"id": ingredient_id, "name": name, "how": how}
+                self.wrong = None
+                self.display_refused = False
+                self._show(ingredient_id)
+            else:
+                self.tap = None
+                self.wrong = {"id": ingredient_id, "name": name}
+                self._held_since = None
+
+    def on_ack(self, op: str, ok: bool) -> None:
+        """The scale took, or did not take, the name it was sent."""
+        with self._lock:
+            if op == "4444" and not ok and self.tap is not None:
+                self.display_refused = True
+                self.log["display_refused"] = True
+
+    def _record(self, what: str, grams: float) -> None:
+        """Write down one thing weighed in, and start the next with no tap."""
+        wanted = self._expected()
+        self.components.append(
+            {
+                "what": what,
+                "g": grams,
+                "expected": wanted.name if wanted else None,
+                "ingredient": self.tap["name"] if self.tap else None,
+                "verified": self.tap["how"] if self.tap else "none",
+            }
+        )
+        self.tap = self.wrong = None
+        self.display_refused = False
+        self._show(None)
+
+    @property
+    def unverified(self) -> bool:
+        """True if anything went in without its ingredient being checked."""
+        return any(c["verified"] == "none" for c in self.components)
+
     def _target(self) -> float:
         if self.step is Step.WATER:
             return self.plan.water_g
@@ -411,6 +521,12 @@ class Session:
 
     def _fill(self, g: float, settled: bool, now: float) -> None:
         if self._lifted(g):
+            return
+        if self.wrong is not None:
+            # The wrong thing was tapped. Nothing is counted, and the step
+            # does not move on, until that is put right.
+            self.note = "wrong"
+            self._held_since = None
             return
         if self._base is None:
             # After mixing, the first still reading is where the flour starts
@@ -434,12 +550,14 @@ class Session:
         added = round(added, 1)
         self.chime += 1 if where == "on" else 0
         if self.step is Step.WATER:
+            self._record("water", added)
             self.water_g = added
             self.log["readings"]["after_water"] = round(g - self._offset, 1)
             self.water_over = where == "over"
             self.offer_open = self.water_over
             self._go(Step.MIX)
             return
+        self._record(self.flours[self.flour_index].name, added)
         self.flour_g.append(added)
         self.log["readings"][f"after_flour_{self.flour_index + 1}"] = round(g - self._offset, 1)
         self.offer_open = False
@@ -471,6 +589,8 @@ class Session:
                 return ["accept"]
             if self.step is Step.MIX:
                 return ["done"]
+            if self.step in (Step.WATER, Step.FLOUR) and self.wrong is not None:
+                return ["use_anyway"]
             if self.step is Step.FLOUR and self.offer_open and self.flour_index == 0:
                 return ["scale_flour", "keep_flour"]
             if self.step is Step.SUMMARY:
@@ -487,6 +607,18 @@ class Session:
                 self._go(Step.JAR_ON)
             elif action == "accept":
                 self._accept_starter(self.g or 0.0, chime=False)
+            elif action == "use_anyway":
+                wanted, used = self._expected(), self.wrong or {}
+                self.tap = {"id": used.get("id"), "name": used.get("name"), "how": "override"}
+                self.log.setdefault("overrides", []).append(
+                    {
+                        "step": self.step.value,
+                        "expected": wanted.name if wanted else None,
+                        "used": used.get("name"),
+                    }
+                )
+                self.wrong = None
+                self._show(used.get("id"))
             elif action == "accept_jar":
                 self._take_clean_jar(self.g or 0.0)
             elif action == "done":
@@ -519,6 +651,8 @@ class Session:
             "water_g": self.plan.water_g,
             "flours": [{"name": f.name, "g": f.grams} for f in self.plan.flours],
         }
+        log["components"] = list(self.components)
+        log["unverified"] = self.unverified
         log["actual"] = {
             "starter_g": self.starter_g,
             "water_g": self.water_g,
@@ -604,10 +738,35 @@ class Session:
             )
         elif self.note == "over" and g is not None and self._base is not None:
             note = words.NOTES["over"].format(by=weigh(g - self._base - (target or 0.0)))
-        elif self.note:
+        elif self.note and self.note != "wrong":  # "wrong" is worded below, with what was tapped
             note = words.NOTES[self.note].format(**fields)
         if step is Step.FLOUR and self.offer_open and self.flour_index == 0:
             note = words.NOTES["offer"]
+        # Which ingredient, at the two steps that take one.
+        check = None
+        if step in (Step.WATER, Step.FLOUR):
+            wanted = self._expected()
+            if self.wrong is not None:
+                state, said = "wrong", self.wrong["name"]
+                note = words.NOTES["wrong"].format(
+                    got=said, jar=self.jar_name, want=wanted.name if wanted else ""
+                )
+                big, big_label, sub, gauge = "\u2014", None, None, None
+            elif self.tap is not None:
+                state, said = ("override" if self.tap["how"] == "override" else "ok"), self.tap["name"]
+            else:
+                state, said = "waiting", None
+            prompt = words.CHECKS[state].format(want=wanted.name if wanted else "", got=said or "")
+            if state == "waiting" and wanted is None:
+                prompt = words.CHECKS["waiting_any"]
+            if self.display_refused and state in ("ok", "override"):
+                prompt += " " + words.CHECKS["refused"]
+            check = {
+                "expected": wanted.name if wanted else None,
+                "state": state,
+                "name": said,
+                "prompt": prompt,
+            }
 
         buttons = []
         for action in self.actions():
@@ -616,6 +775,8 @@ class Session:
                 label = label.format(have=weigh(max((g or 0.0) - (self.empty_g or 0.0), 0.0)))
             elif action == "accept_jar":
                 label = label.format(have=weigh(g or 0.0))
+            elif action == "use_anyway":
+                label = label.format(got=(self.wrong or {}).get("name", ""))
             elif action == "scale_flour":
                 scaled = scale_flours(
                     self.plan.flours,
@@ -633,6 +794,8 @@ class Session:
             "of": len(self.order),
             "mode": self.mode,
             "steps": [each.value for each in self.order],
+            "check": check,
+            "blocked": self.wrong is not None,
             "jar": self.jar_name,
             "jar_id": self.jar_id,
             "name": name,
@@ -665,9 +828,18 @@ class Session:
             rows.append(
                 {"what": planned.name, "planned": weigh(planned.grams), "actual": weigh(actual)}
             )
+        # What each was checked against, beside its row.
+        for row, component in zip(rows[1:], self.components, strict=False):
+            row["verified"] = component["verified"]
+            row["ingredient"] = component["ingredient"]
+            row["check"] = words.VERIFIED[component["verified"]].format(
+                name=component["ingredient"] or ""
+            )
         flour = self.flour_total_g
         return {
             "rows": rows,
+            "unverified": self.unverified,
+            "unverified_note": words.NOTES["unverified"] if self.unverified else None,
             "planned_ratio": ratio_text(self.plan.keep_g, self.plan.flour_g, self.plan.water_g),
             "actual_ratio": ratio_text(starter, flour, water),
             "actual_parts": ratio_parts(starter, flour, water),
@@ -696,6 +868,8 @@ def _drop() -> None:
     global _active
     if _active is not None:
         _active._hub.unsubscribe(_active.on_reading)
+        _active._hub.off_ack(_active.on_ack)
+        _active._show(None)  # leave nothing of ours on the scale's screen
     _active = None
 
 
@@ -716,14 +890,23 @@ def start(
         # A clean jar is weighed as it goes on; the jar it is already in
         # has to have been weighed empty some time before.
         raise StationError(f"{jar.name} has not been weighed empty yet.")
+    wet = ingredient_service.water(db)
+    # Every ingredient's "show this on the scale" line, made now: the session
+    # itself never reads the database.
+    show: dict[int | None, str] = {None: ingredient_service.show_command(db, None)}
+    for ingredient in ingredient_service.all_ingredients(db, include_archived=True):
+        show[ingredient.id] = ingredient_service.show_command(db, ingredient)
     session = Session(
         jar_id=jar.id, jar_name=jar.name, empty_g=empty, plan=plan_for(db, jar),
         hub=hub, mode=mode, identified_by=identified_by,
+        water=Expected(wet.id, wet.name) if wet is not None else None,
+        show=show,
     )
     with _guard:
         _drop()
         _active = session
         hub.subscribe(session.on_reading)
+        hub.on_ack(session.on_ack)
     live = hub.live()
     if live.reading is not None:
         session.on_reading(live.reading)

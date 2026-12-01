@@ -86,13 +86,28 @@
   }
 
   // --- the tag reader: which jar is on the counter ----------------------------
+  var payloadTags = [];
   function drawTag(tag) {
     document.querySelectorAll(".st-jar-card[data-jar]").forEach(function (card) {
       if (tag && String(tag.jar_id) === card.dataset.jar) card.dataset.here = "1";
       else delete card.dataset.here;
     });
     document.querySelectorAll("[data-newtag]").forEach(function (el) {
-      el.hidden = !(tag && tag.jar_id === null);
+      el.hidden = !(tag && !tag.kind);
+    });
+    // The ingredients page: a tag to give, and which row already has it.
+    document.querySelectorAll("[data-give-tag]").forEach(function (button) {
+      if (!button.form || !button.form.hasAttribute("data-sending")) button.disabled = !tag;
+    });
+    document.querySelectorAll("[data-tag-status]").forEach(function (el) {
+      if (!tag) el.textContent = "";
+      else if (tag.kind === "jar") el.textContent = "On the reader: " + tag.jar + "'s tag.";
+      else if (tag.kind === "ingredient") el.textContent = "On the reader: the " + tag.ingredient + " tag.";
+      else el.textContent = "On the reader: a tag that marks nothing yet.";
+    });
+    document.querySelectorAll("tr[data-ingredient]").forEach(function (row) {
+      var here = (payloadTags || []).some(function (t) { return String(t.ingredient_id) === row.dataset.ingredient; });
+      if (here) row.dataset.here = "1"; else delete row.dataset.here;
     });
     document.querySelectorAll("[data-tag-text]").forEach(function (el) {
       var mine = tag && String(tag.jar_id) === el.dataset.jar;
@@ -100,6 +115,7 @@
       if (!tag) el.textContent = "Hold the jar's tag to the reader.";
       else if (mine) el.textContent = "This jar's tag is on the reader.";
       else if (tag.jar) el.textContent = "The tag on the reader is " + tag.jar + "'s. Giving it to " + el.dataset.jarName + " takes it from " + tag.jar + ".";
+      else if (tag.ingredient) el.textContent = "The tag on the reader is the " + tag.ingredient + " tag. Giving it to " + el.dataset.jarName + " takes it off " + tag.ingredient + ".";
       else el.textContent = "A new tag is on the reader: " + tag.uid;
       if (button && (!button.form || !button.form.hasAttribute("data-sending"))) button.disabled = !tag || mine;
     });
@@ -135,9 +151,10 @@
     rows.textContent = "";
     summary.rows.forEach(function (row) {
       var tr = document.createElement("tr");
-      [row.what, row.planned, row.actual].forEach(function (cell, i) {
+      [row.what, row.planned, row.actual, row.check || ""].forEach(function (cell, i) {
         var td = document.createElement(i ? "td" : "th");
         td.textContent = cell;
+        if (i === 3) td.dataset.verified = row.verified || "";
         tr.appendChild(td);
       });
       rows.appendChild(tr);
@@ -146,6 +163,8 @@
     text("st-parts", summary.actual_parts ? "(" + summary.actual_parts + ")" : "");
     text("st-ratio-plan", summary.planned_ratio);
     text("st-total", summary.total);
+    text("st-unverified", summary.unverified_note);
+    show($("st-unverified"), !!summary.unverified_note);
     text("st-clean", summary.clean_jar ? " · the clean jar weighs " + summary.clean_jar : "");
   }
 
@@ -160,6 +179,13 @@
     text("st-name", session.name);
     text("st-lead", session.lead);
     text("st-note", session.note);
+    root.dataset.blocked = session.blocked ? "1" : "0";
+    var check = $("st-check");
+    show(check, !!session.check);
+    if (session.check) {
+      text("st-check", session.check.prompt);
+      check.dataset.state = session.check.state;
+    }
 
     document.querySelectorAll("[data-art]").forEach(function (el) {
       el.hidden = el.dataset.art !== (step === "saved" ? "summary" : step);
@@ -185,7 +211,7 @@
     text("st-big-label", session.big_label);
     text("st-sub", session.sub);
     var gauge = session.gauge;
-    meter.dataset.zone = session.paused ? "paused" : gauge ? gauge.zone : "idle";
+    meter.dataset.zone = session.blocked ? "over" : session.paused ? "paused" : gauge ? gauge.zone : "idle";
     meter.dataset.settled = session.settled ? "1" : "0";
     var fraction = gauge ? Math.min(Math.max(gauge.fraction, 0), 1) : 0;
     var ring = $("st-ring");
@@ -212,6 +238,7 @@
 
   function draw(payload) {
     drawScale(payload.scale);
+    payloadTags = payload.tags || [];
     drawTag(payload.tag || null);
     if (mode !== "feed") return;
     if (!payload.session) { window.location.replace("/station"); return; }
