@@ -5,6 +5,7 @@
 //
 //   {"type":"weight","g":518.0,"stable":true,"ts":123456}
 //   {"type":"tare","ts":123999}
+//   {"type":"live","g":431.0,"stable":false,"ts":124180}     about five a second
 //   {"type":"status","state":"scanning","ts":130000}
 //
 // `ts` is milliseconds since boot: there is no clock without Wi-Fi. The bridge
@@ -56,7 +57,8 @@ vsv3::Session session;
 vsv3::Assembler assembler;
 vsv3::WeightFilter filter;
 
-uint32_t state_since = 0, last_frame_ms = 0, last_heartbeat = 0, last_unit_nag = 0;
+uint32_t state_since = 0, last_frame_ms = 0, last_heartbeat = 0, last_unit_nag = 0, last_live_ms = 0;
+bool last_live_stable = false;
 uint16_t last_unit = vsv3::UNIT_GRAMS;
 String serial_line;
 
@@ -98,6 +100,22 @@ void emit_weight(int32_t decigrams) {
              decigrams < 0 ? "-" : "", (long)(abs(decigrams) / 10), (long)(abs(decigrams) % 10),
              (unsigned long)millis());
     emit(line);
+}
+
+// The weight as it moves, for someone pouring: every reading would be eleven
+// lines a second, so this sends about every other one, and at once when the
+// scale's stable flag turns. USB serial only: it is not posted over Wi-Fi.
+void emit_live(const vsv3::Measurement& m) {
+    const uint32_t now = millis();
+    if (now - last_live_ms < LIVE_EVERY_MS && m.stable == last_live_stable) return;
+    last_live_ms = now;
+    last_live_stable = m.stable;
+    const int32_t dg = m.decigrams();
+    char line[96];
+    snprintf(line, sizeof line, "{\"type\":\"live\",\"g\":%s%ld.%ld,\"stable\":%s,\"ts\":%lu}",
+             dg < 0 ? "-" : "", (long)(abs(dg) / 10), (long)(abs(dg) % 10), m.stable ? "true" : "false",
+             (unsigned long)now);
+    Serial.println(line);
 }
 
 void emit_tare() {
@@ -236,6 +254,7 @@ void on_payload(const vsv3::Frame& frame, const Bytes& payload) {
     }
     if (last_unit != vsv3::UNIT_GRAMS) emit_status("grams");
     last_unit = m.unit;
+    emit_live(m);
     int32_t decigrams;
     if (filter.feed(m, millis(), decigrams)) emit_weight(decigrams);
 }

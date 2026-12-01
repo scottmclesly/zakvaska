@@ -9,6 +9,71 @@ if ("serviceWorker" in navigator) {
   });
 }
 
+// --- One tap, one submission ----------------------------------------------
+// A form that is on its way is not sent again. "Log the feeding" with a photo
+// can take a few seconds to answer, the page looks as if nothing happened,
+// and a second tap used to write the feeding down twice. So: once a POST form
+// has been submitted, a further submit of it is dropped and its buttons go
+// grey until the answer replaces the page.
+//
+// On the document, in the bubble phase, so it sees what the form's own
+// handlers decided: a submission that was cancelled (a confirm() answered
+// "no", or HTMX taking the form to send itself and stay on the page) is left
+// alone, buttons and all. A page that answers with an error is a new page
+// with a new, live button. The buttons are greyed a moment later rather than
+// at once, because a button disabled during the submit event is left out of
+// what is sent, and some forms say which button was pressed.
+//
+// The server does not depend on any of this: the Fed-it form carries a key
+// that makes a repeat harmless (see `log_feeding` in routes/jars.py).
+(function () {
+  var SENDING = "data-sending";
+
+  function buttons(form) {
+    return Array.prototype.filter.call(form.elements, function (element) {
+      return element.type === "submit";
+    });
+  }
+
+  function release(form) {
+    form.removeAttribute(SENDING);
+    buttons(form).forEach(function (button) {
+      if (button.hasAttribute("data-sending-off")) {
+        button.disabled = false;
+        button.removeAttribute("data-sending-off");
+      }
+    });
+  }
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form || form.tagName !== "FORM") return;
+    if ((form.getAttribute("method") || "").toLowerCase() !== "post") return;
+    // Opens somewhere else, so this page and its form carry on.
+    if (form.target && form.target !== "_self") return;
+    if (event.defaultPrevented) return;
+    if (form.hasAttribute(SENDING)) {
+      event.preventDefault();
+      return;
+    }
+    form.setAttribute(SENDING, "");
+    setTimeout(function () {
+      if (!form.hasAttribute(SENDING)) return;
+      buttons(form).forEach(function (button) {
+        if (button.disabled) return;
+        button.disabled = true;
+        button.setAttribute("data-sending-off", "");
+      });
+    }, 0);
+  });
+
+  // Back to a page kept whole in memory: its form was left mid-send.
+  window.addEventListener("pageshow", function (event) {
+    if (!event.persisted) return;
+    document.querySelectorAll("form[" + SENDING + "]").forEach(release);
+  });
+})();
+
 // --- Is it a good moment to refresh? -------------------------------------
 // The regions that show a relative time refresh themselves on a timer (see
 // templates_env.live). A refresh replaces markup, so it must not land while

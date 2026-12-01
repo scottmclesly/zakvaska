@@ -1,0 +1,337 @@
+"""The feeding station: its pages, its live stream, and a jar's settings for it.
+
+The pages draw what `app/services/station.py` says and send button presses
+back. The weight reaches the page over one long-lived request
+(`GET /station/stream`, server-sent events), because a page that asks every
+30 seconds, as the rest of the app does, is no use to someone pouring water.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+
+from app.data import station as words
+from app.db import get_sessionmaker
+from app.models import JarFeedFlour, JarType
+from app.models.enums import IngredientRole
+from app.routes import forms as f
+from app.routes.deps import ViewContext, get_view_context
+from app.services import jar_ident, scale_live, settings_store, station
+from app.services import jars as jar_service
+from app.templates_env import render, weigh_total
+
+router = APIRouter()
+Ctx = Annotated[ViewContext, Depends(get_view_context)]
+
+#: The setting that silences the chime. Absent means it sounds.
+CHIME_KEY = "station_chime"
+#: Flours a jar's usual feed can list. Three is already an unusual jar.
+FLOUR_ROWS = 3
+#: The page is sent a fresh picture at most this often, and no less than
+#: once every `KEEPALIVE_S` so it can tell a quiet scale from a dead link.
+TICK_S = 0.1
+KEEPALIVE_S = 2.0
+#: A stream is ended after this long and the page reconnects by itself, so a
+#: server shutting down never waits on a tab that was left open.
+STREAM_S = 60.0
+#: Lighter than this is not a jar: nothing is saved as an empty weight.
+MIN_JAR_G = 20.0
+
+
+def _see_other(url: str) -> RedirectResponse:
+    return RedirectResponse(url, status_code=303)
+
+
+def _weigher(unit: str):
+    """Grams as the reader wants them, to the gram: the scale shows no finer."""
+    return lambda grams: weigh_total(round(grams) + 0.0, unit)
+
+
+def _load(ctx: ViewContext, jar_id: int):
+    jar = jar_service.get_jar(ctx.session, jar_id)
+    if jar is None:
+        raise HTTPException(status_code=404, detail="No such jar")
+    return jar
+
+
+def snapshot(unit: str) -> dict[str, Any]:
+    """The scale and the feed in progress, as the page draws them."""
+    weigh = _weigher(unit)
+    live = scale_live.hub.live()
+    scale: dict[str, Any] = {"link": live.link}
+    if live.reading is not None:
+        scale["g"] = live.reading.g
+        scale["text"] = weigh(live.reading.g)
+        scale["settled"] = live.reading.settled(scale_live.hub.now())
+    else:
+        scale["title"], scale["help"] = words.LINK[live.link]
+    session = station.current()
+    view = None
+    if session is not None:
+        session.touch()
+        view = session.view(weigh)
+    return {"scale": scale, "session": view}
+
+
+def _chime_on(ctx: ViewContext) -> bool:
+    return settings_store.get_setting(ctx.session, CHIME_KEY) != "0"
+
+
+def _plan_text(plan: station.Plan) -> str:
+    flours = " + ".join(flour.name for flour in plan.flours)
+    return f"{station.ratio_text(plan.keep_g, plan.flour_g, plan.water_g)} · {flours}"
+
+
+# --- pages --------------------------------------------------------------------
+
+
+@router.get("/station", response_class=HTMLResponse)
+def pick(request: Request, ctx: Ctx):
+    """Step 0: which jar. A feed already under way is gone back to."""
+    if station.current() is not None:
+        return _see_other("/station/feed")
+    who = jar_ident.identifier()
+    known = who.identified(ctx.session)
+    if known is not None and known.empty_weight_g is not None:
+        station.start(ctx.session, known)
+        return _see_other("/station/feed")
+    jars = [
+        {"jar": jar, "plan": _plan_text(station.plan_for(ctx.session, jar))}
+        for jar in who.candidates(ctx.session)
+    ]
+    return render(
+        request=request,
+        ctx=ctx,
+        name="station/pick.html",
+        context={"title": "Feeding station", "jars": jars, "initial": snapshot(ctx.weight_unit)},
+    )
+
+
+@router.post("/station/start")
+def start(ctx: Ctx, jar_id: Annotated[int, Form()]):
+    jar = _load(ctx, jar_id)
+    if jar.empty_weight_g is None:
+        # It cannot say what is in a jar it has never weighed empty.
+        return _see_other(f"/jars/{jar.id}/station?weigh=1")
+    station.start(ctx.session, jar)
+    return _see_other("/station/feed")
+
+
+@router.get("/station/feed", response_class=HTMLResponse)
+def feed(request: Request, ctx: Ctx):
+    session = station.current()
+    if session is None:
+        return _see_other("/station")
+    return render(
+        request=request,
+        ctx=ctx,
+        name="station/feed.html",
+        context={
+            "title": f"Feeding {session.jar_name}",
+            "initial": snapshot(ctx.weight_unit),
+            "chime": _chime_on(ctx),
+            "steps": [step.value for step in station.ORDER],
+            "mix_hints": ctx_hints(ctx, "station.mix"),
+            "flour_hints": ctx_hints(ctx, "station.flour"),
+        },
+    )
+
+
+def ctx_hints(ctx: ViewContext, place: str) -> list[str]:
+    from app.services.hints import HintBook
+
+    return [hint.text for hint in HintBook(ctx.session).at((place,))]
+
+
+@router.post("/station/press")
+def press(ctx: Ctx, action: Annotated[str, Form()]):
+    session = station.current()
+    if session is None:
+        raise HTTPException(status_code=409, detail="No feed is under way.")
+    try:
+        if action == "save":
+            station.save(ctx.session, session, now=ctx.now)
+        else:
+            session.press(action)
+    except station.StationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return JSONResponse(snapshot(ctx.weight_unit))
+
+
+@router.post("/station/cancel")
+def cancel():
+    """Stop, and save nothing. Also how a finished feed is left."""
+    session = station.current()
+    back = "/station"
+    if session is not None and session.feeding_id is not None:
+        back = f"/jars/{session.jar_id}"
+    station.cancel()
+    return _see_other(back)
+
+
+@router.post("/station/chime")
+def chime(ctx: Ctx, on: Annotated[str, Form()] = "1"):
+    settings_store.set_setting(ctx.session, CHIME_KEY, "1" if on == "1" else "0")
+    ctx.session.commit()
+    return JSONResponse({"chime": on == "1"})
+
+
+# --- the live channel ---------------------------------------------------------
+
+
+@router.get("/api/station/state")
+def state(ctx: Ctx):
+    """The same picture the stream sends, once. For tools and tests."""
+    return JSONResponse(snapshot(ctx.weight_unit))
+
+
+@router.get("/station/stream")
+async def stream(request: Request, limit: int = 0):
+    """Server-sent events: one `data:` line of JSON whenever the picture
+    changes, at most ten a second. `limit` ends it after that many events,
+    which is for tests; a browser leaves it off."""
+    with get_sessionmaker()() as db:
+        unit = settings_store.weight_unit(db)
+
+    async def events():
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        last, last_at, sent = None, 0.0, 0
+        yield "retry: 500\n\n"
+        while loop.time() - started < STREAM_S:
+            if await request.is_disconnected():
+                return
+            payload = json.dumps(snapshot(unit), separators=(",", ":"))
+            now = loop.time()
+            if payload != last or now - last_at >= KEEPALIVE_S:
+                yield f"data: {payload}\n\n"
+                last, last_at, sent = payload, now, sent + 1
+                if limit and sent >= limit:
+                    return
+            await asyncio.sleep(TICK_S)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+# --- a jar's settings for the station -------------------------------------------
+
+
+def _settings_context(ctx: ViewContext, jar, errors=None, values=None) -> dict[str, Any]:
+    plan = station.plan_for(ctx.session, jar)
+    flours = [(row.flour_type, row.grams) for row in jar.feed_flours]
+    flours += [("", None)] * (FLOUR_ROWS - len(flours))
+    return {
+        "title": f"{jar.name} at the feeding station",
+        "jar": jar,
+        "types": ctx.session.query(JarType).order_by(JarType.name).all(),
+        "plan": plan,
+        "plan_text": _plan_text(plan),
+        "flours": flours[:FLOUR_ROWS],
+        "errors": errors or [],
+        "values": values or {},
+        "initial": snapshot(ctx.weight_unit),
+        "min_jar_g": MIN_JAR_G,
+    }
+
+
+@router.get("/jars/{jar_id}/station", response_class=HTMLResponse)
+def jar_settings(request: Request, ctx: Ctx, jar_id: int):
+    jar = _load(ctx, jar_id)
+    return render(
+        request=request, ctx=ctx, name="station/jar.html", context=_settings_context(ctx, jar)
+    )
+
+
+@router.post("/jars/{jar_id}/station")
+async def save_jar_settings(request: Request, ctx: Ctx, jar_id: int):
+    jar = _load(ctx, jar_id)
+    form = await request.form()
+    values = {key: str(form.get(key, "")) for key in form}
+    errors: list[str] = []
+
+    def weight(key: str, label: str, name: str, role) -> float | None:
+        try:
+            value = f.opt_weight(
+                values.get(key, ""), ctx.weight_unit, field=label, name=name, role=role
+            )
+        except ValueError as exc:
+            errors.append(str(exc))
+            return None
+        if value is not None and value < 0:
+            errors.append(f"{label} cannot be negative.")
+            return None
+        return value
+
+    empty = weight("empty_g", "Empty weight", "jar", IngredientRole.OTHER)
+    keep = weight("feed_keep_g", "Starter kept", "starter", IngredientRole.LEVAIN)
+    water = weight("feed_water_g", "Water", "water", IngredientRole.WATER)
+    flours: list[tuple[str, float]] = []
+    for row in range(FLOUR_ROWS):
+        name = f.opt_str(values.get(f"flour_type_{row}"))
+        grams = weight(f"flour_g_{row}", "Flour", name or "flour", IngredientRole.FLOUR)
+        if name and grams:
+            flours.append((name[:80], grams))
+        elif grams and not name:
+            errors.append("A flour amount needs the flour's name beside it.")
+
+    type_id = f.opt_int(values.get("jar_type_id"), field="Jar type") if not errors else None
+    new_type = f.opt_str(values.get("new_type"))
+    if errors:
+        return render(
+            request=request,
+            ctx=ctx,
+            name="station/jar.html",
+            context=_settings_context(ctx, jar, errors=errors, values=values),
+            status_code=400,
+        )
+
+    if new_type:
+        kind = ctx.session.query(JarType).filter(JarType.name == new_type[:80]).first()
+        if kind is None:
+            kind = JarType(name=new_type[:80])
+            ctx.session.add(kind)
+            ctx.session.flush()
+        type_id = kind.id
+    jar.jar_type_id = type_id
+    jar.empty_g = empty
+    jar.feed_keep_g = keep
+    jar.feed_water_g = water
+    jar.feed_flours = [
+        JarFeedFlour(position=i, flour_type=name, grams=grams)
+        for i, (name, grams) in enumerate(flours)
+    ]
+    ctx.session.commit()
+    return _see_other(f"/jars/{jar.id}/station")
+
+
+@router.post("/jars/{jar_id}/station/weigh")
+def weigh_empty(ctx: Ctx, jar_id: int, for_type: Annotated[str | None, Form()] = None):
+    """Take what is on the scale this moment as the jar's empty weight.
+
+    Read here, from the hub, not sent by the page: the number saved is the
+    one the scale gave, whatever the page was showing.
+    """
+    jar = _load(ctx, jar_id)
+    live = scale_live.hub.live()
+    reading = live.reading
+    if reading is None:
+        raise HTTPException(status_code=409, detail="The scale is not sending a weight.")
+    if not reading.settled(scale_live.hub.now()):
+        raise HTTPException(status_code=409, detail="Wait for the weight to settle.")
+    if reading.g < MIN_JAR_G:
+        raise HTTPException(status_code=409, detail="There is no jar on the scale.")
+    jar.empty_g = float(reading.g)
+    # The first jar of its kind to be weighed tells the others where to start.
+    if jar.jar_type is not None and (f.checkbox(for_type) or jar.jar_type.empty_g is None):
+        jar.jar_type.empty_g = float(reading.g)
+    ctx.session.commit()
+    return _see_other(f"/jars/{jar.id}/station")

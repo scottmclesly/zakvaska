@@ -1,7 +1,7 @@
 // Compile-time switches. Override any of them with -D in platformio.ini.
 #pragma once
 
-#define FW_VERSION "0.1.0"
+#define FW_VERSION "0.2.0"
 
 // 1 = also POST each event to Zakvaska over Wi-Fi. Needs include/secrets.h
 // (copy secrets.h.example). Off for milestone 1: events go out over USB serial
@@ -31,3 +31,4 @@
 #define HANDSHAKE_TIMEOUT_MS 8000
 #define SILENCE_TIMEOUT_MS 3000   // the scale powers off without disconnecting
 #define HEARTBEAT_MS 10000
+#define LIVE_EVERY_MS 170          // live lines: every other reading, about 5.5 a second

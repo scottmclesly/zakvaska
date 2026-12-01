@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{#- Step 0 of a feed: which jar. One big button a jar, with its drawing and
+    its usual feed. A jar that has never been weighed empty goes to its
+    settings first, because the station cannot say what is in it. -#}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
+<script src="{{ url_for('static', path='/js/station.js') }}?v={{ asset_version }}" defer></script>
+{% endblock %}
+{% block nav %}<a href="/">Jars</a>{% endblock %}
+{% block content %}
+<div id="station" data-mode="watch">
+  <h1 class="section-title">Feeding station</h1>
+  <p class="muted">Pick the jar you are feeding. The scale does the rest:
+    <span class="st-pill" data-scale-pill></span></p>
+
+  {% if jars %}
+  <div class="st-jars">
+    {%- for item in jars %}
+    {%- set jar = item.jar %}
+    <form method="post" action="/station/start" class="st-jar-form">
+      <input type="hidden" name="jar_id" value="{{ jar.id }}">
+      <button class="st-jar-button" type="submit">
+        {% with art_class = "jar-art-lg", with_label = false %}
+          {% include "partials/jar_art.html" %}
+        {% endwith %}
+        <span class="st-jar-name">{{ jar.name }}</span>
+        <span class="st-jar-plan">{{ item.plan }}</span>
+        {%- if jar.empty_weight_g is none %}
+        <span class="st-jar-todo">Weigh it empty first</span>
+        {%- else %}
+        <span class="st-jar-empty">jar {{ jar.empty_weight_g | weigh_total(weight_unit) }} empty</span>
+        {%- endif %}
+      </button>
+    </form>
+    {%- endfor %}
+  </div>
+  {% else %}
+  <p class="card">There are no jars to feed yet. <a href="/jars/new">Add one.</a></p>
+  {% endif %}
+</div>
+<script type="application/json" id="station-initial">{{ initial | tojson }}</script>
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+
+{% block page_class %}page--read{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Possible duplicate feedings</h1>
+  <p class="sub">
+    Feedings that look as if one was saved more than once: the same jar, the
+    same time and the same amounts, written down within two minutes of each
+    other. Nothing here has been changed, and nothing is until you say so.
+  </p>
+</section>
+
+{% if groups %}
+{% for group in groups %}
+{% set first = group.keep %}
+<section class="card">
+  <h2 class="section-title">
+    <a href="/jars/{{ group.jar.id }}">{{ group.jar.name }}</a>
+    {%- if group.jar.archived %} <span class="badge">archived</span>{% endif %}
+  </h2>
+  <p>
+    Fed <strong>{{ first.fed_at | local_day }} at {{ first.fed_at | local_time }}</strong>:
+    {{ first.starter_g | weigh(weight_unit, "starter", "levain") }} starter ·
+    {{ first.flour_g | weigh(weight_unit, first.flour_type or group.jar.flour_type or "flour", "flour") }} flour ·
+    {{ first.water_g | weigh(weight_unit, "water", "water") }} water
+    {%- if first.flour_type %} · {{ first.flour_type }}{% endif %}
+  </p>
+  <p class="muted small">Saved {{ group.feedings | length }} times:</p>
+  <ol class="dup-rows plain">
+    {% for feeding in group.feedings %}
+    {% set shots = photo_counts.get(feeding.id, 0) %}
+    <li>
+      <span>
+        <strong>{{ "Kept" if loop.first else "Folded in" }}</strong>
+        · saved {{ feeding.created_at | local_day }}
+        at {{ feeding.created_at.astimezone(tz).strftime("%H:%M:%S") }}
+        · {{ "no photo" if not shots else ("1 photo" if shots == 1 else shots ~ " photos") }}
+      </span>
+      {% if feeding.notes %}
+      <span class="timeline-note">{{ feeding.notes }}</span>
+      {% else %}
+      <span class="muted small">no notes</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  <form class="row-actions" method="post" action="/jars/duplicates/merge"
+        onsubmit="return confirm('Merge these into one feeding? The later {{ 'copy is' if group.extras | length == 1 else 'copies are' }} removed; photos and notes move to the one that is kept.')">
+    <input type="hidden" name="ids" value="{{ group.ids_field }}">
+    <button class="btn btn-secondary" type="submit">Merge into one</button>
+    <span class="muted small">
+      Keeps the first one saved, with every photo and note from
+      {{ "the other" if group.extras | length == 1 else "the others" }}.
+    </span>
+  </form>
+</section>
+{% endfor %}
+{% else %}
+<p class="card muted">Nothing looks saved twice.</p>
+{% endif %}
+
+<p><a class="btn btn-secondary" href="/">Back to the jars</a></p>
+{% endblock %}

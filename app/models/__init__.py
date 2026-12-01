@@ -19,6 +19,7 @@ from app.models.enums import (
 from app.models.feeding import Feeding
 from app.models.jar import Jar
 from app.models.jar_state_change import JarStateChange
+from app.models.jar_type import JarFeedFlour, JarType
 from app.models.observation import Observation
 from app.models.photo import Photo
 from app.models.recipe import (
@@ -47,9 +48,11 @@ __all__ = [
     "Feeding",
     "IngredientRole",
     "Jar",
+    "JarFeedFlour",
     "JarOrigin",
     "JarState",
     "JarStateChange",
+    "JarType",
     "Observation",
     "Photo",
     "PhotoOwner",

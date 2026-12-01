@@ -4525,3 +4525,10 @@ table.steps tr.is-clash td {
 .qr { width: 168px; height: 168px; flex: none; border-radius: var(--s-1); }
 .qr-paper { fill: #fff; }
 .qr-ink { fill: #000; }
+
+/* --- Possible duplicate feedings --- */
+
+/* Each saved copy on two lines: when it was saved, then its note. */
+.dup-rows li > span { display: block; }
+/* A form that is on its way (app.js, "One tap, one submission"). */
+.btn:disabled { opacity: 0.55; cursor: progress; }

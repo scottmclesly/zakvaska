@@ -1,0 +1,579 @@
+"""The feeding station, driven by a simulated scale.
+
+`Rig` wires the simulator in tools/counter-bridge/scale_sim.py to the live
+hub on a clock that only moves when the test moves it, so a whole feed,
+pours and pauses and all, runs in milliseconds and the same way every time.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "counter-bridge"))
+from scale_sim import SimScale  # noqa: E402
+
+from app.services import scale_live, station  # noqa: E402
+from app.services.scale_live import Hub  # noqa: E402
+from app.services.station import FlourPlan, Plan, Step  # noqa: E402
+
+EMPTY = 412.0  # the jar, with its silicone base
+
+
+def grams(value: float) -> str:
+    return f"{value:.0f} g"
+
+
+class Rig:
+    """A scale, a hub and a clock."""
+
+    def __init__(self, **scale) -> None:
+        self.t = 100.0
+        self.scale = SimScale(**scale)
+        self.hub = Hub(clock=lambda: self.t)
+        self.tares = 0
+
+    def run(self, seconds: float, *, dt: float = 0.2) -> None:
+        for _ in range(round(seconds / dt)):
+            self.t += dt
+            self.scale.advance(dt)
+            reading = self.scale.read()
+            if reading is None:
+                continue
+            self.hub.publish(*reading)
+            for command in self.hub.take_commands():
+                assert command == "tare"
+                self.scale.tare()
+                self.tares += 1
+
+    def until(self, session, step: Step, *, limit: float = 30.0) -> None:
+        waited = 0.0
+        while session.step is not step:
+            self.run(0.2)
+            waited += 0.2
+            assert waited < limit, f"still at {session.step} after {limit} s: {session.view(grams)}"
+
+    def session(self, plan: Plan | None = None, empty: float = EMPTY) -> station.Session:
+        plan = plan or Plan(30.0, 100.0, (FlourPlan("whole rye", 100.0),))
+        session = station.Session(
+            jar_id=1, jar_name="Old Rye", empty_g=empty, plan=plan, hub=self.hub
+        )
+        self.hub.subscribe(session.on_reading)
+        return session
+
+
+def feed_up_to_water(rig: Rig, session: station.Session, *, contents: float = 180.0) -> None:
+    rig.until(session, Step.JAR_ON)
+    rig.scale.put(EMPTY + contents)
+    rig.until(session, Step.DISCARD)
+    rig.scale.lift()
+    rig.run(2.0)
+    rig.scale.put(EMPTY + 30.0)
+    rig.until(session, Step.WATER)
+
+
+# --- the arithmetic -----------------------------------------------------------
+
+
+class TestTolerance:
+    @pytest.mark.parametrize(
+        "value, where",
+        [(97.9, "under"), (98.0, "on"), (100.0, "on"), (102.0, "on"), (102.1, "over")],
+    )
+    def test_two_grams_either_side_is_on_target(self, value, where):
+        assert station.zone(value, 100.0) == where
+
+
+class TestRatio:
+    def test_written_starter_flour_water(self):
+        assert station.ratio_text(30, 100, 100) == "30 : 100 : 100"
+        assert station.ratio_text(30.4, 101, 99.5) == "30.4 : 101 : 99.5"
+
+    def test_in_parts_of_starter(self):
+        assert station.ratio_parts(30, 100, 100) == "1 : 3.3 : 3.3"
+        assert station.ratio_parts(0, 100, 100) == ""
+
+    def test_flour_grows_with_water_that_went_over(self):
+        flours = (FlourPlan("rye", 80.0), FlourPlan("wheat", 20.0))
+        scaled = station.scale_flours(flours, water_actual=112.0, water_planned=100.0)
+        assert [f.grams for f in scaled] == [90.0, 22.0]
+        assert [f.name for f in scaled] == ["rye", "wheat"]
+
+    def test_water_on_or_under_plan_never_shrinks_the_flour(self):
+        flours = (FlourPlan("rye", 100.0),)
+        assert station.scale_flours(flours, water_actual=100.0, water_planned=100.0) == flours
+        assert station.scale_flours(flours, water_actual=95.0, water_planned=100.0) == flours
+
+
+class TestTheLiveHub:
+    def test_a_fresh_reading_is_live_and_a_stale_one_is_not(self):
+        rig = Rig()
+        rig.hub.publish(12.0, False)
+        assert rig.hub.live().link == scale_live.LIVE and rig.hub.live().g == 12.0
+        rig.t += 2.1
+        live = rig.hub.live()
+        assert live.link == scale_live.ASLEEP and live.reading is None
+
+    def test_nothing_ever_heard_is_offline(self):
+        assert Rig().hub.live().link == scale_live.OFFLINE
+
+    def test_a_node_that_went_quiet_is_offline(self):
+        rig = Rig()
+        rig.hub.node_state("scanning")
+        assert rig.hub.live().link == scale_live.ASLEEP
+        rig.t += 31
+        assert rig.hub.live().link == scale_live.OFFLINE
+
+    def test_connecting_while_the_scale_wakes(self):
+        rig = Rig()
+        rig.hub.node_state("scanning")
+        rig.hub.node_state("connecting")
+        assert rig.hub.live().link == scale_live.CONNECTING
+        rig.hub.publish(0.0, False)
+        assert rig.hub.live().link == scale_live.LIVE
+
+    def test_a_flood_is_thinned(self):
+        rig = Rig()
+        assert rig.hub.publish(1.0, False) is not None
+        rig.t += 0.01
+        assert rig.hub.publish(2.0, False) is None
+        assert rig.hub.live().g == 1.0
+
+    def test_a_weight_that_has_not_moved_counts_as_settled_without_the_flag(self):
+        rig = Rig()
+        rig.hub.publish(0.0, False)
+        assert not rig.hub.live().reading.settled(rig.t)
+        for _ in range(6):
+            rig.t += 0.2
+            rig.hub.publish(0.0, False)
+        assert rig.hub.live().reading.settled(rig.t)
+
+    def test_a_command_is_handed_over_once_and_only_while_the_scale_is_there(self):
+        rig = Rig()
+        rig.hub.send("tare")
+        assert rig.hub.take_commands() == []  # no scale to hear it: dropped
+        rig.hub.publish(4.0, True)
+        rig.hub.send("tare")
+        rig.hub.send("tare")
+        assert rig.hub.take_commands() == ["tare"]
+        assert rig.hub.take_commands() == []
+
+    def test_each_wake_is_a_new_connection(self):
+        rig = Rig()
+        rig.hub.node_state("ready")
+        first = rig.hub.publish(1.0, True).link_epoch
+        rig.t += 1
+        rig.hub.node_state("scale_off")
+        rig.hub.node_state("ready")
+        assert rig.hub.publish(1.0, True).link_epoch == first + 1
+
+
+# --- the simulator itself ---------------------------------------------------
+
+
+class TestTheSimulatedScale:
+    def test_it_settles_about_a_second_after_the_weight_stops(self):
+        scale = SimScale()
+        scale.put(500, over=0.4)
+        scale.advance(0.5)
+        assert scale.read() == (500.0, False)
+        scale.advance(1.0)
+        assert scale.read() == (500.0, True)
+
+    def test_it_switches_off_when_left_alone_and_zeroes_itself_coming_back(self):
+        scale = SimScale(auto_off_s=300)
+        scale.put(600)
+        for _ in range(1600):
+            scale.advance(0.2)
+        assert scale.read() is None
+        scale.wake()
+        scale.advance(0.2)
+        assert scale.read()[0] == 0.0  # 600 g still on it
+
+
+# --- a whole feed ---------------------------------------------------------------
+
+
+class TestAFeed:
+    def test_the_whole_way_through(self):
+        rig = Rig()
+        session = rig.session()
+        assert session.step is Step.CLEAR
+
+        rig.until(session, Step.JAR_ON)           # an empty scale at zero
+        assert rig.tares == 0
+
+        rig.scale.put(EMPTY + 180.0)              # the jar, with 180 g in it
+        rig.until(session, Step.DISCARD)
+        view = session.view(grams)
+        assert view["big"] == "150 g" and view["big_label"] == "to take out"
+        assert view["sub"] == "180 g in the jar"
+
+        rig.scale.lift()                          # to the bin and back
+        rig.run(3.0)
+        assert session.paused and session.step is Step.DISCARD
+        rig.scale.put(EMPTY + 31.0)
+        rig.until(session, Step.WATER)
+        assert session.starter_g == 31.0
+        assert session.chime == 1
+
+        rig.scale.add(60.0, over=3.0)             # a pause mid-pour is not the end
+        rig.run(6.0)
+        assert session.step is Step.WATER
+        assert session.view(grams)["sub"] == "40 g to go"
+        rig.scale.add(40.0, over=2.0)
+        rig.until(session, Step.MIX)
+        assert session.water_g == 100.0 and not session.water_over
+
+        rig.scale.wobble_g = 6.0                  # a spoon at work
+        rig.scale.add(25.0, over=0.3)
+        rig.run(4.0)
+        rig.scale.add(-25.0, over=0.3)
+        rig.run(2.0)
+        assert session.step is Step.MIX and session.actions() == ["done"]
+        session.press("done")
+        assert session.step is Step.FLOUR
+
+        rig.run(1.5)                              # hold still: the new baseline
+        rig.scale.wobble_g = 0.0
+        rig.scale.add(99.0, over=4.0)
+        rig.until(session, Step.SUMMARY)
+        assert session.flour_g == [99.0]
+        assert session.chime == 3
+
+        summary = session.view(grams)["summary"]
+        assert summary["planned_ratio"] == "30 : 100 : 100"
+        assert summary["actual_ratio"] == "31 : 99 : 100"
+        assert summary["total"] == "230 g"
+        assert [row["actual"] for row in summary["rows"]] == ["31 g", "100 g", "99 g"]
+
+    def test_the_raw_readings_are_kept(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.MIX)
+        log = json.loads(session.scale_log())
+        assert log["empty_g"] == EMPTY
+        assert log["readings"] == {
+            "jar_on": EMPTY + 180.0,
+            "after_discard": EMPTY + 30.0,
+            "after_water": EMPTY + 130.0,
+        }
+        assert log["planned"]["keep_g"] == 30.0 and log["actual"]["water_g"] == 100.0
+
+
+class TestClearingTheScale:
+    def test_a_drifted_empty_scale_is_zeroed(self):
+        rig = Rig()
+        rig.scale.zero = -4.0                      # reads 4 g with nothing on it
+        session = rig.session()
+        rig.until(session, Step.JAR_ON)
+        assert rig.tares == 1 and session.log["tares"] == 1
+
+    def test_a_scale_left_tared_under_something_now_gone_is_zeroed(self):
+        rig = Rig()
+        rig.scale.zero = 518.0                     # reads -518 g
+        session = rig.session()
+        rig.until(session, Step.JAR_ON)
+        assert rig.tares == 1
+
+    def test_within_two_grams_is_left_alone(self):
+        rig = Rig()
+        rig.scale.zero = -2.0
+        session = rig.session()
+        rig.until(session, Step.JAR_ON)
+        assert rig.tares == 0
+
+    def test_something_still_on_it_is_not_tared_away(self):
+        rig = Rig()
+        rig.scale.put(EMPTY + 180.0)               # the jar is already on
+        session = rig.session()
+        rig.run(8.0)
+        assert session.step is Step.CLEAR and rig.tares == 0
+        assert session.view(grams)["note"] == "Something is still on it."
+        rig.scale.lift()
+        rig.until(session, Step.JAR_ON)
+
+    def test_the_scale_is_not_asked_to_zero_over_and_over(self):
+        rig = Rig()
+        rig.scale.zero = -4.0
+        session = rig.session()
+        rig.scale.tare = lambda: None              # a scale that will not listen
+        rig.run(8.0)
+        assert session.step is Step.CLEAR
+        assert session.log["tares"] == 3           # every 3 s, not every reading
+
+
+class TestTheJar:
+    def test_contents_are_the_reading_less_the_jar(self):
+        rig = Rig()
+        session = rig.session(empty=300.0)
+        rig.until(session, Step.JAR_ON)
+        rig.scale.put(300.0 + 95.0)
+        rig.until(session, Step.DISCARD)
+        assert session.view(grams)["sub"] == "95 g in the jar"
+        assert session.log["readings"]["jar_on"] == 395.0
+
+    def test_something_lighter_than_the_jar_is_questioned(self):
+        rig = Rig()
+        session = rig.session()
+        rig.until(session, Step.JAR_ON)
+        rig.scale.put(250.0)
+        rig.run(4.0)
+        assert session.step is Step.JAR_ON
+        assert "lighter than Old Rye weighs empty" in session.view(grams)["note"]
+
+
+class TestDiscarding:
+    def test_too_much_taken_out_is_offered_not_assumed(self):
+        rig = Rig()
+        session = rig.session()
+        rig.until(session, Step.JAR_ON)
+        rig.scale.put(EMPTY + 180.0)
+        rig.until(session, Step.DISCARD)
+        rig.scale.put(EMPTY + 22.0)
+        rig.run(4.0)
+        assert session.step is Step.DISCARD
+        view = session.view(grams)
+        assert view["note"] == "Under by 8 g. Carry on with what is there?"
+        assert view["buttons"] == [{"id": "accept", "label": "Carry on with 22 g"}]
+        assert view["gauge"]["zone"] == "over"
+        session.press("accept")
+        assert session.step is Step.WATER and session.starter_g == 22.0
+        assert session.chime == 0                  # nothing was hit
+
+    def test_a_jar_already_at_the_keep_amount_moves_straight_on(self):
+        rig = Rig()
+        session = rig.session()
+        rig.until(session, Step.JAR_ON)
+        rig.scale.put(EMPTY + 29.0)
+        rig.until(session, Step.WATER)
+        assert session.starter_g == 29.0
+
+    def test_the_gauge_fills_as_starter_comes_out(self):
+        rig = Rig()
+        session = rig.session()
+        rig.until(session, Step.JAR_ON)
+        rig.scale.put(EMPTY + 180.0)
+        rig.until(session, Step.DISCARD)
+        assert session.view(grams)["gauge"] == {"fraction": 0.0, "zone": "under"}
+        rig.scale.put(EMPTY + 105.0)
+        rig.run(1.0)
+        assert session.view(grams)["gauge"]["fraction"] == 0.5
+
+
+class TestPouring:
+    def test_overshoot_is_warned_recorded_and_moved_past(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(112.0, over=3.0)
+        rig.run(3.4)
+        view = session.view(grams)
+        assert view["gauge"]["zone"] == "over" and view["note"] == "Over by 12 g."
+        rig.until(session, Step.MIX)
+        assert session.water_g == 112.0 and session.water_over
+        assert session.chime == 1                  # the discard chimed; this did not
+
+    def test_the_flour_can_follow_the_water(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(112.0, over=2.0)
+        rig.until(session, Step.MIX)
+        session.press("done")
+        rig.run(1.5)
+        view = session.view(grams)
+        assert view["note"] == "The water went over. Scale the flour to keep the ratio?"
+        assert [b["label"] for b in view["buttons"]] == ["Scale flour to 112 g", "Keep 100 g"]
+        session.press("scale_flour")
+        assert session.view(grams)["big_label"] == "of 112 g"
+        rig.scale.add(112.0, over=3.0)
+        rig.until(session, Step.SUMMARY)
+        summary = session.view(grams)["summary"]
+        assert summary["actual_ratio"] == "30 : 112 : 112" and summary["scaled"]
+
+    def test_or_the_flour_can_stay_as_planned(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(112.0, over=2.0)
+        rig.until(session, Step.MIX)
+        session.press("done")
+        rig.run(1.5)
+        session.press("keep_flour")
+        assert session.actions() == []
+        rig.scale.add(100.0, over=3.0)
+        rig.until(session, Step.SUMMARY)
+        assert session.flour_g == [100.0]
+
+    def test_more_than_one_flour_goes_in_one_after_another(self):
+        rig = Rig()
+        plan = Plan(30.0, 100.0, (FlourPlan("whole rye", 70.0), FlourPlan("bread flour", 30.0)))
+        session = rig.session(plan)
+        feed_up_to_water(rig, session)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.MIX)
+        session.press("done")
+        rig.run(1.5)
+        view = session.view(grams)
+        assert view["name"] == "Flour 1 of 2" and "whole rye" in view["lead"]
+        rig.scale.add(70.0, over=2.0)
+        rig.run(4.0)
+        assert session.step is Step.FLOUR and session.flour_index == 1
+        view = session.view(grams)
+        assert view["name"] == "Flour 2 of 2" and "bread flour" in view["lead"]
+        assert view["big"] == "0 g"
+        rig.scale.add(31.0, over=2.0)
+        rig.until(session, Step.SUMMARY)
+        assert session.flour_g == [70.0, 31.0]
+        assert session.flour_names() == "whole rye + bread flour"
+        assert session.view(grams)["summary"]["actual_ratio"] == "30 : 101 : 100"
+
+    def test_the_spoon_left_in_while_mixing_is_not_flour(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.MIX)
+        rig.scale.add(25.0)                        # spoon in
+        rig.run(3.0)
+        rig.scale.add(-27.0)                       # spoon out, with 2 g stuck to it
+        rig.run(2.0)
+        session.press("done")
+        rig.run(1.5)
+        assert session.view(grams)["big"] == "0 g"
+
+
+class TestInterruptions:
+    def test_lifting_the_jar_mid_pour_pauses_and_putting_it_back_resumes(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(50.0, over=2.0)
+        rig.run(4.0)
+        rig.scale.lift()
+        rig.run(3.0)
+        view = session.view(grams)
+        assert view["paused"] and view["note"] == "Jar lifted. Put it back to carry on."
+        assert view["big"] == "\u2014" and view["gauge"] is None  # not "-443 g"
+        assert session.step is Step.WATER
+        rig.scale.put(EMPTY + 30.0 + 50.0)
+        rig.run(2.0)
+        view = session.view(grams)
+        assert not view["paused"] and view["big"] == "50 g"
+        rig.scale.add(50.0, over=2.0)
+        rig.until(session, Step.MIX)
+        assert session.water_g == 100.0
+
+    def test_the_scale_sleeping_mid_flow_resumes_where_it_was(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(40.0, over=2.0)
+        rig.run(4.0)
+
+        rig.scale.sleep()                          # five idle minutes
+        rig.hub.node_state("scale_off")
+        rig.t += 400
+        assert rig.hub.live().link != scale_live.LIVE
+        assert session.step is Step.WATER
+
+        rig.hub.node_state("connecting")
+        rig.scale.wake()                           # zeroes itself, jar and all
+        rig.hub.node_state("ready")
+        rig.run(3.0)
+        assert rig.scale.read() == (0.0, False) or rig.scale.read()[0] == 0.0
+        view = session.view(grams)
+        assert view["big"] == "40 g" and not view["paused"]
+
+        rig.scale.add(60.0, over=2.0)
+        rig.until(session, Step.MIX)
+        assert session.water_g == 100.0
+        assert json.loads(session.scale_log())["rezeroed"] == [EMPTY + 70.0]
+
+    def test_a_hiccup_in_the_readings_is_not_mistaken_for_a_restart(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(40.0, over=1.0)
+        rig.run(3.0)
+        rig.t += 5                                 # the bridge stalls; scale stays on
+        rig.scale.add(30.0, over=1.0)
+        rig.run(3.0)
+        assert session.view(grams)["big"] == "70 g"
+
+    def test_nothing_happens_without_readings(self):
+        rig = Rig()
+        session = rig.session()
+        rig.scale.sleep()
+        rig.run(20.0)
+        assert session.step is Step.CLEAR
+        assert session.view(grams)["big"] is None
+
+    def test_a_button_that_is_not_on_offer_is_refused(self):
+        rig = Rig()
+        session = rig.session()
+        for action in ("done", "accept", "scale_flour", "save", "nonsense"):
+            with pytest.raises(station.StationError):
+                session.press(action)
+
+
+# --- the migration ------------------------------------------------------------
+
+
+def test_the_feeding_station_migration_loses_no_feeding_either_way(tmp_path):
+    """Adding a column must never rebuild `jar` or `feeding`.
+
+    SQLite rebuilds a table to add a constraint to it, the rebuild drops the
+    old table, and with foreign keys on (as the app runs) dropping `jar`
+    cascades through every feeding it owns. The first draft of this
+    migration did exactly that. This takes a notebook with a jar and its
+    feedings up through the migration and back down, with foreign keys
+    enforced, and counts them.
+    """
+    import os
+    import sqlite3
+    import subprocess
+
+    from app.config import PROJECT_ROOT
+
+    env = {**os.environ, "ZAKVASKA_DATA_DIR": str(tmp_path)}
+
+    def alembic(*args: str) -> None:
+        done = subprocess.run(
+            [sys.executable, "-m", "alembic", *args],
+            cwd=PROJECT_ROOT, env=env, capture_output=True, text=True,
+        )
+        assert done.returncode == 0, done.stderr
+
+    def feedings() -> int:
+        with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
+            return conn.execute("SELECT count(*) FROM feeding").fetchone()[0]
+
+    alembic("upgrade", "e52b8d1f03a7")  # the schema as 1.4.0 left it
+    with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute(
+            "INSERT INTO jar (id, name, origin, state, feed_interval_room_h,"
+            " feed_interval_fridge_h, is_control, archived, created_at)"
+            " VALUES (1, 'Old Rye', 'PURCHASED', 'ACTIVE', 12, 168, 0, 0, '2026-11-01 09:00:00')"
+        )
+        for hour in (8, 20):
+            conn.execute(
+                "INSERT INTO feeding (jar_id, fed_at, starter_g, flour_g, water_g, created_at)"
+                f" VALUES (1, '2026-11-30 {hour:02d}:00:00', 30, 100, 100, '2026-11-30 {hour:02d}:00:05')"
+            )
+    assert feedings() == 2
+
+    alembic("upgrade", "6701e9a68e4f")
+    assert feedings() == 2
+    with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
+        assert conn.execute("SELECT DISTINCT source FROM feeding").fetchall() == [("manual",)]
+        assert conn.execute("SELECT count(*) FROM jar_type").fetchone()[0] == 2
+
+    alembic("downgrade", "e52b8d1f03a7")
+    assert feedings() == 2

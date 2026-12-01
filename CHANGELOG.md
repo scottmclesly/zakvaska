@@ -7,6 +7,47 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.5.0] - 2026-11-30
+
+A feeding station: feed a jar on the kitchen scale, one step at a time,
+without typing a number.
+
+### New
+
+- **Feeding station.** Pick the jar, put it on the scale, and the screen
+  walks the feed through: take starter out until what you keep is left,
+  pour the water, mix, sift in the flour. Each step shows the weight in
+  numerals you can read from across the counter, with a ring that fills
+  toward the target and turns green on it and red past it, and moves on by
+  itself once the weight is right and still. What is saved is what was
+  weighed. It needs the counter node and its bridge; "Feed on the scale" is
+  on each jar's page.
+- **It copes with a real counter.** Lift the jar mid-step and it waits for
+  the jar to come back. Let the scale fall asleep and it says so, and picks
+  up where it was when you tap it awake. Pour too much water and it offers
+  to scale the flour to match. Cancel at any point and nothing is saved.
+- **Jars have an empty weight**, by kind of jar or jar by jar, weighed on
+  the scale from the jar's new "at the feeding station" page. That page
+  also holds the jar's usual feed: starter kept, water, and one or more
+  flours, weighed one after another.
+- **A soft chime** when a target is hit, which the Chime button switches
+  off.
+- **Possible duplicate feedings** can be reviewed and merged, from a link
+  on the jar's page that appears only when there are some.
+
+### Fixed
+
+- **A feeding could be saved twice** by a second tap while the first was
+  still being sent. A form already on its way is no longer sent again, and
+  the server now recognises the same submission arriving twice. Feedings
+  already doubled are left as they are: see the review page above.
+
+### Changed
+
+- The counter node's firmware (0.2.0) and its bridge also send the weight
+  as it moves, about five times a second. Neither is part of the
+  installers.
+
 ## [1.4.0] - 2026-11-30
 
 Zakvaska can take readings from a kitchen scale.

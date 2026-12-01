@@ -3,7 +3,11 @@
 bridge.py - forward the counter node's events from USB serial to Zakvaska.
 
 The counter node (firmware/counter-node) prints one JSON object per line.
-This reads them and POSTs each weight and tare to /api/sensors/scale.
+This reads them and POSTs each settled weight and tare to /api/sensors/scale,
+which keeps them. The live weight (five lines a second) and the node's own
+state go to /api/sensors/scale/live, which keeps nothing: it is what the
+feeding station's gauge follows. That request's answer can carry a command
+for the scale ("tare"), which is written back down the serial port.
 
     python bridge.py                       # find the board, post to http://127.0.0.1:8420
     python bridge.py --url http://pi.local:8420
@@ -12,7 +16,8 @@ This reads them and POSTs each weight and tare to /api/sensors/scale.
 
 It keeps going through an unplugged board, a sleeping scale and a Zakvaska that
 is not running: events that could not be delivered wait in memory (the newest
-500) and go out, in order, when the server is back.
+500) and go out, in order, when the server is back. Live readings are never
+held: one that could not be delivered is already out of date.
 
 The board is found by its USB id. Every ESP32-C3, C6 and S3 with native USB has
 the same id, so if several are plugged in, name the one you mean with --port.
@@ -75,6 +80,71 @@ def parse_line(line: str, device: str | None = None) -> dict | None:
     return event
 
 
+def live_payload(line: str) -> dict | None:
+    """One line from the board -> what to send the live endpoint, or None.
+
+    A `live` line becomes a reading; a `status` line becomes the node's
+    state. Neither is an event to keep."""
+    line = line.strip()
+    if not line.startswith("{"):
+        return None
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(obj, dict):
+        return None
+    if obj.get("type") == "live":
+        g = obj.get("g")
+        if isinstance(g, bool) or not isinstance(g, (int, float)):
+            return None
+        return {"g": g, "stable": obj.get("stable") is True}
+    if obj.get("type") == "status" and isinstance(obj.get("state"), str):
+        return {"state": obj["state"]}
+    return None
+
+
+#: What the server may ask of the scale. Anything else in an answer is
+#: ignored: this writes to a serial port and will not pass on just anything.
+COMMANDS = ("tare",)
+
+
+class LiveLink:
+    """The live endpoint: send now or not at all, and collect commands.
+
+    When Zakvaska is down, or is a version from before the endpoint existed,
+    this goes quiet for a while instead of failing five times a second."""
+
+    def __init__(self, send, clock=time.monotonic, retry_s: float = 2.0,
+                 missing_retry_s: float = 60.0, log=print):
+        self.send, self.clock, self.log = send, clock, log
+        self.retry_s, self.missing_retry_s = retry_s, missing_retry_s
+        self.quiet_until = 0.0
+        self.down = False
+
+    def push(self, payload: dict) -> list[str]:
+        if self.clock() < self.quiet_until:
+            return []
+        try:
+            answer = self.send(payload)
+        except ValueError as e:      # the server answered, and said no
+            self._fail(f"live readings refused ({e})", self.missing_retry_s)
+            return []
+        except OSError as e:
+            self._fail(f"live readings not getting through ({e})", self.retry_s)
+            return []
+        if self.down:
+            self.log("live readings getting through again")
+            self.down = False
+        commands = answer.get("commands", []) if isinstance(answer, dict) else []
+        return [c for c in commands if c in COMMANDS]
+
+    def _fail(self, why: str, wait: float) -> None:
+        if not self.down:
+            self.log(why)
+        self.down, self.quiet_until = True, self.clock() + wait
+
+
 def status_key(line: str) -> str:
     """What a non-event line says, without its timestamp: two heartbeats that
     differ only in `ts` are the same news."""
@@ -88,14 +158,19 @@ def status_key(line: str) -> str:
     return line.strip()
 
 
-def post(url: str, event: dict, timeout: float = 5.0) -> None:
-    """POST one event. Raises OSError if the server could not be reached and
-    ValueError if it answered but refused the event."""
+def post(url: str, event: dict, timeout: float = 5.0) -> dict:
+    """POST one event and return the JSON answer. Raises OSError if the
+    server could not be reached and ValueError if it answered but refused."""
     req = urllib.request.Request(url, data=json.dumps(event).encode(), method="POST",
                                  headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            resp.read()
+            body = resp.read()
+        try:
+            answer = json.loads(body)
+        except ValueError:
+            return {}
+        return answer if isinstance(answer, dict) else {}
     except urllib.error.HTTPError as e:
         if 400 <= e.code < 500:
             raise ValueError(f"HTTP {e.code}: {e.read()[:200]!r}") from e
@@ -138,7 +213,8 @@ class Outbox:
 
 
 def read_board(port: str, on_line, baud: int = 115200) -> None:
-    """Read lines until the port goes away."""
+    """Read lines until the port goes away. `on_line(line, write)` gets each
+    line and a way to send one back; `on_line(None, write)` is a tick."""
     import serial
     ser = serial.Serial()
     ser.port, ser.baudrate, ser.timeout = port, baud, 1.0
@@ -148,7 +224,7 @@ def read_board(port: str, on_line, baud: int = 115200) -> None:
         buf = b""
         while True:
             chunk = ser.read(256)
-            on_line(None)  # a tick, so the outbox retries while the scale is asleep
+            on_line(None, ser.write)  # a tick, so the outbox retries while the scale is asleep
             if not chunk:
                 continue
             buf += chunk
@@ -156,7 +232,7 @@ def read_board(port: str, on_line, baud: int = 115200) -> None:
             if len(buf) > 4096:
                 buf = b""
             for raw in lines:
-                on_line(raw.decode("utf-8", "replace"))
+                on_line(raw.decode("utf-8", "replace"), ser.write)
     finally:
         ser.close()
 
@@ -176,12 +252,22 @@ def main() -> None:
 
     send = (lambda e: None) if args.dry_run else (lambda e: post(endpoint, e))
     outbox = Outbox(send, log=log)
+    live_send = (lambda p: {}) if args.dry_run else (lambda p: post(endpoint + "/live", p, timeout=1.0))
+    live = LiveLink(live_send, log=log)
 
     last_status = [None]
 
-    def on_line(line: str | None) -> None:
+    def on_line(line: str | None, write=None) -> None:
         if line is None:
             return outbox.flush()
+        moving = live_payload(line)
+        if moving is not None:
+            for command in live.push(moving):
+                log(f"<- {command}")
+                if write is not None:
+                    write(command.encode() + b"\n")
+            if "g" in moving:
+                return  # five a second: not for the log
         event = parse_line(line, args.device)
         if event is None:
             if args.verbose and line.strip():

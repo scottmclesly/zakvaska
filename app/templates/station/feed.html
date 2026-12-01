@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{#- The feeding station: one step of a feed at a time, full screen, drawn
+    from what app/services/station.py says. The script (static/js/station.js)
+    only moves text and a ring about; every decision is the server's.
+
+    Everything a step could show is already in the page, and the script
+    shows the parts the step in hand uses. `initial` is the picture as it
+    stood when the page was made, so there is something right on the screen
+    before the live stream has connected. -#}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
+<script src="{{ url_for('static', path='/js/station.js') }}?v={{ asset_version }}" defer></script>
+{% endblock %}
+{% block page_class %}station-page{% endblock %}
+{% block content %}
+<div class="station" id="station" data-mode="feed" data-chime="{{ '1' if chime else '0' }}">
+  <header class="st-top">
+    <form method="post" action="/station/cancel" id="st-leave">
+      <button class="btn btn-secondary btn-small" type="submit" id="st-cancel">Cancel</button>
+    </form>
+    <ol class="st-dots" aria-hidden="true">
+      {%- for step in steps %}<li data-dot="{{ step }}"></li>{% endfor -%}
+    </ol>
+    <button class="btn btn-secondary btn-small st-chime" type="button" id="st-chime"
+            aria-pressed="{{ 'true' if chime else 'false' }}"
+            title="A soft chime when a target is hit">Chime</button>
+  </header>
+
+  <div class="st-stage">
+    <section class="st-card" aria-live="polite">
+      <div class="st-art">
+        {%- for step in steps %}
+        <div data-art="{{ step }}" hidden>{% include "partials/station/" ~ step ~ ".html" %}</div>
+        {%- endfor %}
+      </div>
+      <p class="st-count"><span id="st-jar"></span> · step <span id="st-number"></span> of <span id="st-of"></span></p>
+      <h1 class="st-name" id="st-name"></h1>
+      <p class="st-lead" id="st-lead"></p>
+      {#- The tips are hints (app/data/hints.py), shown with the step they
+          belong to. -#}
+      <ul class="st-tips" data-tips="mix" hidden>{% for tip in mix_hints %}<li>{{ tip }}</li>{% endfor %}</ul>
+      <ul class="st-tips" data-tips="flour" hidden>{% for tip in flour_hints %}<li>{{ tip }}</li>{% endfor %}</ul>
+    </section>
+
+    <section class="st-meter" id="st-meter" data-zone="idle">
+      <div class="st-ring-wrap">
+        <svg class="st-ring" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+          <circle class="st-ring-track" cx="60" cy="60" r="52"/>
+          <circle class="st-ring-fill" id="st-ring" cx="60" cy="60" r="52"
+                  transform="rotate(-90 60 60)"/>
+        </svg>
+        <p class="st-big" role="status"><span id="st-big"></span><span class="st-unit" id="st-unit"></span></p>
+      </div>
+      <p class="st-big-label" id="st-big-label"></p>
+      <p class="st-sub" id="st-sub"></p>
+    </section>
+
+    <section class="st-summary" id="st-summary" hidden>
+      <table>
+        <thead><tr><th></th><th>Planned</th><th>Weighed</th></tr></thead>
+        <tbody id="st-rows"></tbody>
+      </table>
+      <p class="st-ratio">Ratio <strong id="st-ratio"></strong> <span id="st-parts"></span></p>
+      <p class="st-ratio-plan">planned <span id="st-ratio-plan"></span> · <span id="st-total"></span> in the jar</p>
+    </section>
+  </div>
+
+  <p class="st-note" id="st-note" role="status"></p>
+  <div class="st-buttons" id="st-buttons"></div>
+
+  {#- Over everything when the scale stops sending: asleep, or waking. -#}
+  <div class="st-link" id="st-link" hidden>
+    <p class="st-link-title" id="st-link-title"></p>
+    <p class="st-link-help" id="st-link-help"></p>
+  </div>
+</div>
+<script type="application/json" id="station-initial">{{ initial | tojson }}</script>
+{% endblock %}

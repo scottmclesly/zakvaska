@@ -161,6 +161,37 @@ the home page shows the newest weight on one quiet line, through `weigh_total`
 (never cups: nobody knows what is on the scale), and only once there is one.
 Nothing else reads these yet, and the endpoint has no authentication, like the
 rest of the app on the LAN.
+**The feeding station** (`/station`) walks a feed through on the live scale.
+Three things to hold to:
+- **The live weight is never stored and never polled.** The bridge posts it
+  to `POST /api/sensors/scale/live`, it lives in memory in
+  `app/services/scale_live.py` (the `hub`), and pages get it as server-sent
+  events from `GET /station/stream`. A reading over two seconds old is not
+  shown. Commands for the scale (`tare`) go back in the answer to the
+  bridge's next post.
+- **The page decides nothing.** `app/services/station.py` holds the one
+  feed in progress and every judgement in it (tolerance, when a step is
+  done, a lifted jar, a scale that slept); `static/js/station.js` draws
+  `Session.view()` and sends button presses. That is what lets the whole
+  flow be tested against the simulated scale in
+  `tools/counter-bridge/scale_sim.py`. Its wording is in
+  `app/data/station.py`, its two tips are hints (`station.mix`,
+  `station.flour`), its drawings are `templates/partials/station/`, and its
+  styles are `static/css/station.css`, loaded by its own pages only.
+- **Software tare.** What is in a jar is the reading less
+  `Jar.empty_weight_g` (the jar's own `empty_g`, else its `JarType`'s). The
+  scale is zeroed only when it sits empty and off zero. The raw readings go
+  on the feeding as `scale_log`, and `Feeding.source` says `scale`.
+  Which jar is being fed is asked of `app/services/jar_ident.py`, so an NFC
+  reader can answer later.
+
+**Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
+constraint by rebuilding the table, the rebuild drops the old one, and with
+foreign keys on that cascades through every feeding the jar owns. Add
+columns and indexes in place (`op.add_column`, `op.create_index`), which is
+why `jar.jar_type_id` is not a database foreign key and the feeding's
+idempotency key is a unique index.
+
 The node's firmware is `firmware/counter-node/` (PlatformIO, with its own
 toolchain directory and tests; nothing under `app/` knows it exists), the
 serial-to-HTTP bridge is `tools/counter-bridge/`, and the scale's protocol is
