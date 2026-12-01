@@ -18,6 +18,7 @@
 #include <esp_random.h>
 
 #include "config.h"
+#include "hostline.h"
 #include "nfc.h"
 #include "pins.h"
 #include "vsv3.h"
@@ -233,9 +234,8 @@ void connect_to_scale() {
     state_since = last_frame_ms = millis();
 }
 
-// What the host may have sent on to the scale, and nothing else: this is a
-// serial port that anything on the Mac can write to.
-bool may_send(uint16_t op) { return op == vsv3::CMD_SET_FOOD || op == vsv3::CMD_SET_ALL_FOODS; }
+// Whether a command is one the host may have sent on to the scale.
+bool may_send(uint16_t op) { return hostline::may_send(op); }
 
 void emit_ack(uint16_t op, bool ok, const char* why = "") {
     Serial.printf("{\"type\":\"ack\",\"op\":\"%04x\",\"ok\":%s%s%s%s,\"ts\":%lu}\n", op, ok ? "true" : "false",
@@ -322,36 +322,16 @@ void pump_notifications() {
     }
 }
 
-int hex_digit(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    return -1;
-}
-
-// "send 4444 0857617465720000... 5f" : pass one command on to the scale, if
-// it is one of the two this will pass (see may_send). The payload is hex,
-// and the last two digits are the sum of its bytes. A line that arrived
-// damaged (a long one can overrun the USB buffer) does not add up, and is
-// refused: half a food menu must never reach the scale.
+// "send 4444 0857617465720000 0b" : pass one command on to the scale. What
+// may be passed, and what counts as a sound line, is hostline's to say
+// (lib/hostline, tested on the host): two opcodes, and a checksum that must
+// add up, so half a food menu never reaches the scale.
 void send_line(const String& line) {
-    const uint16_t op = (uint16_t)strtoul(line.substring(5, 9).c_str(), nullptr, 16);
-    if (line.length() < 9 || !may_send(op)) return;  // not ours to pass on: say nothing
-    const int last_space = line.lastIndexOf(' ');
-    const String hex = last_space > 9 ? line.substring(10, last_space) : String();
-    const String sum = last_space >= 9 ? line.substring(last_space + 1) : String();
-    bool sound = line.length() < SERIAL_LINE_MAX && hex.length() % 2 == 0 && sum.length() == 2 &&
-                 hex_digit(sum[0]) >= 0 && hex_digit(sum[1]) >= 0;
-    Bytes payload;
-    uint8_t total = 0;
-    for (unsigned i = 0; sound && i < hex.length(); i += 2) {
-        const int hi = hex_digit(hex[i]), lo = hex_digit(hex[i + 1]);
-        if (hi < 0 || lo < 0) sound = false;
-        payload.push_back((uint8_t)(hi << 4 | lo));
-        total += payload.back();
-    }
-    if (!sound || total != (uint8_t)(hex_digit(sum[0]) << 4 | hex_digit(sum[1]))) return emit_ack(op, false, "bad_line");
-    if (state != State::Ready) return emit_ack(op, false, "not_connected");
-    if (!write_frame(session.command(op, payload))) emit_ack(op, false, "write_failed");
+    const hostline::Parsed parsed = hostline::parse_send(std::string(line.c_str()), SERIAL_LINE_MAX);
+    if (parsed.verdict == hostline::Verdict::NotOurs) return;  // not ours to pass on: say nothing
+    if (parsed.verdict == hostline::Verdict::Bad) return emit_ack(parsed.opcode, false, "bad_line");
+    if (state != State::Ready) return emit_ack(parsed.opcode, false, "not_connected");
+    if (!write_frame(session.command(parsed.opcode, parsed.payload))) emit_ack(parsed.opcode, false, "write_failed");
 }
 
 // "tare" on the serial port zeroes the scale; "send ..." is above. Anything

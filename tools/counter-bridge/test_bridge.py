@@ -209,7 +209,7 @@ class TestTagPayload:
 class TestCommandsForTheScalesScreen:
     def test_the_two_screen_commands_pass(self):
         assert bridge.allowed("tare")
-        assert bridge.allowed("send 4444 0857617465720000 5f")
+        assert bridge.allowed("send 4444 0857617465720000 0b")
         assert bridge.allowed("send 4440 010100 02")
         assert bridge.allowed("send 4444  00")        # an empty payload
 

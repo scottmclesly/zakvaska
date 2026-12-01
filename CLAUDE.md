@@ -216,6 +216,19 @@ sent on. The menu counts as sent only when the scale has answered every page
 figures go as zeros unless `scale_food_figures` is on. **An empty ingredient
 list must never be sent**: it would empty the scale's menu.
 
+**Never aim a destructive command at real hardware.** Not the scale, not
+the counter node, not any board: no factory reset, firmware update or OTA,
+calibration, pairing or binding opcode is ever sent toward a real device,
+**and not to test that a guard refuses it either**. A guard is proven in
+unit tests and in the simulator, where a failure costs nothing; on real
+hardware only send what is safe if every guard fails. The guards and their
+tests: `firmware/counter-node/lib/hostline/` (which host lines the node
+passes to the scale; `test/test_native/test_hostline.h` has the destructive
+opcodes as cases that must be refused) and `allowed()` in
+`tools/counter-bridge/bridge.py` (`test_bridge.py`). This rule exists
+because a reset opcode was once written to the real node "to check the
+allow-list". It held. That was luck, not a test.
+
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with
 foreign keys on that cascades through every feeding the jar owns. Add

@@ -20,6 +20,12 @@ copies it onto the GitHub Release.
   as sent once the scale has answered every page. A menu that gets no
   answer is tried again a minute later.
 
+### Changed
+
+- The check on which commands the counter node will pass to the scale is
+  its own small piece of code with its own tests (firmware 0.4.2), so it is
+  proven without ever trying a harmful command on the real thing.
+
 ## [1.8.0] - 2026-12-01
 
 Ingredients get tags too, and the feeding station checks what goes in.
