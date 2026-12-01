@@ -15,12 +15,12 @@ The scale's protocol is in [`docs/cosori-protocol.md`](../../docs/cosori-protoco
 |---|---|
 | Protocol code (`lib/vsv3/`) | 26 host tests pass, and two real captures replay through it with no undecodable frame |
 | Builds | `esp32c3`, `esp32c6`, `esp32s3`, each with and without Wi-Fi |
-| Run on a board | flashed to an ESP32-S3 on 2026-11-30: boots, passes its crypto self-test, scans. Not yet seen connecting to the scale. |
-| Bridge to Zakvaska | tested end to end with a simulated board |
+| Run on a board | on an ESP32-S3 since 2026-11-30: finds the scale, does the handshake, reported a nickel as 5.0 g and the empty platform as 0.0 g, and notices the scale switching off. The C3 and C6 builds have not been flashed. |
+| Bridge to Zakvaska | real readings arrive on the home page |
 
-The connect, subscribe and write half of the BLE code runs for the first time
-when the scale next wakes near the board. The firmware checks its own crypto at
-boot and says so in its first line: `"selftest":"ok"`.
+The firmware checks its own crypto at boot and says so in its first line:
+`"selftest":"ok"`. Tare from the node, and the set-grams command on finding
+the scale in another unit, have not been exercised on hardware.
 
 ## Build and flash
 

@@ -9,7 +9,8 @@ second, AES-128-CBC encrypted under a key agreed in the handshake. No pairing or
 bonding is involved and nothing is stored on the scale.
 
 **Status.** Confirmed on one unit on 2026-11-30 from a Mac, in four sessions
-that all completed the handshake. Two carried weights checked against the
+that all completed the handshake, and then from the counter-node firmware on
+an ESP32-S3. Two carried weights checked against the
 display (one in ounces, one in grams) and one tested the unit and standby
 commands. Each claim below is marked:
 
@@ -328,8 +329,9 @@ Confirmed, both ways.
   it came back in oz twice).
 - **The timeout can be changed.** It read back as 120 s, was set to 300 s (the
   longest of the values the reference lists: 30, 45, 60, 120, 180, 300) and read
-  back as 300 s. This unit is now set to 300 s. That the scale then really
-  stays on for five minutes has not been timed.
+  back as 300 s. This unit is now set to 300 s, and it holds: timed by the
+  counter node, the scale switched off 300 s after the last change in weight
+  (to within a second or two).
 
 Firmware loop that follows from this: scan continuously for company ID `0x06D0`
 and the known MAC; on sight, connect, subscribe `FFF1`,
@@ -349,5 +351,4 @@ off.
   suggests it would not, since the app does the same handshake on every connect.
 - The value layout in lb:oz and the four volume units.
 - Overload, low battery and charging status codes: none came up.
-- Whether the 300 s standby setting survives a battery change, and whether the
-  scale really waits that long.
+- Whether the 300 s standby setting survives a battery change.
