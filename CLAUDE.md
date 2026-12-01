@@ -182,6 +182,11 @@ Three things to hold to:
   `Jar.empty_weight_g` (the jar's own `empty_g`, else its `JarType`'s). The
   scale is zeroed only when it sits empty and off zero. The raw readings go
   on the feeding as `scale_log`, and `Feeding.source` says `scale`.
+  A feed is done one of two ways (`station.SAME`, `station.CLEAN`): in the
+  jar the starter is in, discarding down to what is kept, or into a clean
+  jar, spooning what is kept in. A clean jar is empty when it goes on, so
+  its weight is read there and becomes `Jar.empty_g` when the feed is
+  saved; `Feeding.fresh_jar` reads the way back out of `scale_log`.
   Which jar is being fed is asked of `app/services/jar_ident.py`, so an NFC
   reader can answer later.
 

@@ -16,7 +16,9 @@ from __future__ import annotations
 STEPS: dict[str, tuple[str, str]] = {
     "clear": ("Clear the scale", "Take everything off. It zeroes itself."),
     "jar_on": ("Jar on", "Put {jar} on the scale, base on, cover off."),
+    "jar_on_clean": ("Clean jar on", "Put the clean, empty jar on the scale, base on."),
     "discard": ("Discard", "Take starter out until {keep} is left."),
+    "starter": ("Starter", "Spoon in {keep} of starter from the old jar."),
     "water": ("Water", "Pour in {target} of water."),
     "mix": ("Mix", "Dissolve the starter into the water."),
     "flour": ("Flour", "Sift in {target} of {flour}."),
@@ -31,13 +33,13 @@ BIG_LABELS: dict[str, str] = {
     "discard": "to take out",
     "discard_on": "starter left",
     "discard_short": "starter left",
-    "water": "of {target}",
-    "flour": "of {target}",
+    "fill": "of {target}",
 }
 
 NOTES: dict[str, str] = {
     "zeroing": "Zeroing the scale…",
     "clear_it": "Something is still on it.",
+    "heavy_jar": "{jar} weighs about {usual} empty. Is this one empty?",
     "too_light": "That is lighter than {jar} weighs empty. Is it the right jar?",
     "settling": "Hold still a moment…",
     "short": "Under by {by}. Carry on with what is there?",
@@ -50,11 +52,11 @@ NOTES: dict[str, str] = {
 
 ACTIONS: dict[str, str] = {
     "accept": "Carry on with {have}",
+    "accept_jar": "It is empty: {have}",
     "done": "Done",
     "scale_flour": "Scale flour to {target}",
     "keep_flour": "Keep {target}",
     "save": "Save this feed",
-    "skip_clear": "It is empty: carry on",
 }
 
 #: What the page says when the scale is not sending anything.

@@ -107,10 +107,7 @@
   <div class="row-actions">
     <a class="btn" href="/jars/{{ jar.id }}/feed">Fed it</a>
     {#- The same feed, weighed step by step on the kitchen scale. -#}
-    <form method="post" action="/station/start">
-      <input type="hidden" name="jar_id" value="{{ jar.id }}">
-      <button class="btn btn-secondary" type="submit">Feed on the scale</button>
-    </form>
+    <a class="btn btn-secondary" href="/jars/{{ jar.id }}/station">Feed on the scale</a>
     {#- One tap, because this is the only measurement the app cannot make
         for itself and it has to cost nothing. -#}
     <form method="post" action="/jars/{{ jar.id }}/peaked">

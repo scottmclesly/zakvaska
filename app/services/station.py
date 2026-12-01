@@ -10,6 +10,11 @@ How the weights are worked out:
   (`Jar.empty_weight_g`). The scale itself is not tared with the jar on it:
   the software does the subtraction, so the raw reading is always what the
   scale said and can be kept (`Feeding.scale_log`).
+- **A clean jar** is the other way to feed: the starter is not taken out of
+  its jar until enough is left, it is spooned *into* a fresh one until
+  enough is in. The clean jar goes on empty, so its weight is simply read
+  off the scale there and then, and becomes the jar's empty weight from
+  that feed on.
 - **What was added** in a pouring step is the reading less the reading the
   step began at.
 - The scale *is* zeroed once, at the start, if it is sitting empty and not
@@ -63,6 +68,16 @@ TARE_EVERY_S = 3.0
 #: A session nobody has looked at for this long is abandoned.
 IDLE_S = 60 * 60.0
 
+#: A "clean, empty" jar this much heavier than the jar is known to weigh is
+#: probably not empty: it is asked about instead of believed.
+HEAVY_MARGIN_G = 25.0
+#: Lighter than this is not a jar at all.
+MIN_JAR_G = 20.0
+
+#: The two ways to feed. SAME: discard from the jar until what is kept is
+#: left. CLEAN: spoon what is kept into a fresh jar.
+SAME, CLEAN = "same", "clean"
+
 #: What a jar is fed when neither it nor its history says.
 DEFAULT_KEEP_G, DEFAULT_FLOUR_G, DEFAULT_WATER_G = 20.0, 40.0, 40.0
 
@@ -71,6 +86,7 @@ class Step(StrEnum):
     CLEAR = "clear"
     JAR_ON = "jar_on"
     DISCARD = "discard"
+    STARTER = "starter"
     WATER = "water"
     MIX = "mix"
     FLOUR = "flour"
@@ -78,10 +94,11 @@ class Step(StrEnum):
     SAVED = "saved"
 
 
-#: The steps in order, for "3 of 7".
+#: The steps in order, for "3 of 7". The two ways differ in the third.
 ORDER = (Step.CLEAR, Step.JAR_ON, Step.DISCARD, Step.WATER, Step.MIX, Step.FLOUR, Step.SUMMARY)
+ORDER_CLEAN = (Step.CLEAR, Step.JAR_ON, Step.STARTER, Step.WATER, Step.MIX, Step.FLOUR, Step.SUMMARY)
 #: Steps during which the jar is expected to be sitting on the scale.
-_JAR_STEPS = (Step.DISCARD, Step.WATER, Step.MIX, Step.FLOUR)
+_JAR_STEPS = (Step.DISCARD, Step.STARTER, Step.WATER, Step.MIX, Step.FLOUR)
 
 
 # --- the plan ----------------------------------------------------------------
@@ -182,13 +199,20 @@ class Session:
         *,
         jar_id: int,
         jar_name: str,
-        empty_g: float,
+        empty_g: float | None,
         plan: Plan,
         hub: Hub,
+        mode: str = SAME,
     ) -> None:
         self.jar_id = jar_id
         self.jar_name = jar_name
-        self.empty_g = empty_g
+        self.mode = mode
+        self.order = ORDER_CLEAN if mode == CLEAN else ORDER
+        # Into a clean jar, the jar's weight is read off the scale when it
+        # goes on; until then this is None and `expected_empty_g` is only
+        # what a jar like it has weighed before.
+        self.expected_empty_g = empty_g
+        self.empty_g = None if mode == CLEAN else empty_g
         self.plan = plan
         self.flours = plan.flours  # the targets in force; may be scaled
         self.key = secrets.token_urlsafe(16)  # makes the save idempotent
@@ -222,7 +246,9 @@ class Session:
         self.water_over = False
         self.offer_open = False
         #: Raw scale readings and what was done to them, for `scale_log`.
-        self.log: dict[str, Any] = {"empty_g": empty_g, "tares": 0, "readings": {}}
+        self.log: dict[str, Any] = {
+            "mode": mode, "empty_g": self.empty_g, "tares": 0, "readings": {},
+        }
 
     # --- readings in -----------------------------------------------------
     def on_reading(self, reading: Reading) -> None:
@@ -261,6 +287,7 @@ class Session:
             Step.CLEAR: self._clear,
             Step.JAR_ON: self._jar_on,
             Step.DISCARD: self._discard,
+            Step.STARTER: self._starter,
             Step.WATER: self._fill,
             Step.MIX: self._mix,
             Step.FLOUR: self._fill,
@@ -285,7 +312,7 @@ class Session:
         self.note = None
 
     def _lifted(self, g: float) -> bool:
-        self.paused = g < self.empty_g - LIFT_MARGIN_G
+        self.paused = g < (self.empty_g or 0.0) - LIFT_MARGIN_G
         if self.paused:
             self._held_since = None
             self.note = "lifted"
@@ -313,6 +340,8 @@ class Session:
             self._hub.send("tare")
 
     def _jar_on(self, g: float, settled: bool, now: float) -> None:
+        if self.mode == CLEAN:
+            return self._clean_jar_on(g, settled, now)
         present = g >= self.empty_g - LIFT_MARGIN_G
         if settled and not present and g > 2 * TOLERANCE_G:
             self.note = "too_light"
@@ -320,6 +349,41 @@ class Session:
             self.log["readings"]["jar_on"] = round(g - self._offset, 1)
             self._started_contents = max(0.0, g - self.empty_g)
             self._go(Step.DISCARD)
+
+    def _clean_jar_on(self, g: float, settled: bool, now: float) -> None:
+        """The clean jar is empty, so what the scale reads is the jar."""
+        present = g >= MIN_JAR_G
+        heavy = (
+            self.expected_empty_g is not None
+            and g > self.expected_empty_g + HEAVY_MARGIN_G
+        )
+        if settled and present and heavy:
+            # The old, full jar put on by habit would be taken for a very
+            # heavy empty one, and everything after would be wrong.
+            self.note = "heavy_jar"
+            self._held_since = None
+            return
+        if self._held(settled and present, now, HOLD_S):
+            self._take_clean_jar(g)
+
+    def _take_clean_jar(self, g: float) -> None:
+        self.empty_g = round(g, 1)
+        self.log["empty_g"] = self.empty_g
+        self.log["readings"]["clean_jar"] = round(g - self._offset, 1)
+        self._base = g
+        self._go(Step.STARTER)
+
+    def _starter(self, g: float, settled: bool, now: float) -> None:
+        """Starter spooned in from the old jar, up to what is kept."""
+        if self._lifted(g):
+            return
+        where = zone(g - (self._base or 0.0), self.plan.keep_g)
+        if where != "under":
+            self.note = where
+        # On target and still moves on. Over waits: a spoonful can come back
+        # out, which is not true of water.
+        if self._held(settled and where == "on", now, HOLD_S):
+            self._accept_starter(g, chime=True)
 
     def _discard(self, g: float, settled: bool, now: float) -> None:
         if self._lifted(g):
@@ -332,7 +396,8 @@ class Session:
 
     def _accept_starter(self, g: float, *, chime: bool) -> None:
         self.starter_g = max(0.0, round(g - self.empty_g, 1))
-        self.log["readings"]["after_discard"] = round(g - self._offset, 1)
+        key = "after_starter" if self.mode == CLEAN else "after_discard"
+        self.log["readings"][key] = round(g - self._offset, 1)
         self._base = g
         self.chime += 1 if chime else 0
         self._go(Step.WATER)
@@ -395,6 +460,10 @@ class Session:
                 return []
             if self.step is Step.DISCARD and self.note == "short" and self.settled:
                 return ["accept"]
+            if self.step is Step.JAR_ON and self.note == "heavy_jar" and self.settled:
+                return ["accept_jar"]
+            if self.step is Step.STARTER and self.note == "over" and self.settled:
+                return ["accept"]
             if self.step is Step.MIX:
                 return ["done"]
             if self.step is Step.FLOUR and self.offer_open and self.flour_index == 0:
@@ -410,6 +479,8 @@ class Session:
                 raise StationError(f"Not now: {action}")
             if action == "accept":
                 self._accept_starter(self.g or 0.0, chime=False)
+            elif action == "accept_jar":
+                self._take_clean_jar(self.g or 0.0)
             elif action == "done":
                 self._base = None
                 self.flour_index = 0
@@ -464,7 +535,8 @@ class Session:
 
     def _view(self, weigh: Callable[[float], str]) -> dict[str, Any]:
         step = self.step
-        name, lead = words.STEPS[step.value]
+        clean = self.mode == CLEAN
+        name, lead = words.STEPS["jar_on_clean" if clean and step is Step.JAR_ON else step.value]
         flour = self.flours[min(self.flour_index, len(self.flours) - 1)]
         target = None
         big = big_label = sub = None
@@ -490,13 +562,13 @@ class Session:
                 # Too much taken out is "short", which is coloured as over is.
                 "zone": {"over": "under", "on": "on", "under": "over"}[where],
             }
-        elif step in (Step.WATER, Step.FLOUR):
-            target = self._target()
+        elif step in (Step.STARTER, Step.WATER, Step.FLOUR):
+            target = self.plan.keep_g if step is Step.STARTER else self._target()
             if self._base is not None and g is not None:
                 added = g - self._base
                 where = zone(added, target)
                 big = weigh(added)
-                big_label = words.BIG_LABELS[step.value].format(target=weigh(target))
+                big_label = words.BIG_LABELS["fill"].format(target=weigh(target))
                 left = target - added
                 sub = f"{weigh(left)} to go" if where == "under" else None
                 gauge = {
@@ -516,8 +588,12 @@ class Session:
             "flour": flour.name,
         }
         note = None
-        if self.note == "short" and g is not None:
+        if self.note == "short" and g is not None and self.empty_g is not None:
             note = words.NOTES["short"].format(by=weigh(self.plan.keep_g - (g - self.empty_g)))
+        elif self.note == "heavy_jar":
+            note = words.NOTES["heavy_jar"].format(
+                jar=self.jar_name, usual=weigh(self.expected_empty_g or 0.0)
+            )
         elif self.note == "over" and g is not None and self._base is not None:
             note = words.NOTES["over"].format(by=weigh(g - self._base - (target or 0.0)))
         elif self.note:
@@ -529,7 +605,9 @@ class Session:
         for action in self.actions():
             label = words.ACTIONS[action]
             if action == "accept":
-                label = label.format(have=weigh(max((g or 0.0) - self.empty_g, 0.0)))
+                label = label.format(have=weigh(max((g or 0.0) - (self.empty_g or 0.0), 0.0)))
+            elif action == "accept_jar":
+                label = label.format(have=weigh(g or 0.0))
             elif action == "scale_flour":
                 scaled = scale_flours(
                     self.plan.flours,
@@ -543,8 +621,10 @@ class Session:
 
         view: dict[str, Any] = {
             "step": step.value,
-            "number": ORDER.index(step) + 1 if step in ORDER else len(ORDER),
-            "of": len(ORDER),
+            "number": self.order.index(step) + 1 if step in self.order else len(self.order),
+            "of": len(self.order),
+            "mode": self.mode,
+            "steps": [each.value for each in self.order],
             "jar": self.jar_name,
             "jar_id": self.jar_id,
             "name": name,
@@ -569,7 +649,7 @@ class Session:
     def _summary(self, weigh: Callable[[float], str]) -> dict[str, Any]:
         starter, water = self.starter_g or 0.0, self.water_g or 0.0
         rows = [
-            {"what": "Starter kept", "planned": weigh(self.plan.keep_g), "actual": weigh(starter)},
+            {"what": "Starter in" if self.mode == CLEAN else "Starter kept", "planned": weigh(self.plan.keep_g), "actual": weigh(starter)},
             {"what": "Water", "planned": weigh(self.plan.water_g), "actual": weigh(water)},
         ]
         for i, planned in enumerate(self.plan.flours):
@@ -585,6 +665,7 @@ class Session:
             "actual_parts": ratio_parts(starter, flour, water),
             "total": weigh(starter + flour + water),
             "scaled": bool(self.log.get("flour_scaled")),
+            "clean_jar": weigh(self.empty_g) if self.mode == CLEAN and self.empty_g else None,
         }
 
 
@@ -610,15 +691,20 @@ def _drop() -> None:
     _active = None
 
 
-def start(db: DbSession, jar: Jar, hub: Hub | None = None) -> Session:
+def start(db: DbSession, jar: Jar, hub: Hub | None = None, mode: str = SAME) -> Session:
     """Begin a feed for `jar`, replacing any that was under way."""
     global _active
     hub = hub or scale_live.hub
+    if mode not in (SAME, CLEAN):
+        raise StationError(f"No such way to feed: {mode}")
     empty = jar.empty_weight_g
-    if empty is None:
+    if empty is None and mode == SAME:
+        # A clean jar is weighed as it goes on; the jar it is already in
+        # has to have been weighed empty some time before.
         raise StationError(f"{jar.name} has not been weighed empty yet.")
     session = Session(
-        jar_id=jar.id, jar_name=jar.name, empty_g=empty, plan=plan_for(db, jar), hub=hub
+        jar_id=jar.id, jar_name=jar.name, empty_g=empty, plan=plan_for(db, jar),
+        hub=hub, mode=mode,
     )
     with _guard:
         _drop()
@@ -663,6 +749,11 @@ def save(db: DbSession, session: Session, *, now: datetime) -> Feeding:
             scale_log=session.scale_log(),
             idempotency_key=session.key,
         )
+        if session.mode == CLEAN and session.empty_g is not None:
+            # The starter lives in this jar now, and this is what it weighs.
+            jar.empty_g = session.empty_g
+            if jar.jar_type is not None and jar.jar_type.empty_g is None:
+                jar.jar_type.empty_g = session.empty_g
         alert_service.reconcile(db, now)
         db.commit()
         session.feeding_id = feeding.id

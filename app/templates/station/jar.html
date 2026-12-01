@@ -40,7 +40,15 @@
   {% if jar.empty_weight_g is not none %}
   <form method="post" action="/station/start">
     <input type="hidden" name="jar_id" value="{{ jar.id }}">
-    <button class="btn btn-big" type="submit">Feed {{ jar.name }} now</button>
+    <div class="st-jar-ways">
+      <button class="btn btn-big" type="submit" name="mode" value="same">Feed in the same jar</button>
+      <button class="btn btn-big btn-secondary" type="submit" name="mode" value="clean">Feed into a clean jar</button>
+    </div>
+  </form>
+  {% else %}
+  <form method="post" action="/station/start">
+    <input type="hidden" name="jar_id" value="{{ jar.id }}">
+    <button class="btn btn-secondary" type="submit" name="mode" value="clean">Or feed into a clean jar now: it is weighed as it goes on</button>
   </form>
   {% endif %}
 
