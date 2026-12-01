@@ -65,6 +65,12 @@
 
 <form class="card form" id="feed-form" method="post"
       action="/jars/{{ jar.id }}/feed" enctype="multipart/form-data">
+  {#- What makes this form one feeding however many times it arrives: a
+      second tap, or a request sent again, carries the same key and is
+      answered without being written down twice. -#}
+  {% if idempotency_key %}
+  <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
+  {% endif %}
   {#- Grams are what gets stored, but the field takes whatever unit the
       switch is showing, and a unit written out beats that either way. -#}
   <fieldset class="grams">

@@ -29,6 +29,7 @@ from app.routes import (
     recipes,
     sensors,
     settings,
+    station,
 )
 from app.services import scheduler
 
@@ -81,6 +82,7 @@ def create_app() -> FastAPI:
     app.include_router(hints.router)
     app.include_router(demo.router)
     app.include_router(sensors.router)
+    app.include_router(station.router)
 
     # Served from the root so the service worker's scope covers the whole app.
     @app.api_route("/sw.js", methods=["GET", "HEAD"], include_in_schema=False)

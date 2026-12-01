@@ -15,6 +15,10 @@ if TYPE_CHECKING:
     from app.models.jar import Jar
 
 
+SOURCE_MANUAL = "manual"
+SOURCE_SCALE = "scale"
+
+
 class Feeding(Base):
     __tablename__ = "feeding"
 
@@ -40,6 +44,24 @@ class Feeding(Base):
     ambient_temp_c: Mapped[float | None] = mapped_column(Float)
 
     notes: Mapped[str | None] = mapped_column(Text)
+
+    # Where the numbers came from: typed into the form ("manual") or weighed
+    # at the feeding station ("scale").
+    source: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=SOURCE_MANUAL, server_default=SOURCE_MANUAL
+    )
+    # For a feed weighed at the station: the raw scale readings behind each
+    # amount, the jar weight that was taken off them, and what was planned.
+    # JSON, written once and only ever read back; null for a typed feed.
+    scale_log: Mapped[str | None] = mapped_column(Text)
+    # Sent by the form that logged this feed, so the same submission arriving
+    # twice (a double tap, a retried request) is one feeding, not two.
+    # A unique *index*, not a constraint: SQLite adds an index in place but
+    # rebuilds the table for a constraint.
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(64), index=True, unique=True
+    )
+
     created_at = created_at_column()
 
     jar: Mapped[Jar] = relationship(back_populates="feedings")

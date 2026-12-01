@@ -113,3 +113,70 @@ def test_status_heartbeats_differ_only_by_time():
     c = bridge.status_key('{"type":"status","state":"ready","ts":20390}')
     assert a == b != c
     assert bridge.status_key("ESP-ROM:esp32s3-20210327\r\n") == "ESP-ROM:esp32s3-20210327"
+
+
+class TestLivePayload:
+    def test_a_live_line_is_a_reading(self):
+        line = '{"type":"live","g":431.0,"stable":false,"ts":124180}'
+        assert bridge.live_payload(line) == {"g": 431.0, "stable": False}
+
+    def test_a_status_line_is_the_nodes_state(self):
+        assert bridge.live_payload('{"type":"status","state":"scale_off","ts":9}') == {"state": "scale_off"}
+
+    @pytest.mark.parametrize("line", [
+        "", "ESP-ROM:esp32s3", '{"type":"weight","g":5.0,"stable":true}', '{"type":"tare"}',
+        '{"type":"live","g":"4"}', '{"type":"live"}', '{"type":"status"}', "[]",
+    ])
+    def test_nothing_else_is(self, line):
+        assert bridge.live_payload(line) is None
+
+    def test_a_settled_weight_is_still_an_event_to_keep(self):
+        assert bridge.parse_line('{"type":"live","g":431.0,"stable":false}') is None
+        assert bridge.parse_line('{"type":"weight","g":431.0,"stable":true}')["g"] == 431.0
+
+
+class TestLiveLink:
+    def make(self, answers):
+        sent, logs, now = [], [], [0.0]
+
+        def send(payload):
+            sent.append(payload)
+            answer = answers.pop(0) if answers else {}
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        return bridge.LiveLink(send, clock=lambda: now[0], log=logs.append), sent, logs, now
+
+    def test_a_command_in_the_answer_comes_back(self):
+        link, _, _, _ = self.make([{"ok": True, "commands": ["tare"]}, {"ok": True, "commands": []}])
+        assert link.push({"g": 4.0, "stable": True}) == ["tare"]
+        assert link.push({"g": 0.0, "stable": True}) == []
+
+    def test_only_commands_it_knows_reach_the_serial_port(self):
+        link, _, _, _ = self.make([{"commands": ["tare", "factory_reset", 7]}])
+        assert link.push({"g": 4.0, "stable": True}) == ["tare"]
+
+    def test_a_server_that_is_down_is_left_alone_for_a_bit_and_said_once(self):
+        link, sent, logs, now = self.make([OSError("refused"), OSError("refused"), {}])
+        assert link.push({"g": 1.0, "stable": False}) == []
+        for _ in range(9):                       # two seconds of readings
+            now[0] += 0.2
+            link.push({"g": 1.0, "stable": False})
+        assert len(sent) == 1 and len(logs) == 1
+        now[0] += 0.5
+        link.push({"g": 1.0, "stable": False})   # tried again, still down, said nothing new
+        assert len(sent) == 2 and len(logs) == 1
+        now[0] += 2.1
+        link.push({"g": 1.0, "stable": False})
+        assert len(sent) == 3 and logs[-1] == "live readings getting through again"
+
+    def test_a_zakvaska_from_before_the_endpoint_is_asked_once_a_minute(self):
+        link, sent, logs, now = self.make([ValueError("HTTP 404"), ValueError("HTTP 404")])
+        link.push({"g": 1.0, "stable": False})
+        now[0] += 30
+        link.push({"g": 1.0, "stable": False})
+        assert len(sent) == 1 and "refused" in logs[0]
+        now[0] += 31
+        link.push({"g": 1.0, "stable": False})
+        assert len(sent) == 2 and len(logs) == 1

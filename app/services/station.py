@@ -1,0 +1,670 @@
+"""The feeding station: a feed, walked through on the live scale.
+
+Jar on, discard to what is kept, water, mix, flour, saved: each step watches
+the scale and moves on by itself when the weight is right and still. Nothing
+is typed. What is saved is what was weighed.
+
+How the weights are worked out:
+
+- **What is in the jar** is the scale's reading less the jar's empty weight
+  (`Jar.empty_weight_g`). The scale itself is not tared with the jar on it:
+  the software does the subtraction, so the raw reading is always what the
+  scale said and can be kept (`Feeding.scale_log`).
+- **What was added** in a pouring step is the reading less the reading the
+  step began at.
+- The scale *is* zeroed once, at the start, if it is sitting empty and not
+  reading zero. That is the only command this sends it.
+
+The session lives in memory, like the live readings it runs on
+(`scale_live`). One scale, so one session at a time. Cancelling, or
+restarting the app, throws it away and saves nothing.
+
+All of the judgement is in this module and none of it is in the page: the
+page draws `Session.view()` and sends button presses. That is what lets the
+whole flow be tested with a simulated scale.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy.orm import Session as DbSession
+
+from app.data import station as words
+from app.models.feeding import SOURCE_SCALE, Feeding
+from app.models.jar import Jar
+from app.services import alerts as alert_service
+from app.services import jars as jar_service
+from app.services import plan as plan_service
+from app.services import scale_live
+from app.services.scale_live import Hub, Reading
+from app.services.schedule import last_feeding
+
+#: On target means within this of it, either side.
+TOLERANCE_G = 2.0
+#: How long the weight must sit still on target before a step moves on.
+HOLD_S = 1.0
+#: An empty scale showing zero is believed a little sooner.
+ZERO_HOLD_S = 0.6
+#: This much under the jar's empty weight and the jar is not on the scale.
+LIFT_MARGIN_G = 5.0
+#: An "empty" scale reading more than this has something on it. Less, and it
+#: has drifted and is zeroed.
+DRIFT_MAX_G = 30.0
+#: Do not ask the scale to zero more often than this.
+TARE_EVERY_S = 3.0
+#: A session nobody has looked at for this long is abandoned.
+IDLE_S = 60 * 60.0
+
+#: What a jar is fed when neither it nor its history says.
+DEFAULT_KEEP_G, DEFAULT_FLOUR_G, DEFAULT_WATER_G = 20.0, 40.0, 40.0
+
+
+class Step(StrEnum):
+    CLEAR = "clear"
+    JAR_ON = "jar_on"
+    DISCARD = "discard"
+    WATER = "water"
+    MIX = "mix"
+    FLOUR = "flour"
+    SUMMARY = "summary"
+    SAVED = "saved"
+
+
+#: The steps in order, for "3 of 7".
+ORDER = (Step.CLEAR, Step.JAR_ON, Step.DISCARD, Step.WATER, Step.MIX, Step.FLOUR, Step.SUMMARY)
+#: Steps during which the jar is expected to be sitting on the scale.
+_JAR_STEPS = (Step.DISCARD, Step.WATER, Step.MIX, Step.FLOUR)
+
+
+# --- the plan ----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FlourPlan:
+    name: str
+    grams: float
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What a feed is meant to be: starter kept, water, and each flour."""
+
+    keep_g: float
+    water_g: float
+    flours: tuple[FlourPlan, ...]
+
+    @property
+    def flour_g(self) -> float:
+        return sum(f.grams for f in self.flours)
+
+
+def plan_for(session: DbSession, jar: Jar) -> Plan:
+    """The jar's usual feed.
+
+    Its own settings where it has them, else what it was fed last time (the
+    same answer the Fed-it form pre-fills), else a small 1:2:2.
+    """
+    previous = last_feeding(session, jar.id)
+    keep = jar.feed_keep_g
+    if keep is None:
+        keep = previous.starter_g if previous else DEFAULT_KEEP_G
+    water = jar.feed_water_g
+    if water is None:
+        water = previous.water_g if previous else DEFAULT_WATER_G
+    flours = tuple(
+        FlourPlan(row.flour_type, row.grams) for row in jar.feed_flours if row.grams > 0
+    )
+    if not flours:
+        name = (previous.flour_type if previous else None) or jar.flour_type or "flour"
+        flours = (FlourPlan(name, previous.flour_g if previous else DEFAULT_FLOUR_G),)
+    return Plan(keep_g=keep, water_g=water, flours=flours)
+
+
+def _whole(grams: float) -> str:
+    return f"{grams:.0f}" if abs(grams - round(grams)) < 0.05 else f"{grams:.1f}"
+
+
+def ratio_text(starter_g: float, flour_g: float, water_g: float) -> str:
+    """Starter : flour : water, in grams, as a feed is usually written."""
+    return f"{_whole(starter_g)} : {_whole(flour_g)} : {_whole(water_g)}"
+
+
+def ratio_parts(starter_g: float, flour_g: float, water_g: float) -> str:
+    """The same ratio with the starter as 1, or an empty string without any."""
+    if starter_g <= 0:
+        return ""
+    return f"1 : {flour_g / starter_g:.1f} : {water_g / starter_g:.1f}"
+
+
+def zone(value: float, target: float, tolerance: float = TOLERANCE_G) -> str:
+    """Where a weight stands against its target: under, on or over."""
+    if value < target - tolerance:
+        return "under"
+    if value > target + tolerance:
+        return "over"
+    return "on"
+
+
+def scale_flours(
+    flours: tuple[FlourPlan, ...], *, water_actual: float, water_planned: float
+) -> tuple[FlourPlan, ...]:
+    """The flours grown to match water that went over, to the whole gram.
+
+    Keeps the flour-to-water ratio the feed was planned at. Water at or under
+    plan changes nothing: this never shrinks a feed.
+    """
+    if water_planned <= 0 or water_actual <= water_planned:
+        return flours
+    factor = water_actual / water_planned
+    return tuple(FlourPlan(f.name, float(round(f.grams * factor))) for f in flours)
+
+
+# --- the session -------------------------------------------------------------
+
+
+class StationError(ValueError):
+    """The session cannot do that now."""
+
+
+class Session:
+    """One feed in progress. Fed readings by the hub, read by the page."""
+
+    def __init__(
+        self,
+        *,
+        jar_id: int,
+        jar_name: str,
+        empty_g: float,
+        plan: Plan,
+        hub: Hub,
+    ) -> None:
+        self.jar_id = jar_id
+        self.jar_name = jar_name
+        self.empty_g = empty_g
+        self.plan = plan
+        self.flours = plan.flours  # the targets in force; may be scaled
+        self.key = secrets.token_urlsafe(16)  # makes the save idempotent
+        self._hub = hub
+        self._lock = threading.RLock()
+
+        self.step = Step.CLEAR
+        self.flour_index = 0
+        self.chime = 0  # counts targets hit; the page chimes when it rises
+        self.feeding_id: int | None = None
+
+        # Readings, after `_offset`: see `_take`.
+        self.g: float | None = None
+        self.settled = False
+        self.paused = False
+        self.note: str | None = None
+        self._offset = 0.0
+        self._epoch: int | None = None
+        self._resuming = False
+        self._last_settled: float | None = None
+        self._held_since: float | None = None
+        self._last_tare = float("-inf")
+        self._base: float | None = None
+        self._started_contents: float | None = None
+        self._touched = hub.now()
+
+        # What was weighed.
+        self.starter_g: float | None = None
+        self.water_g: float | None = None
+        self.flour_g: list[float] = []
+        self.water_over = False
+        self.offer_open = False
+        #: Raw scale readings and what was done to them, for `scale_log`.
+        self.log: dict[str, Any] = {"empty_g": empty_g, "tares": 0, "readings": {}}
+
+    # --- readings in -----------------------------------------------------
+    def on_reading(self, reading: Reading) -> None:
+        with self._lock:
+            self._take(reading)
+
+    def _take(self, r: Reading) -> None:
+        if self.step in (Step.SUMMARY, Step.SAVED):
+            return
+        now = r.at
+        # A new connection means the scale was off. A scale zeroes itself as
+        # it switches on, jar and all, so the first still reading after it is
+        # taken to be the weight that was there before, and the difference
+        # is carried from then on.
+        if self._epoch is not None and r.link_epoch != self._epoch:
+            if self.step in _JAR_STEPS and self._last_settled is not None:
+                self._resuming = True
+        self._epoch = r.link_epoch
+
+        g = r.g + self._offset
+        settled = r.settled(now)
+        if self._resuming:
+            if not settled:
+                self.g, self.settled = g, False
+                return
+            shift = self._last_settled - g
+            if abs(shift) > TOLERANCE_G:
+                self._offset += shift
+                g += shift
+                self.log.setdefault("rezeroed", []).append(round(shift, 1))
+            self._resuming = False
+
+        self.g, self.settled = g, settled
+        self.note = None
+        handler = {
+            Step.CLEAR: self._clear,
+            Step.JAR_ON: self._jar_on,
+            Step.DISCARD: self._discard,
+            Step.WATER: self._fill,
+            Step.MIX: self._mix,
+            Step.FLOUR: self._fill,
+        }[self.step]
+        handler(g, settled, now)
+        if settled and not self.paused and self.step in _JAR_STEPS:
+            self._last_settled = g
+
+    def _held(self, ok: bool, now: float, need: float) -> bool:
+        """True once `ok` has been true, without a break, for `need` seconds."""
+        if not ok:
+            self._held_since = None
+            return False
+        if self._held_since is None:
+            self._held_since = now
+        return now - self._held_since >= need
+
+    def _go(self, step: Step) -> None:
+        self.step = step
+        self._held_since = None
+        self.paused = False
+        self.note = None
+
+    def _lifted(self, g: float) -> bool:
+        self.paused = g < self.empty_g - LIFT_MARGIN_G
+        if self.paused:
+            self._held_since = None
+            self.note = "lifted"
+        return self.paused
+
+    # --- the steps ---------------------------------------------------------
+    def _clear(self, g: float, settled: bool, now: float) -> None:
+        if not settled:
+            self._held_since = None
+            return
+        if abs(g) <= TOLERANCE_G:
+            if self._held(True, now, ZERO_HOLD_S):
+                self._go(Step.JAR_ON)
+            return
+        self._held_since = None
+        if g > DRIFT_MAX_G:
+            self.note = "clear_it"
+            return
+        # Empty, still, and not zero: the scale has drifted, or was left
+        # tared for something that has since been lifted off.
+        self.note = "zeroing"
+        if now - self._last_tare >= TARE_EVERY_S:
+            self._last_tare = now
+            self.log["tares"] += 1
+            self._hub.send("tare")
+
+    def _jar_on(self, g: float, settled: bool, now: float) -> None:
+        present = g >= self.empty_g - LIFT_MARGIN_G
+        if settled and not present and g > 2 * TOLERANCE_G:
+            self.note = "too_light"
+        if self._held(settled and present, now, HOLD_S):
+            self.log["readings"]["jar_on"] = round(g - self._offset, 1)
+            self._started_contents = max(0.0, g - self.empty_g)
+            self._go(Step.DISCARD)
+
+    def _discard(self, g: float, settled: bool, now: float) -> None:
+        if self._lifted(g):
+            return
+        where = zone(g - self.empty_g, self.plan.keep_g)
+        if where == "under":
+            self.note = "short"
+        if self._held(settled and where == "on", now, HOLD_S):
+            self._accept_starter(g, chime=True)
+
+    def _accept_starter(self, g: float, *, chime: bool) -> None:
+        self.starter_g = max(0.0, round(g - self.empty_g, 1))
+        self.log["readings"]["after_discard"] = round(g - self._offset, 1)
+        self._base = g
+        self.chime += 1 if chime else 0
+        self._go(Step.WATER)
+
+    def _target(self) -> float:
+        if self.step is Step.WATER:
+            return self.plan.water_g
+        return self.flours[self.flour_index].grams
+
+    def _fill(self, g: float, settled: bool, now: float) -> None:
+        if self._lifted(g):
+            return
+        if self._base is None:
+            # After mixing, the first still reading is where the flour starts
+            # from: the spoon is out, and whatever stuck to it is gone.
+            if settled:
+                self._base = g
+            else:
+                self.note = "settling"
+            return
+        added = g - self._base
+        target = self._target()
+        where = zone(added, target)
+        if where == "over":
+            self.note = "over"
+        elif where == "on":
+            self.note = "on"
+        # Still and at least on target. Under target and still is someone
+        # pausing mid-pour, which is not the end of the step.
+        if not self._held(settled and where != "under", now, HOLD_S):
+            return
+        added = round(added, 1)
+        self.chime += 1 if where == "on" else 0
+        if self.step is Step.WATER:
+            self.water_g = added
+            self.log["readings"]["after_water"] = round(g - self._offset, 1)
+            self.water_over = where == "over"
+            self.offer_open = self.water_over
+            self._go(Step.MIX)
+            return
+        self.flour_g.append(added)
+        self.log["readings"][f"after_flour_{self.flour_index + 1}"] = round(g - self._offset, 1)
+        self.offer_open = False
+        if self.flour_index + 1 < len(self.flours):
+            self.flour_index += 1
+            self._base = g
+            self._go(Step.FLOUR)
+        else:
+            self._go(Step.SUMMARY)
+
+    def _mix(self, g: float, settled: bool, now: float) -> None:
+        # Stirring moves the weight about and may lift the jar: none of it
+        # means anything until Done.
+        self.paused = False
+
+    # --- buttons -----------------------------------------------------------
+    def actions(self) -> list[str]:
+        with self._lock:
+            if self.step is Step.CLEAR and self.note == "clear_it":
+                return []
+            if self.step is Step.DISCARD and self.note == "short" and self.settled:
+                return ["accept"]
+            if self.step is Step.MIX:
+                return ["done"]
+            if self.step is Step.FLOUR and self.offer_open and self.flour_index == 0:
+                return ["scale_flour", "keep_flour"]
+            if self.step is Step.SUMMARY:
+                return ["save"]
+            return []
+
+    def press(self, action: str) -> None:
+        """A button on the page. Raises StationError if it is not on offer."""
+        with self._lock:
+            if action not in self.actions() or action == "save":
+                raise StationError(f"Not now: {action}")
+            if action == "accept":
+                self._accept_starter(self.g or 0.0, chime=False)
+            elif action == "done":
+                self._base = None
+                self.flour_index = 0
+                self._go(Step.FLOUR)
+            elif action == "scale_flour":
+                self.flours = scale_flours(
+                    self.plan.flours,
+                    water_actual=self.water_g or 0.0,
+                    water_planned=self.plan.water_g,
+                )
+                self.log["flour_scaled"] = True
+                self.offer_open = False
+            elif action == "keep_flour":
+                self.offer_open = False
+
+    # --- what was weighed ----------------------------------------------------
+    @property
+    def flour_total_g(self) -> float:
+        return round(sum(self.flour_g), 1)
+
+    def flour_names(self) -> str:
+        return " + ".join(f.name for f in self.flours)[:80]
+
+    def scale_log(self) -> str:
+        log = dict(self.log)
+        log["planned"] = {
+            "keep_g": self.plan.keep_g,
+            "water_g": self.plan.water_g,
+            "flours": [{"name": f.name, "g": f.grams} for f in self.plan.flours],
+        }
+        log["actual"] = {
+            "starter_g": self.starter_g,
+            "water_g": self.water_g,
+            "flours": [
+                {"name": f.name, "g": g} for f, g in zip(self.flours, self.flour_g, strict=False)
+            ],
+        }
+        return json.dumps(log, separators=(",", ":"))
+
+    # --- the page ------------------------------------------------------------
+    def touch(self) -> None:
+        self._touched = self._hub.now()
+
+    def idle_for(self) -> float:
+        return self._hub.now() - self._touched
+
+    def view(self, weigh: Callable[[float], str]) -> dict[str, Any]:
+        """Everything the page draws, as plain values. `weigh` formats grams
+        in the reader's unit."""
+        with self._lock:
+            return self._view(weigh)
+
+    def _view(self, weigh: Callable[[float], str]) -> dict[str, Any]:
+        step = self.step
+        name, lead = words.STEPS[step.value]
+        flour = self.flours[min(self.flour_index, len(self.flours) - 1)]
+        target = None
+        big = big_label = sub = None
+        gauge = None
+        g = self.g
+        if step in (Step.CLEAR, Step.JAR_ON) and g is not None:
+            big, big_label = weigh(g), words.BIG_LABELS[step.value]
+        elif step is Step.DISCARD and g is not None:
+            contents = g - self.empty_g
+            target = self.plan.keep_g
+            where = zone(contents, target)
+            start = self._started_contents or contents
+            span = max(start - target, 1.0)
+            if where == "over":
+                big, big_label = weigh(contents - target), words.BIG_LABELS["discard"]
+                sub = f"{weigh(max(contents, 0.0))} in the jar"
+            else:
+                big = weigh(max(contents, 0.0))
+                big_label = words.BIG_LABELS["discard_on"]
+                sub = f"keeping {weigh(target)}"
+            gauge = {
+                "fraction": round(min(max((start - contents) / span, 0.0), 1.0), 3),
+                # Too much taken out is "short", which is coloured as over is.
+                "zone": {"over": "under", "on": "on", "under": "over"}[where],
+            }
+        elif step in (Step.WATER, Step.FLOUR):
+            target = self._target()
+            if self._base is not None and g is not None:
+                added = g - self._base
+                where = zone(added, target)
+                big = weigh(added)
+                big_label = words.BIG_LABELS[step.value].format(target=weigh(target))
+                left = target - added
+                sub = f"{weigh(left)} to go" if where == "under" else None
+                gauge = {
+                    "fraction": round(min(max(added / target, 0.0), 1.25), 3) if target else 0,
+                    "zone": where,
+                }
+        if step is Step.FLOUR and len(self.flours) > 1:
+            name = f"{name} {self.flour_index + 1} of {len(self.flours)}"
+        if self.paused:
+            # The jar is in someone's hand: what the scale reads means nothing.
+            big, big_label, sub, gauge = "\u2014", None, None, None
+
+        fields = {
+            "jar": self.jar_name,
+            "keep": weigh(self.plan.keep_g),
+            "target": weigh(target) if target is not None else "",
+            "flour": flour.name,
+        }
+        note = None
+        if self.note == "short" and g is not None:
+            note = words.NOTES["short"].format(by=weigh(self.plan.keep_g - (g - self.empty_g)))
+        elif self.note == "over" and g is not None and self._base is not None:
+            note = words.NOTES["over"].format(by=weigh(g - self._base - (target or 0.0)))
+        elif self.note:
+            note = words.NOTES[self.note].format(**fields)
+        if step is Step.FLOUR and self.offer_open and self.flour_index == 0:
+            note = words.NOTES["offer"]
+
+        buttons = []
+        for action in self.actions():
+            label = words.ACTIONS[action]
+            if action == "accept":
+                label = label.format(have=weigh(max((g or 0.0) - self.empty_g, 0.0)))
+            elif action == "scale_flour":
+                scaled = scale_flours(
+                    self.plan.flours,
+                    water_actual=self.water_g or 0.0,
+                    water_planned=self.plan.water_g,
+                )
+                label = label.format(target=weigh(sum(f.grams for f in scaled)))
+            elif action == "keep_flour":
+                label = label.format(target=weigh(self.plan.flour_g))
+            buttons.append({"id": action, "label": label})
+
+        view: dict[str, Any] = {
+            "step": step.value,
+            "number": ORDER.index(step) + 1 if step in ORDER else len(ORDER),
+            "of": len(ORDER),
+            "jar": self.jar_name,
+            "jar_id": self.jar_id,
+            "name": name,
+            "lead": lead.format(**fields),
+            "big": big,
+            "big_label": big_label,
+            "sub": sub,
+            "gauge": gauge,
+            "note": note,
+            "paused": self.paused,
+            "settled": self.settled,
+            "buttons": buttons,
+            "chime": self.chime,
+            # Grams, for anything that reads this instead of a person.
+            "target_g": target,
+            "empty_g": self.empty_g,
+        }
+        if step in (Step.SUMMARY, Step.SAVED):
+            view["summary"] = self._summary(weigh)
+        return view
+
+    def _summary(self, weigh: Callable[[float], str]) -> dict[str, Any]:
+        starter, water = self.starter_g or 0.0, self.water_g or 0.0
+        rows = [
+            {"what": "Starter kept", "planned": weigh(self.plan.keep_g), "actual": weigh(starter)},
+            {"what": "Water", "planned": weigh(self.plan.water_g), "actual": weigh(water)},
+        ]
+        for i, planned in enumerate(self.plan.flours):
+            actual = self.flour_g[i] if i < len(self.flour_g) else 0.0
+            rows.append(
+                {"what": planned.name, "planned": weigh(planned.grams), "actual": weigh(actual)}
+            )
+        flour = self.flour_total_g
+        return {
+            "rows": rows,
+            "planned_ratio": ratio_text(self.plan.keep_g, self.plan.flour_g, self.plan.water_g),
+            "actual_ratio": ratio_text(starter, flour, water),
+            "actual_parts": ratio_parts(starter, flour, water),
+            "total": weigh(starter + flour + water),
+            "scaled": bool(self.log.get("flour_scaled")),
+        }
+
+
+# --- the one session ---------------------------------------------------------
+
+_active: Session | None = None
+_guard = threading.Lock()
+
+
+def current() -> Session | None:
+    """The feed in progress, if there is one that somebody is still watching."""
+    global _active
+    with _guard:
+        if _active is not None and _active.idle_for() > IDLE_S:
+            _drop()
+        return _active
+
+
+def _drop() -> None:
+    global _active
+    if _active is not None:
+        _active._hub.unsubscribe(_active.on_reading)
+    _active = None
+
+
+def start(db: DbSession, jar: Jar, hub: Hub | None = None) -> Session:
+    """Begin a feed for `jar`, replacing any that was under way."""
+    global _active
+    hub = hub or scale_live.hub
+    empty = jar.empty_weight_g
+    if empty is None:
+        raise StationError(f"{jar.name} has not been weighed empty yet.")
+    session = Session(
+        jar_id=jar.id, jar_name=jar.name, empty_g=empty, plan=plan_for(db, jar), hub=hub
+    )
+    with _guard:
+        _drop()
+        _active = session
+        hub.subscribe(session.on_reading)
+    live = hub.live()
+    if live.reading is not None:
+        session.on_reading(live.reading)
+    return session
+
+
+def cancel() -> None:
+    """Stop the feed in progress. Nothing is saved."""
+    with _guard:
+        _drop()
+
+
+def save(db: DbSession, session: Session, *, now: datetime) -> Feeding:
+    """Write the feed down, once. A second call returns the same feeding."""
+    with session._lock:
+        if session.feeding_id is not None:
+            return db.get(Feeding, session.feeding_id)
+        if session.step is not Step.SUMMARY:
+            raise StationError("There is nothing to save yet.")
+        jar = jar_service.get_jar(db, session.jar_id)
+        if jar is None:
+            raise StationError("That jar is gone.")
+        # As the Fed-it form does by default: a feed off its planned time
+        # does not drag the jar's usual times after it.
+        late = plan_service.feed_against_plan(db, jar, fed_at=now, now=now)
+        if late is not None and late.is_off_plan:
+            plan_service.keep_usual_times(db, jar, late=late)
+        feeding = jar_service.log_feeding(
+            db,
+            jar,
+            fed_at=now,
+            starter_g=session.starter_g or 0.0,
+            flour_g=session.flour_total_g,
+            water_g=session.water_g or 0.0,
+            flour_type=session.flour_names() or None,
+            source=SOURCE_SCALE,
+            scale_log=session.scale_log(),
+            idempotency_key=session.key,
+        )
+        alert_service.reconcile(db, now)
+        db.commit()
+        session.feeding_id = feeding.id
+        session._go(Step.SAVED)
+        return feeding

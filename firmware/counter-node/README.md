@@ -49,10 +49,11 @@ Use `-e esp32c6` for the XIAO ESP32C6 and `-e esp32s3` for an S3.
 One JSON object per line, 115200 baud, over the board's own USB port.
 
 ```
-{"type":"hello","node":"counter-node","fw":"0.1.0","board":"esp32c3","selftest":"ok"}
+{"type":"hello","node":"counter-node","fw":"0.2.0","board":"esp32c3","selftest":"ok"}
 {"type":"status","state":"scanning","ts":412}
 {"type":"status","state":"connecting","ts":20533}
 {"type":"status","state":"ready","ts":21390}
+{"type":"live","g":431.0,"stable":false,"ts":24710}
 {"type":"weight","g":518.0,"stable":true,"ts":25102}
 {"type":"tare","ts":31544}
 {"type":"weight","g":0.0,"stable":true,"ts":32050}
@@ -63,6 +64,8 @@ One JSON object per line, 115200 baud, over the board's own USB port.
   has called it stable for 0.4 s, so a brief flicker between two values is not
   reported, and neither is anything while the weight is moving.
 - **tare**: the scale was zeroed, by its button or from here.
+- **live**: the weight as it moves, about five a second, with the scale's own
+  stable flag. This is what the feeding station's gauge follows. Not stored.
 - **status**: for whoever is watching the port; the bridge does not forward it.
   `not_grams` means the scale was found in another unit and has been told to
   switch.

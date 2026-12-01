@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{#- One jar's settings for the feeding station: what it weighs empty, and
+    what it is usually fed. Weighing is done here, on the live scale; the
+    number saved is the one the scale gave (see routes/station.weigh_empty). -#}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
+<script src="{{ url_for('static', path='/js/station.js') }}?v={{ asset_version }}" defer></script>
+{% endblock %}
+{% block nav %}<a href="/jars/{{ jar.id }}">{{ jar.name }}</a><a href="/station">Feeding station</a>{% endblock %}
+{% block content %}
+<div id="station" data-mode="weigh" data-min-g="{{ min_jar_g }}">
+  <h1 class="section-title">{{ jar.name }} at the feeding station</h1>
+
+  {% if errors %}
+  <div class="card errors"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+  {% endif %}
+
+  <section class="card stack">
+    <h2>Empty weight</h2>
+    <p>The station works out what is in the jar by taking the jar's own weight off the scale.
+      {% if jar.empty_weight_g is not none %}
+      This jar weighs <strong>{{ jar.empty_weight_g | weigh_total(weight_unit) }}</strong> empty{% if jar.empty_g is none %}, going by its type{% endif %}.
+      {% else %}
+      <strong>This jar has not been weighed yet.</strong>
+      {% endif %}</p>
+    <div class="st-weigh">
+      <p class="st-weigh-reading"><span data-scale-text>—</span></p>
+      <p class="muted" data-scale-help>Put the empty jar on the scale exactly as it sits during a feed:
+        silicone base on, cloth cover off. Wait for the number to stop moving.</p>
+      <form method="post" action="/jars/{{ jar.id }}/station/weigh" class="st-weigh-form">
+        {% if jar.jar_type is not none and jar.jar_type.empty_g is not none %}
+        <label class="muted small"><input type="checkbox" name="for_type" value="on">
+          Also use it for every {{ jar.jar_type.name }} jar</label>
+        {% endif %}
+        <button class="btn btn-big" type="submit" data-weigh-button disabled>Save as the empty weight</button>
+      </form>
+    </div>
+  </section>
+
+  {% if jar.empty_weight_g is not none %}
+  <form method="post" action="/station/start">
+    <input type="hidden" name="jar_id" value="{{ jar.id }}">
+    <button class="btn btn-big" type="submit">Feed {{ jar.name }} now</button>
+  </form>
+  {% endif %}
+
+  <form method="post" action="/jars/{{ jar.id }}/station" class="card stack">
+    <h2>Jar and usual feed</h2>
+    <p class="muted">Now: <strong>{{ plan_text }}</strong> (starter kept : flour : water).
+      Leave an amount blank to follow the last feeding.</p>
+    <div class="field-row">
+      <label class="field"><span>Jar type</span>
+        <select name="jar_type_id">
+          <option value="">No type</option>
+          {%- for kind in types %}
+          <option value="{{ kind.id }}"{% if (values.jar_type_id or jar.jar_type_id | string) == kind.id | string %} selected{% endif %}>
+            {{ kind.name }}{% if kind.empty_g is not none %} · {{ kind.empty_g | weigh_total(weight_unit) }}{% endif %}</option>
+          {%- endfor %}
+        </select></label>
+      <label class="field"><span>Or a new type <em>its name</em></span>
+        <input type="text" name="new_type" maxlength="80" value="{{ values.new_type or '' }}" placeholder="32 oz straight-sided"></label>
+      <label class="field field--num"><span>This jar's empty weight <em>overrides the type</em></span>
+        <input type="text" inputmode="decimal" name="empty_g"
+               value="{{ values.empty_g if values else (jar.empty_g | weigh_total_input(weight_unit)) }}"></label>
+    </div>
+    <div class="field-row">
+      <label class="field field--num"><span>Starter kept</span>
+        <input type="text" inputmode="decimal" name="feed_keep_g"
+               value="{{ values.feed_keep_g if values else (jar.feed_keep_g | weigh_input(weight_unit, 'starter')) }}"></label>
+      <label class="field field--num"><span>Water</span>
+        <input type="text" inputmode="decimal" name="feed_water_g"
+               value="{{ values.feed_water_g if values else (jar.feed_water_g | weigh_input(weight_unit, 'water')) }}"></label>
+    </div>
+    {%- for name, grams in flours %}
+    <div class="field-row">
+      <label class="field field--text"><span>Flour{% if loop.index > 1 %} {{ loop.index }} <em>optional</em>{% endif %}</span>
+        <input type="text" name="flour_type_{{ loop.index0 }}" maxlength="80"
+               value="{{ values['flour_type_' ~ loop.index0] if values else name }}"
+               placeholder="{{ jar.flour_type or 'whole rye' }}"></label>
+      <label class="field field--num"><span>Amount</span>
+        <input type="text" inputmode="decimal" name="flour_g_{{ loop.index0 }}"
+               value="{{ values['flour_g_' ~ loop.index0] if values else (grams | weigh_total_input(weight_unit)) }}"></label>
+    </div>
+    {%- endfor %}
+    <p class="muted small">More than one flour is weighed one after another, in this order.</p>
+    <div><button class="btn" type="submit">Save</button></div>
+  </form>
+</div>
+<script type="application/json" id="station-initial">{{ initial | tojson }}</script>
+{% endblock %}

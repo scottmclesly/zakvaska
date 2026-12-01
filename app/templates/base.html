@@ -14,6 +14,7 @@
   {# ?v= so an updated app does not serve yesterday's CSS from the cache. #}
   <link rel="stylesheet" href="{{ url_for('static', path='/css/app.css') }}?v={{ asset_version }}">
   <script src="{{ url_for('static', path='/js/htmx.min.js') }}" defer></script>
+  {% block head %}{% endblock %}
 </head>
 <body>
   {#- Which section this page belongs to, worked out from the address so no

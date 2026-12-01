@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 from datetime import timedelta
 from typing import Annotated
 
@@ -16,7 +17,10 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
+from app.models.feeding import Feeding
 from app.models.jar import CAP_PRESETS
 from app.models.setting import FEEDS_PER_DAY_CHOICES
 from app.models.enums import (
@@ -37,6 +41,7 @@ from app.services import (
     busy as busy_service,
     charts,
     derived,
+    duplicates as duplicate_service,
     jars as jar_service,
     learning,
     plan as plan_service,
@@ -229,6 +234,60 @@ def create_jar(
     return _see_other(f"/jars/{jar.id}")
 
 
+# --- Possible duplicate feedings -------------------------------------------
+#
+# Declared ahead of "/{jar_id}", which would otherwise take "duplicates" for
+# a jar's id.
+
+
+@router.get("/duplicates", response_class=HTMLResponse)
+def duplicate_feedings(request: Request, ctx: Ctx) -> HTMLResponse:
+    """Feedings that look saved twice, for the baker to look over."""
+    groups = duplicate_service.find_groups(ctx.session)
+    return render(
+        request=request,
+        ctx=ctx,
+        name="jars/duplicates.html",
+        context={
+            "title": "Possible duplicate feedings",
+            "groups": groups,
+            "photo_counts": photo_service.counts_for(
+                ctx.session,
+                PhotoOwner.FEEDING,
+                [feeding.id for group in groups for feeding in group.feedings],
+            ),
+        },
+    )
+
+
+@router.post("/duplicates/merge")
+def merge_duplicate_feedings(ctx: Ctx, ids: Annotated[str, Form()] = ""):
+    """Fold one group of duplicates into its earliest-saved feeding.
+
+    The ids must be, together, exactly one group as the finder sees it now.
+    Anything else is refused, so this cannot be pointed at a feeding that is
+    not a copy of another.
+    """
+    try:
+        wanted = [int(part) for part in ids.split(",") if part.strip()]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Those are not feedings")
+    if len(set(wanted)) < 2:
+        raise HTTPException(status_code=400, detail="A merge needs two feedings")
+    if any(ctx.session.get(Feeding, one) is None for one in wanted):
+        raise HTTPException(status_code=404, detail="No such feeding")
+    group = duplicate_service.group_for(ctx.session, wanted)
+    if group is None:
+        raise HTTPException(
+            status_code=400, detail="Those feedings are not duplicates of each other"
+        )
+    duplicate_service.merge(ctx.session, group)
+    # The plan is counted from the feedings, and one of them just went.
+    alert_service.reconcile(ctx.session, ctx.now)
+    ctx.session.commit()
+    return _see_other("/jars/duplicates")
+
+
 @router.get("/{jar_id}", response_class=HTMLResponse)
 def jar_detail(request: Request, ctx: Ctx, jar_id: int) -> HTMLResponse:
     jar = _load(ctx, jar_id)
@@ -293,6 +352,9 @@ def jar_detail(request: Request, ctx: Ctx, jar_id: int) -> HTMLResponse:
             "photos": photo_service.list_for(ctx.session, PhotoOwner.JAR, jar.id),
             "feeding_photos": feeding_photos,
             "observation_photos": observation_photos,
+            "duplicate_groups": len(
+                duplicate_service.find_groups(ctx.session, jar_id=jar.id)
+            ),
         },
     )
 
@@ -473,6 +535,9 @@ def feed_form(request: Request, ctx: Ctx, jar_id: int) -> HTMLResponse:
             "defaults": defaults,
             "now_local": f.utc_to_local_input(ctx.now, ctx.tz),
             "errors": [],
+            # One per form served: the POST stores it on the feeding, so the
+            # same form arriving twice is one feeding.
+            "idempotency_key": secrets.token_urlsafe(24),
             **_feed_context(
                 ctx,
                 jar,
@@ -562,12 +627,16 @@ async def log_feeding(
     fed_at: Annotated[str, Form()] = "",
     notes: Annotated[str, Form()] = "",
     schedule_choice: Annotated[str, Form()] = "keep",
+    idempotency_key: Annotated[str, Form()] = "",
     photo: Annotated[UploadFile | None, File()] = None,
 ):
     jar = _load(ctx, jar_id)
     errors: list[str] = []
     # Read before anything can fail, so the error page still has the form.
     shot = await photo.read() if photo is not None and photo.filename else None
+    # Blank for a page served before the form carried one, and for a script:
+    # those are saved as they always were.
+    key = idempotency_key.strip()[:64] or None
 
     # Read in whatever unit the switch is showing, and in whatever unit the
     # baker wrote out if they wrote one. Stored in grams either way.
@@ -632,6 +701,9 @@ async def log_feeding(
                 },
                 "now_local": fed_at or f.utc_to_local_input(ctx.now, ctx.tz),
                 "errors": errors,
+                # The same key goes back out, so the corrected form is still
+                # the one submission.
+                "idempotency_key": key or secrets.token_urlsafe(24),
                 **_feed_context(
                     ctx,
                     jar,
@@ -643,6 +715,38 @@ async def log_feeding(
             },
             status_code=400,
         )
+
+    def _already_saved() -> Feeding | None:
+        """The feeding this very submission wrote down, if it already has.
+
+        The key alone is not enough to say so. A form reached again with the
+        back button still carries the key it was served with, and a baker
+        who changes the amounts there is logging a new feed, which must not
+        vanish: that one is saved, without the spent key.
+        """
+        if key is None:
+            return None
+        return ctx.session.scalar(
+            select(Feeding).where(Feeding.idempotency_key == key)
+        )
+
+    def _is_the_same(saved: Feeding) -> bool:
+        return (
+            saved.jar_id == jar.id
+            and saved.starter_g == starter
+            and saved.flour_g == flour
+            and saved.water_g == water
+            # With no time given each request reads its own clock.
+            and (not fed_at.strip() or saved.fed_at == when)
+        )
+
+    saved = _already_saved()
+    if saved is not None:
+        if _is_the_same(saved):
+            # A second tap, or a request sent again: nothing more to write,
+            # and the same answer the first one got.
+            return _see_other(f"/jars/{jar.id}")
+        key = None
 
     # Judged on the time actually submitted, not the one the form was
     # opened at: the two can differ by hours if a feed is logged after the
@@ -658,9 +762,7 @@ async def log_feeding(
         else:
             plan_service.keep_usual_times(ctx.session, jar, late=late)
 
-    feeding = jar_service.log_feeding(
-        ctx.session,
-        jar,
+    fields = dict(
         fed_at=when,
         starter_g=starter,
         flour_g=flour,
@@ -671,6 +773,20 @@ async def log_feeding(
         ambient_temp_c=ambient_temp_c,
         notes=f.opt_str(notes),
     )
+    if key is not None:
+        # Only sent when there is one, so a keyless feed is written exactly
+        # as it was before the column existed.
+        fields["idempotency_key"] = key
+    try:
+        feeding = jar_service.log_feeding(ctx.session, jar, **fields)
+    except IntegrityError:
+        # Two copies of one submission arrived together and the other got
+        # there first: the unique index on the key is what says so. Undo
+        # this one whole, schedule move included, and answer as the first.
+        ctx.session.rollback()
+        if _already_saved() is None:
+            raise
+        return _see_other(f"/jars/{jar_id}")
     _attach_photo(ctx, PhotoOwner.FEEDING, feeding.id, shot)
     # The alert follows the plan, and both just moved.
     alert_service.reconcile(ctx.session, ctx.now)

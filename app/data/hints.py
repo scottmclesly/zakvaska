@@ -41,6 +41,8 @@ from dataclasses import dataclass
 #: The step places are matched to a bake's running sheet by the step's key
 #: and to a recipe's stages by name: see `services.hints`.
 PLACES = {
+    "station.mix": "the feeding station, while mixing",
+    "station.flour": "the feeding station, at the flour",
     # A jar's own page, and the form for feeding it.
     "jar.young": "On the page of a jar less than three weeks old.",
     "feed": "On the Fed-it form.",
@@ -90,6 +92,19 @@ class Hint:
 
 HINTS: tuple[Hint, ...] = (
     # --- Jars and feeding ------------------------------------------------
+    Hint(
+        id="station-scrape-walls",
+        place="station.mix",
+        text=(
+            "Scrape the walls clean while you stir. A clean jar shows how "
+            "far the starter has risen."
+        ),
+    ),
+    Hint(
+        id="station-sift-flour",
+        place="station.flour",
+        text="Sift it in a little at a time: no dry lumps to chase later.",
+    ),
     Hint(
         id="starter-quiet-days",
         place="jar.young",

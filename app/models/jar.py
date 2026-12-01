@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Enum, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, created_at_column
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from app.models.bake import Bake
     from app.models.feeding import Feeding
     from app.models.jar_state_change import JarStateChange
+    from app.models.jar_type import JarFeedFlour, JarType
     from app.models.observation import Observation
 
 # Defaults from CLAUDE.md's data model: twice a day on the counter, weekly
@@ -102,6 +103,24 @@ class Jar(Base):
     # needs. See CAP_PRESETS and `routes.forms.opt_color`.
     cap_color: Mapped[str | None] = mapped_column(String(7))
 
+    # --- The feeding station ------------------------------------------------
+    # What kind of jar this is, which is where its empty weight comes from
+    # unless it has been weighed itself (`empty_g`). See `empty_weight_g`.
+    #
+    # Deliberately not a foreign key in the database. SQLite can only add one
+    # to an existing table by rebuilding the table, and rebuilding `jar` with
+    # foreign keys enforced cascades through every feeding and observation
+    # it owns. The relationship below says how the two join instead.
+    jar_type_id: Mapped[int | None] = mapped_column(Integer)
+    # This jar's own empty weight in grams, as it sits on the scale during a
+    # feed. Null means "what its type weighs".
+    empty_g: Mapped[float | None] = mapped_column(Float)
+    # The usual feed: how much starter is kept and how much water goes in.
+    # The flours are rows of `jar_feed_flour`. Null means "as last time",
+    # which is what the Fed-it form has always pre-filled.
+    feed_keep_g: Mapped[float | None] = mapped_column(Float)
+    feed_water_g: Mapped[float | None] = mapped_column(Float)
+
     notes: Mapped[str | None] = mapped_column(Text)
     archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at = created_at_column()
@@ -111,6 +130,15 @@ class Jar(Base):
     )
     children: Mapped[list[Jar]] = relationship(
         "Jar", back_populates="parent", order_by="Jar.name"
+    )
+
+    jar_type: Mapped[JarType | None] = relationship(
+        "JarType", primaryjoin="foreign(Jar.jar_type_id) == JarType.id"
+    )
+    feed_flours: Mapped[list[JarFeedFlour]] = relationship(
+        "JarFeedFlour",
+        cascade="all, delete-orphan",
+        order_by="JarFeedFlour.position",
     )
 
     feedings: Mapped[list[Feeding]] = relationship(
@@ -137,6 +165,13 @@ class Jar(Base):
     bakes: Mapped[list[Bake]] = relationship(
         back_populates="jar", order_by="Bake.created_at.desc()"
     )
+
+    @property
+    def empty_weight_g(self) -> float | None:
+        """What this jar weighs empty: its own figure, else its type's."""
+        if self.empty_g is not None:
+            return self.empty_g
+        return self.jar_type.empty_g if self.jar_type is not None else None
 
     @property
     def feed_interval_h(self) -> int | None:

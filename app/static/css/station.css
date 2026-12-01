@@ -1,0 +1,217 @@
+/* The feeding station. Loaded only by its own three pages, on top of
+   app.css, whose tokens it uses: no colour or size is stated outright here
+   that is not built from one.
+
+   The flow page is read from a metre or two away by someone holding a jug,
+   so its type is sized from the window and there is one thing on it at a
+   time. Weight under target is the crust colour, on target is green, over
+   is red; a paused step goes grey. */
+
+/* --- Step drawings: the explainers' palette, plus water ------------------ */
+.st-drawing { display: block; width: 100%; height: auto; max-height: 100%; }
+.st-water { fill: color-mix(in srgb, var(--role-water) 45%, transparent); }
+.st-water-line { fill: none; stroke: var(--role-water); stroke-width: 3; stroke-linecap: round; }
+.st-ink-soft { fill: none; stroke: var(--card); stroke-width: 2; stroke-linecap: round; opacity: 0.7; }
+.st-tick { fill: none; stroke: var(--ok); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* --- The flow, full screen ------------------------------------------------ */
+.station[data-mode="feed"] {
+  --st-zone: var(--accent);
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(var(--s-2), 1.5vh, var(--s-4));
+  padding:
+    max(var(--s-3), env(safe-area-inset-top)) max(var(--s-4), env(safe-area-inset-right))
+    max(var(--s-4), env(safe-area-inset-bottom)) max(var(--s-4), env(safe-area-inset-left));
+  overflow-y: auto;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+}
+.st-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.st-dots { display: flex; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.st-dots li {
+  width: clamp(0.5rem, 1.6vmin, 0.875rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--line);
+}
+.st-dots li[data-state="done"] { background: var(--ok); }
+.st-dots li[data-state="here"] { background: var(--accent); transform: scale(1.4); }
+.st-chime[aria-pressed="false"] { opacity: 0.55; text-decoration: line-through; }
+
+.st-stage {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  justify-items: center;
+  gap: clamp(var(--s-3), 2vh, var(--s-5));
+  min-height: 0;
+}
+/* Side by side when the window is wider than it is tall: a tablet on its
+   stand, a laptop. Stacked on a phone held upright. */
+@media (min-aspect-ratio: 11/10) {
+  .st-stage { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+}
+
+.st-card { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); max-width: 34rem; }
+.st-art { width: clamp(7rem, 26vmin, 16rem); }
+.st-count {
+  margin: 0;
+  color: var(--accent);
+  font-size: clamp(var(--text-sm), 2.4vmin, 1.25rem);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.st-name {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(2rem, 8.5vmin, 5rem);
+  line-height: 1.05;
+}
+.st-lead { margin: 0; font-size: clamp(var(--text-lg), 3.6vmin, 2rem); line-height: 1.3; text-wrap: balance; }
+.st-tips {
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-soft);
+  font-size: clamp(var(--text-md), 2.6vmin, 1.375rem);
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+/* --- The gauge ---------------------------------------------------------------- */
+.st-meter { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); width: 100%; }
+.st-meter[data-zone="on"] { --st-zone: var(--ok); }
+.st-meter[data-zone="over"] { --st-zone: var(--danger); }
+.st-meter[data-zone="paused"] { --st-zone: var(--ink-soft); }
+.st-meter[data-zone="idle"] { --st-zone: var(--ink-soft); }
+/* Sized from the shorter side of the window and never more than about half
+   its height, so the note and the buttons under it always fit. */
+.st-ring-wrap { position: relative; width: min(100%, clamp(11rem, min(60vmin, 46vh), 32rem)); aspect-ratio: 1; }
+.st-ring { width: 100%; height: 100%; }
+.st-ring-track { fill: none; stroke: var(--line); stroke-width: 9; }
+.st-ring-fill {
+  fill: none;
+  stroke: var(--st-zone);
+  stroke-width: 9;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.18s linear, stroke 0.2s;
+}
+.st-meter[data-zone="idle"] .st-ring-fill { stroke: transparent; }
+.st-big {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  align-content: center;
+  flex-wrap: wrap;
+  gap: 0.12em;
+  margin: 0;
+  padding-top: 0.08em;
+  color: var(--st-zone);
+  font-size: clamp(3.25rem, min(20vmin, 15vh), 11rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transition: color 0.2s;
+}
+.st-big > :first-child { align-self: center; }
+.st-meter[data-zone="idle"] .st-big,
+.st-meter[data-zone="under"] .st-big { color: var(--ink); }
+.st-unit { font-size: 0.32em; font-weight: 600; color: var(--ink-soft); align-self: center; padding-top: 0.55em; }
+.st-big-label { margin: 0; font-size: clamp(var(--text-lg), 3.8vmin, 2.25rem); font-weight: 600; }
+.st-sub { margin: 0; min-height: 1.3em; color: var(--ink-soft); font-size: clamp(var(--text-md), 3vmin, 1.75rem); }
+/* Still moving: the number is a shade lighter until it settles. */
+.st-meter[data-settled="0"] .st-big { opacity: 0.82; }
+
+.st-note {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: clamp(var(--text-lg), 3.4vmin, 2rem);
+  font-weight: 600;
+  text-wrap: balance;
+}
+.station[data-paused="1"] .st-note { color: var(--warn); }
+.st-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-3); }
+.st-button {
+  flex: 1 1 14rem;
+  max-width: 30rem;
+  min-height: clamp(4rem, 13vh, 7rem);
+  font-size: clamp(var(--text-xl), 4.4vmin, 2.5rem);
+}
+
+/* --- Summary ---------------------------------------------------------------- */
+.st-summary { width: min(100%, 36rem); font-size: clamp(var(--text-lg), 3.4vmin, 1.875rem); }
+.st-summary table { width: 100%; border-collapse: collapse; }
+.st-summary th, .st-summary td { padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); text-align: right; }
+.st-summary tbody th { text-align: left; font-weight: 600; }
+.st-summary thead th { color: var(--ink-soft); font-size: 0.7em; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+.st-summary td { font-variant-numeric: tabular-nums; }
+.st-summary td:last-child { font-weight: 700; }
+.st-ratio { margin: var(--s-4) 0 0; }
+.st-ratio strong { font-family: var(--display); font-size: 1.5em; }
+.st-ratio span, .st-ratio-plan { color: var(--ink-soft); }
+.st-ratio-plan { margin: 0; font-size: 0.75em; }
+
+/* --- Scale asleep, or waking ---------------------------------------------- */
+.st-link {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 61;
+  padding: var(--s-5) var(--s-4) max(var(--s-5), env(safe-area-inset-bottom));
+  background: var(--ink);
+  color: var(--paper);
+  text-align: center;
+}
+.st-link-title { margin: 0; font-family: var(--display); font-size: clamp(1.75rem, 6vmin, 3.5rem); }
+.st-link-help { margin: 0; font-size: clamp(var(--text-lg), 3.4vmin, 2rem); opacity: 0.85; }
+.st-link[data-link="connecting"] .st-link-title { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .st-link[data-link="connecting"] .st-link-title { animation: st-breathe 1.2s ease-in-out infinite; }
+  @keyframes st-breathe { 50% { opacity: 0.45; } }
+}
+
+/* --- Picking the jar ----------------------------------------------------- */
+.st-pill { font-weight: 600; color: var(--ink); }
+.st-pill[data-link="live"] { color: var(--ok); }
+.st-jars { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--s-4); }
+.st-jar-form { display: contents; }
+.st-jar-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-1);
+  padding: var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.st-jar-button:hover, .st-jar-button:focus-visible { border-color: var(--accent); }
+.st-jar-button svg { width: min(100%, 9rem); height: auto; }
+.st-jar-name { font-family: var(--display); font-size: var(--text-xl); font-weight: 700; }
+.st-jar-plan { font-variant-numeric: tabular-nums; }
+.st-jar-empty { color: var(--ink-soft); font-size: var(--text-sm); }
+.st-jar-todo { color: var(--warn); font-size: var(--text-sm); font-weight: 600; }
+
+/* --- Weighing a jar empty --------------------------------------------------- */
+.st-weigh { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); text-align: center; }
+.st-weigh-reading {
+  margin: 0;
+  font-size: clamp(3rem, 14vmin, 6rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.st-weigh-reading [data-settled="0"] { color: var(--ink-soft); }
+.st-weigh-reading [data-settled="1"] { color: var(--ok); }
+.st-weigh-form { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); width: min(100%, 26rem); }
