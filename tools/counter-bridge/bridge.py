@@ -75,6 +75,19 @@ def parse_line(line: str, device: str | None = None) -> dict | None:
     return event
 
 
+def status_key(line: str) -> str:
+    """What a non-event line says, without its timestamp: two heartbeats that
+    differ only in `ts` are the same news."""
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        return line.strip()
+    if isinstance(obj, dict):
+        obj.pop("ts", None)
+        return json.dumps(obj, sort_keys=True)
+    return line.strip()
+
+
 def post(url: str, event: dict, timeout: float = 5.0) -> None:
     """POST one event. Raises OSError if the server could not be reached and
     ValueError if it answered but refused the event."""
@@ -164,13 +177,19 @@ def main() -> None:
     send = (lambda e: None) if args.dry_run else (lambda e: post(endpoint, e))
     outbox = Outbox(send, log=log)
 
+    last_status = [None]
+
     def on_line(line: str | None) -> None:
         if line is None:
             return outbox.flush()
         event = parse_line(line, args.device)
         if event is None:
             if args.verbose and line.strip():
-                log(f"board: {line.strip()}")
+                # The board repeats its state every 10 s; say it when it changes.
+                said = status_key(line)
+                if said != last_status[0]:
+                    log(f"board: {line.strip()}")
+                last_status[0] = said
             return
         log(f"-> {json.dumps(event)}")
         outbox.add(event)

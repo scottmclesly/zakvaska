@@ -14,6 +14,37 @@ It finds the board by its USB id, posts each `weight` and `tare` to
 running. If more than one Espressif board is plugged in it stops and asks for
 `--port`, because they all look alike.
 
+## Running it all the time
+
+```bash
+./install_agent.sh                         # posts to http://127.0.0.1:8420
+./install_agent.sh http://127.0.0.1:8421   # or to another Zakvaska
+./uninstall_agent.sh
+```
+
+`install_agent.sh` makes the venv here if there is none, installs pyserial and
+registers a per-user launchd agent (`io.github.scottmclesly.zakvaska-bridge`)
+that starts at login and is restarted if it exits. Run it again to change the
+address. Everything the bridge says, and each change in the board's state,
+goes to `~/Library/Logs/zakvaska-bridge.log`:
+
+```
+21:03:13 board: {"type":"hello","node":"counter-node","fw":"0.1.0","board":"esp32s3","selftest":"ok"}
+21:03:13 board: {"type":"status","state":"scanning","ts":374}
+```
+
+### A Zakvaska to post to, before the installed one can take it
+
+The scale endpoint arrived in Zakvaska 1.4.0. Until the installed app is that
+new, `./install_sandbox_agent.sh` runs a second Zakvaska from this checkout on
+port 8421, with its own empty notebook in `data/counter-node-sandbox/`, as a
+launchd agent of its own (log: `~/Library/Logs/zakvaska-sandbox.log`).
+`./uninstall_sandbox_agent.sh` removes it.
+
+If macOS refuses the agent access to a repo kept under `~/Documents`, the log
+says "Operation not permitted": allow it under System Settings, Privacy &
+Security, Files and Folders.
+
 The latest weight then shows at the bottom of Zakvaska's home page, and at
 `GET /api/sensors/scale/latest`.
 
