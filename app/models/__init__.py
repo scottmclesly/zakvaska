@@ -28,6 +28,7 @@ from app.models.recipe import (
     RecipeStage,
     RecipeVersion,
 )
+from app.models.scale_event import ScaleEvent
 from app.models.setting import Setting
 
 __all__ = [
@@ -57,5 +58,6 @@ __all__ = [
     "RecipeIngredient",
     "RecipeStage",
     "RecipeVersion",
+    "ScaleEvent",
     "Setting",
 ]
