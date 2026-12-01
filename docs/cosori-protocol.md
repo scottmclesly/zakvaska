@@ -302,6 +302,130 @@ battery was at 94%.
 
 Do not send `0xA087` (factory reset) or the `0x803x` family (firmware update).
 
+## Display commands
+
+Can the host put anything on the scale's screen? **Yes, one thing: the food
+being weighed**, which is a name of up to 20 characters and eleven numbers.
+There is no command for a free number, a target, a goal, a progress bar, an
+icon or a message as such.
+
+Status of each finding, and where it comes from:
+
+| Finding | Status | Source |
+|---|---|---|
+| `0x4444` sets the food shown: name + nutrition per 100 g | **confirmed accepted** by this scale (five sends, each answered); **what the screen then showed has not been seen** | HA-Vesync-BT `devices/cns_r002s_s.py` (`set_food_context`); VeSync app 6.0.20, `CNSR001Command.buildSetFoodInfoToScaleCommand` (constant `SET_FOOD_INFO_TO_SCALE`) |
+| The name is free text, UTF-8, cut to 20 characters | found, as above; display untested | same two; the reference captured `Hühnchenbrust` coming back from a scale |
+| The eleven numbers are multiplied by the weight on the scale | found, untested | the manual's display diagram; the reference's "nutrient-mode weighing" |
+| A stored list of up to 50 foods, chosen with the scale's own arrow keys (`0x4440` to `0x4443`) | found, untested here | reference `add_quick_food` and friends; app `SET_ALL_QUICK_WEIGHT_FOOD`, `ADD_QUICK_WEIGHT_FOOD`, `SORT_QUICK_WEIGHT_FOOD`, `QUERY_ALL_QUICK_WEIGHT_FOOD` |
+| A target weight, goal, limit or percentage set by the host | **not present** | the app's command class for this scale has no such command; nor has the reference |
+| A free number, message or icon code | **not present** | same |
+| Brightness (`0xA105`: 40, 60 or 90) and language (`0x4447`) | found, untested here | reference; app `SET_BRIGHTNESS`, `SET_LANGUAGE`. Changing language restarts the scale |
+
+The older Etekcity ESN00 and Cosori CNS-R101S (service `0x1910`) have a
+different command for the same idea, `SET_NUTRITION` (`0xC2`, twelve values).
+It does not apply to this scale.
+
+### What the screen has
+
+From the user manual's display diagram (models CNS-R001S-X and CNS-R002S-S).
+It is a graphic screen, not seven-segment digits:
+
+- a **food name**, as text, with a small "food identification number" beside
+  it (the position in the stored list);
+- the **weight** and its unit;
+- an arc with a **kcal** figure in it and three percentages under it;
+- a table of ten more figures: protein, total fat, saturated fat, trans fat,
+  total carbs, dietary fibre, sugars (grams), cholesterol, sodium, iron
+  (milligrams);
+- battery, Bluetooth and tare indicators.
+
+### `0x4444`: set the food shown
+
+Flags `0x23`, key type 1, like any other command. Payload:
+
+```
+name length       1 byte, counts UTF-8 bytes
+name              UTF-8, at most 20 characters
+calories          3 bytes, little-endian, tenths (kcal per 100 g)
+protein           3 bytes      \
+total fat         3 bytes       |
+saturated fat     3 bytes       |
+trans fat         3 bytes       |  each in tenths, per 100 g:
+total carbs       3 bytes       |  grams for the first seven,
+dietary fibre     3 bytes       |  milligrams for the last three
+sugars            3 bytes       |
+cholesterol       3 bytes       |
+sodium            3 bytes       |
+iron              3 bytes      /
+```
+
+So 34 bytes plus the name. The scale answers with an empty reply. Sent with
+the name `ADD 37 g` and 100 kcal per 100 g, the plaintext payload is:
+
+```
+08 41 44 44 20 33 37 20 67  e8 03 00  00 00 00  (nine more groups of 00 00 00)
+```
+
+Encrypted that is three AES blocks, a 59-byte frame, one write at the MTU
+this scale negotiates.
+
+What was confirmed live (2026-12-01, from the Mac, scale awake and in grams):
+
+- Five sends, each answered with an empty reply within 0.2 s: four with
+  different names four seconds apart, and one with an empty name and all
+  zeros.
+- Weight reports carried on throughout at the usual rate and in grams, and
+  the scale went back to the counter node normally afterwards.
+- The scale sent no `0x4445` in response. That report follows the SET key,
+  as the reference found, not a `0x4444`.
+- Afterwards a host tare (`0xA185`) was answered as usual. The platform was
+  empty, and with nothing on it the scale sent no tare report, so that check
+  shows the command is still taken and not that a load is still zeroed.
+
+What was **not** confirmed, because nobody was reading the screen:
+
+- that the name appears, and how long a name fits on one line;
+- that the numbers follow the weight;
+- how fast the name can be changed without flicker (one every 4 s was
+  accepted; nothing faster was tried);
+- that an empty name puts the screen back to plain weighing. It is what was
+  sent to tidy up, and it is a guess.
+
+`tools/scale-re/scale_vsv3.py` has both as commands:
+
+```bash
+python scale_vsv3.py show <ADDRESS> "ADD 37 g"                 # text
+python scale_vsv3.py show <ADDRESS> "WATER" --calories 100     # text, and kcal that reads the grams
+python scale_vsv3.py show-number <ADDRESS> 100 --at 30         # kcal reads 100 with 30 g on the scale
+```
+
+### What it could show during a feed
+
+The numbers are **proportional to the weight on the scale**, and nothing
+else: figure shown = figure per 100 g x weight / 100. That rules some things
+in and some out.
+
+- **"Grams still to add" as a number: no.** It falls as the weight rises,
+  and a proportional figure cannot.
+- **"Grams still to add" as text: yes, if the name updates fast enough.**
+  The name is ours to set, so `ADD 37 g` can be re-sent as the weight moves.
+  Whether once or twice a second looks steady is the thing to try first.
+- **The step and its target as text: yes.** `WATER 100 g`, `FLOUR 100 g`,
+  `DISCARD TO 30 g`. Sent once a step; no speed question.
+- **Percent of target as the kcal figure: yes, with the scale tared.** Zero
+  the scale at the start of a pouring step (the host can), set calories per
+  100 g to 10000 / target, and the big kcal figure reads 0 to 100 as the pour
+  goes, 100.0 on target. Whether the arc around it fills with it is unknown.
+- **Side effects to weigh up.** The station works by subtracting the jar's
+  weight in software and never tares with the jar on; percent-of-target needs
+  the opposite. And the manual says a scale with a food selected stores each
+  measurement in its own memory (200 of them, oldest overwritten), which a
+  feed would fill with entries named `WATER 100 g`. The app has a switch for
+  that saving (`0x444C`); it was not touched.
+
+A sensible first use is the least ambitious: the step's name and target as
+text, sent once per step from the counter node, and cleared at the end.
+
 ## Tare
 
 Confirmed, both ways.
@@ -352,3 +476,4 @@ off.
 - The value layout in lb:oz and the four volume units.
 - Overload, low battery and charging status codes: none came up.
 - Whether the 300 s standby setting survives a battery change.
+- What the screen shows for a food set by the host: see "Display commands".
