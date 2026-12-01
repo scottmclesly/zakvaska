@@ -75,7 +75,11 @@ def snapshot(unit: str) -> dict[str, Any]:
     if session is not None:
         session.touch()
         view = session.view(weigh)
-    return {"scale": scale, "session": view}
+    on_reader = jar_ident.reader.current()
+    tag = None
+    if on_reader is not None:
+        tag = {"uid": on_reader.uid, "jar_id": on_reader.jar_id, "jar": on_reader.jar_name}
+    return {"scale": scale, "session": view, "tag": tag}
 
 
 def _chime_on(ctx: ViewContext) -> bool:
@@ -96,10 +100,9 @@ def pick(request: Request, ctx: Ctx):
     if station.current() is not None:
         return _see_other("/station/feed")
     who = jar_ident.identifier()
+    # A jar whose tag is on the reader is put first and marked; which way to
+    # feed it is still a person's choice, so nothing starts by itself.
     known = who.identified(ctx.session)
-    if known is not None and known.empty_weight_g is not None:
-        station.start(ctx.session, known)
-        return _see_other("/station/feed")
     jars = [
         {"jar": jar, "plan": _plan_text(station.plan_for(ctx.session, jar))}
         for jar in who.candidates(ctx.session)
@@ -108,7 +111,12 @@ def pick(request: Request, ctx: Ctx):
         request=request,
         ctx=ctx,
         name="station/pick.html",
-        context={"title": "Feeding station", "jars": jars, "initial": snapshot(ctx.weight_unit)},
+        context={
+            "title": "Feeding station",
+            "jars": jars,
+            "known_id": known.id if known is not None else None,
+            "initial": snapshot(ctx.weight_unit),
+        },
     )
 
 
@@ -126,7 +134,9 @@ def start(
     if mode == station.SAME and jar.empty_weight_g is None:
         # It cannot say what is in a jar it has never weighed empty.
         return _see_other(f"/jars/{jar.id}/station?weigh=1")
-    station.start(ctx.session, jar, mode=mode)
+    on_reader = jar_ident.reader.current()
+    by_tag = on_reader is not None and on_reader.jar_id == jar.id
+    station.start(ctx.session, jar, mode=mode, identified_by="tag" if by_tag else "hand")
     return _see_other("/station/feed")
 
 
@@ -343,5 +353,25 @@ def weigh_empty(ctx: Ctx, jar_id: int, for_type: Annotated[str | None, Form()] =
     # The first jar of its kind to be weighed tells the others where to start.
     if jar.jar_type is not None and (f.checkbox(for_type) or jar.jar_type.empty_g is None):
         jar.jar_type.empty_g = float(reading.g)
+    ctx.session.commit()
+    return _see_other(f"/jars/{jar.id}/station")
+
+
+@router.post("/jars/{jar_id}/station/tag")
+def give_tag(ctx: Ctx, jar_id: int, remove: Annotated[str | None, Form()] = None):
+    """Give the tag on the reader to this jar, or take this jar's tag away.
+
+    Like the empty weight, the tag is read here from what the reader last
+    said, not sent by the page.
+    """
+    jar = _load(ctx, jar_id)
+    if f.checkbox(remove):
+        jar_ident.unassign(ctx.session, jar)
+        ctx.session.commit()
+        return _see_other(f"/jars/{jar.id}/station")
+    on_reader = jar_ident.reader.current()
+    if on_reader is None:
+        raise HTTPException(status_code=409, detail="There is no tag on the reader.")
+    jar_ident.assign(ctx.session, jar, on_reader.uid)
     ctx.session.commit()
     return _see_other(f"/jars/{jar.id}/station")

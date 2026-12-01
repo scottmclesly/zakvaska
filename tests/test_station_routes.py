@@ -36,6 +36,7 @@ class Counter:
         self.scale = SimScale()
         self.tares = 0
         scale_live.hub._clock = lambda: self.t
+        jar_ident.reader._clock = lambda: self.t
 
     def run(self, seconds: float, dt: float = 0.2) -> None:
         for _ in range(round(seconds / dt)):
@@ -73,11 +74,14 @@ def _fresh_station():
 
     station.cancel()
     scale_live.hub.reset()
+    jar_ident.reader.reset()
     yield
     station.cancel()
     scale_live.hub.reset()
     scale_live.hub._clock = time.monotonic
-    jar_ident.use(jar_ident.PickByHand())
+    jar_ident.reader._clock = time.monotonic
+    jar_ident.use(jar_ident.ByTag())
+    jar_ident.reader.reset()
 
 
 @pytest.fixture
@@ -195,20 +199,6 @@ class TestPickingTheJar:
 
     def test_without_a_feed_the_flow_page_sends_you_to_pick(self, client):
         assert client.get("/station/feed", follow_redirects=False).headers["location"] == "/station"
-
-    def test_a_reader_that_knows_the_jar_skips_the_picking(self, client, jar):
-        """What an NFC reader will do: the interface is already there."""
-
-        class Tag:
-            def identified(self, session):
-                return session.get(Jar, jar.id)
-
-            def candidates(self, session):
-                return []
-
-        jar_ident.use(Tag())
-        assert client.get("/station", follow_redirects=False).headers["location"] == "/station/feed"
-        assert station.current().jar_id == jar.id
 
     def test_the_jar_page_offers_it(self, client, jar):
         page = client.get(f"/jars/{jar.id}").text
@@ -557,3 +547,195 @@ class TestIntoACleanJar:
     def test_an_unknown_way_is_refused(self, client, jar):
         answer = client.post("/station/start", data={"jar_id": jar.id, "mode": "sideways"})
         assert answer.status_code == 422
+
+
+TAG = "04a1b2c3d4e5f6"
+
+
+class TestTheTagEndpoint:
+    def test_a_tag_nobody_owns_is_held_and_named_to_no_jar(self, client):
+        answer = client.post("/api/sensors/tag", json={"uid": TAG})
+        assert answer.status_code == 200 and answer.json() == {"ok": True, "jar": None}
+        assert client.get("/api/station/state").json()["tag"] == {
+            "uid": TAG, "jar_id": None, "jar": None,
+        }
+
+    def test_a_jars_tag_names_the_jar(self, client, session, jar):
+        jar.nfc_uid = TAG
+        session.commit()
+        assert client.post("/api/sensors/tag", json={"uid": TAG}).json()["jar"] == "Old Rye"
+        assert client.get("/api/station/state").json()["tag"]["jar_id"] == jar.id
+
+    def test_it_is_tidied_as_it_comes_in(self, client):
+        client.post("/api/sensors/tag", json={"uid": "04:A1:B2:C3:D4:E5:F6"})
+        assert client.get("/api/station/state").json()["tag"]["uid"] == TAG
+
+    def test_leaving_clears_it(self, client):
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        client.post("/api/sensors/tag", json={"uid": TAG, "present": False})
+        assert client.get("/api/station/state").json()["tag"] is None
+
+    def test_another_tag_leaving_does_not_clear_this_one(self, client):
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        client.post("/api/sensors/tag", json={"uid": "deadbeef", "present": False})
+        assert client.get("/api/station/state").json()["tag"]["uid"] == TAG
+
+    def test_a_reader_gone_quiet_clears_whatever_was_on_it(self, client):
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        client.post("/api/sensors/tag", json={"present": False})
+        assert client.get("/api/station/state").json()["tag"] is None
+
+    def test_a_tag_not_heard_of_for_a_while_is_no_longer_believed(self, client, counter):
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        counter.t += 6
+        assert client.get("/api/station/state").json()["tag"] is not None
+        counter.t += 7
+        assert client.get("/api/station/state").json()["tag"] is None
+
+    def test_nothing_is_stored(self, client, session):
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        assert session.scalars(select(Jar)).all() == []
+        assert client.get("/api/sensors/scale/latest").json()["latest"] is None
+
+    @pytest.mark.parametrize(
+        "body", [{}, {"uid": ""}, {"uid": "xyz"}, {"uid": "04a1b"}, {"uid": 7},
+                 {"uid": "00" * 11}, {"uid": TAG, "present": "no"}, [TAG]],
+    )
+    def test_anything_else_is_refused(self, client, body):
+        assert client.post("/api/sensors/tag", json=body).status_code == 422
+
+
+class TestGivingAJarItsTag:
+    def test_the_tag_on_the_reader_becomes_the_jars(self, client, session, jar):
+        page = client.get(f"/jars/{jar.id}/station").text
+        assert "This jar has no tag yet" in page and "data-tag-button" in page
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        answer = client.post(f"/jars/{jar.id}/station/tag", follow_redirects=False)
+        assert answer.status_code == 303
+        session.expire_all()
+        assert session.get(Jar, jar.id).nfc_uid == TAG
+        assert TAG in client.get(f"/jars/{jar.id}/station").text
+        # and the reader, which was holding "a tag nobody owns", knows at once
+        assert client.get("/api/station/state").json()["tag"]["jar"] == "Old Rye"
+
+    def test_without_a_tag_on_the_reader_there_is_nothing_to_give(self, client, jar):
+        assert client.post(f"/jars/{jar.id}/station/tag").status_code == 409
+
+    def test_a_tag_marks_one_jar_so_it_moves(self, client, session, jar):
+        other = jar_service.create_jar(session, name="Rye DIY", origin=JarOrigin.HOMEMADE)
+        other.nfc_uid = TAG
+        session.commit()
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        client.post(f"/jars/{jar.id}/station/tag")
+        session.expire_all()
+        assert session.get(Jar, jar.id).nfc_uid == TAG
+        assert session.get(Jar, other.id).nfc_uid is None
+
+    def test_the_tag_can_be_taken_off(self, client, session, jar):
+        jar.nfc_uid = TAG
+        session.commit()
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        client.post(f"/jars/{jar.id}/station/tag", data={"remove": "on"})
+        session.expire_all()
+        assert session.get(Jar, jar.id).nfc_uid is None
+        assert client.get("/api/station/state").json()["tag"]["jar"] is None
+
+    def test_an_archived_jars_tag_identifies_nothing(self, client, session, jar):
+        jar.nfc_uid = TAG
+        jar.archived = True
+        session.commit()
+        assert client.post("/api/sensors/tag", json={"uid": TAG}).json()["jar"] is None
+
+
+class TestTheJarSaysWhichItIs:
+    def test_the_jar_on_the_reader_is_marked_on_the_picker(self, client, session, jar):
+        other = jar_service.create_jar(session, name="Rye DIY", origin=JarOrigin.HOMEMADE)
+        jar.nfc_uid = TAG
+        session.commit()
+        page = client.get("/station").text
+        assert 'data-here="1"' not in page
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        page = client.get("/station").text
+        assert f'data-jar="{jar.id}" data-here="1"' in page
+        assert f'data-jar="{other.id}" data-here' not in page
+        assert "On the reader" in page
+
+    def test_nothing_starts_by_itself_the_way_is_still_chosen(self, client, session, jar):
+        jar.nfc_uid = TAG
+        session.commit()
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        assert client.get("/station", follow_redirects=False).status_code == 200
+        assert station.current() is None
+
+    def test_a_feed_started_with_the_tag_on_the_reader_says_so(self, client, session, counter, jar):
+        jar.nfc_uid = TAG
+        session.commit()
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        feed(counter, jar)
+        counter.press("save")
+        session.expire_all()
+        log = json.loads(session.scalars(select(Feeding)).one().scale_log)
+        assert log["identified_by"] == "tag"
+
+    def test_and_one_picked_by_hand_says_that(self, client, session, counter, jar):
+        feed(counter, jar)
+        counter.press("save")
+        session.expire_all()
+        assert json.loads(session.scalars(select(Feeding)).one().scale_log)["identified_by"] == "hand"
+
+    def test_an_unknown_tag_is_pointed_out(self, client, jar):
+        assert "data-newtag hidden" in client.get("/station").text
+
+    def test_a_jar_already_on_the_scale_need_not_come_off(self, client, session, counter, jar):
+        """The jar went on to be read; the scale was at zero before it did."""
+        counter.run(2.0)
+        counter.scale.put(EMPTY + 180.0)
+        counter.run(2.0)
+        client.post("/station/start", data={"jar_id": jar.id})
+        counter.run(3.0)
+        view = client.get("/api/station/state").json()["session"]
+        assert view["step"] == "clear" and view["note"] == "Something is still on it."
+        assert view["buttons"] == [{"id": "skip_clear", "label": "The scale was at zero: carry on"}]
+        assert counter.press("skip_clear").status_code == 200
+        counter.until("discard")
+        view = client.get("/api/station/state").json()["session"]
+        assert view["sub"] == "180 g in the jar"
+        assert counter.tares == 0
+
+
+def test_the_nfc_migration_keeps_every_feeding(tmp_path):
+    import os
+    import sqlite3
+    import subprocess
+
+    from app.config import PROJECT_ROOT
+
+    env = {**os.environ, "ZAKVASKA_DATA_DIR": str(tmp_path)}
+
+    def alembic(*args: str) -> None:
+        done = subprocess.run(
+            [sys.executable, "-m", "alembic", *args],
+            cwd=PROJECT_ROOT, env=env, capture_output=True, text=True,
+        )
+        assert done.returncode == 0, done.stderr
+
+    def feedings() -> int:
+        with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
+            return conn.execute("SELECT count(*) FROM feeding").fetchone()[0]
+
+    alembic("upgrade", "6701e9a68e4f")  # the schema as 1.6.0 left it
+    with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute(
+            "INSERT INTO jar (id, name, origin, state, feed_interval_room_h,"
+            " feed_interval_fridge_h, is_control, archived, created_at)"
+            " VALUES (1, 'Old Rye', 'PURCHASED', 'ACTIVE', 12, 168, 0, 0, '2026-11-01 09:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO feeding (jar_id, fed_at, starter_g, flour_g, water_g, source, created_at)"
+            " VALUES (1, '2026-11-30 08:00:00', 30, 100, 100, 'manual', '2026-11-30 08:00:05')"
+        )
+    alembic("upgrade", "8b41c7d2a9e0")
+    assert feedings() == 1
+    alembic("downgrade", "6701e9a68e4f")
+    assert feedings() == 1

@@ -53,6 +53,7 @@ NOTES: dict[str, str] = {
 ACTIONS: dict[str, str] = {
     "accept": "Carry on with {have}",
     "accept_jar": "It is empty: {have}",
+    "skip_clear": "The scale was at zero: carry on",
     "done": "Done",
     "scale_flour": "Scale flour to {target}",
     "keep_flour": "Keep {target}",

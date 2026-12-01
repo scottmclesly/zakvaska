@@ -118,6 +118,11 @@ class Jar(Base):
     # The usual feed: how much starter is kept and how much water goes in.
     # The flours are rows of `jar_feed_flour`. Null means "as last time",
     # which is what the Fed-it form has always pre-filled.
+    # The NFC tag stuck to this jar, as the reader on the counter gives it:
+    # lower-case hex, no separators. It is how the feeding station knows
+    # which jar is on the scale without being told. One tag, one jar.
+    nfc_uid: Mapped[str | None] = mapped_column(String(32), index=True, unique=True)
+
     feed_keep_g: Mapped[float | None] = mapped_column(Float)
     feed_water_g: Mapped[float | None] = mapped_column(Float)
 

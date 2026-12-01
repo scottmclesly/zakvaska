@@ -202,6 +202,11 @@
   font: inherit;
 }
 .st-jar-card svg { width: min(100%, 9rem); height: auto; }
+/* The jar whose tag is on the reader comes first and says so. */
+.st-jar-here { display: none; color: var(--ok); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.st-jar-card[data-here="1"] { order: -1; border-color: var(--ok); box-shadow: 0 0 0 2px var(--ok); }
+.st-jar-card[data-here="1"] .st-jar-here { display: block; }
+.st-newtag[hidden] { display: none; }
 .st-jar-name { font-family: var(--display); font-size: var(--text-xl); font-weight: 700; }
 .st-jar-plan { font-variant-numeric: tabular-nums; }
 .st-jar-empty { color: var(--ink-soft); font-size: var(--text-sm); }
