@@ -126,6 +126,7 @@
     text("st-parts", summary.actual_parts ? "(" + summary.actual_parts + ")" : "");
     text("st-ratio-plan", summary.planned_ratio);
     text("st-total", summary.total);
+    text("st-clean", summary.clean_jar ? " · the clean jar weighs " + summary.clean_jar : "");
   }
 
   function drawSession(session, scale) {

@@ -187,8 +187,9 @@
 .st-pill { font-weight: 600; color: var(--ink); }
 .st-pill[data-link="live"] { color: var(--ok); }
 .st-jars { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--s-4); }
-.st-jar-form { display: contents; }
-.st-jar-button {
+.st-jar-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); margin-top: var(--s-2); width: 100%; }
+.st-jar-ways > * { flex: 1 1 7rem; }
+.st-jar-card {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -199,10 +200,8 @@
   background: var(--card);
   color: var(--ink);
   font: inherit;
-  cursor: pointer;
 }
-.st-jar-button:hover, .st-jar-button:focus-visible { border-color: var(--accent); }
-.st-jar-button svg { width: min(100%, 9rem); height: auto; }
+.st-jar-card svg { width: min(100%, 9rem); height: auto; }
 .st-jar-name { font-family: var(--display); font-size: var(--text-xl); font-weight: 700; }
 .st-jar-plan { font-variant-numeric: tabular-nums; }
 .st-jar-empty { color: var(--ink-soft); font-size: var(--text-sm); }

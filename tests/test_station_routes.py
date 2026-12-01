@@ -183,7 +183,8 @@ class TestPickingTheJar:
     def test_a_jar_never_weighed_goes_to_be_weighed(self, client, session):
         bare = jar_service.create_jar(session, name="New", origin=JarOrigin.HOMEMADE)
         session.commit()
-        assert "Weigh it empty first" in client.get("/station").text
+        page = client.get("/station").text
+        assert "Not weighed empty yet" in page and f'href="/jars/{bare.id}/station"' in page
         answer = client.post("/station/start", data={"jar_id": bare.id}, follow_redirects=False)
         assert answer.headers["location"] == f"/jars/{bare.id}/station?weigh=1"
         assert station.current() is None
@@ -211,7 +212,9 @@ class TestPickingTheJar:
 
     def test_the_jar_page_offers_it(self, client, jar):
         page = client.get(f"/jars/{jar.id}").text
-        assert 'action="/station/start"' in page and "Feed on the scale" in page
+        assert f'href="/jars/{jar.id}/station"' in page and "Feed on the scale" in page
+        ways = client.get(f"/jars/{jar.id}/station").text
+        assert 'name="mode" value="same"' in ways and 'name="mode" value="clean"' in ways
 
 
 class TestTheFlowPage:
@@ -402,3 +405,155 @@ class TestWeighingAJarEmpty:
         assert client.post(f"/jars/{jar.id}/station/weigh").status_code == 409
         counter.run(3.0)
         assert client.post(f"/jars/{jar.id}/station/weigh").status_code == 409
+
+
+class TestIntoACleanJar:
+    """The other way to feed: what is kept is spooned into a fresh jar."""
+
+    def clean_feed(self, counter: Counter, jar: Jar, clean_jar: float = 405.0) -> None:
+        answer = counter.client.post(
+            "/station/start", data={"jar_id": jar.id, "mode": "clean"}, follow_redirects=False
+        )
+        assert answer.headers["location"] == "/station/feed"
+        counter.until("jar_on")
+        counter.scale.put(clean_jar)
+        counter.until("starter")
+        counter.scale.add(30.0, over=2.0)
+        counter.until("water")
+        counter.scale.add(100.0, over=2.0)
+        counter.until("mix")
+        counter.press("done")
+        counter.run(1.5)
+        counter.scale.add(100.0, over=2.0)
+        counter.until("summary")
+
+    def test_both_ways_are_offered_for_each_jar(self, client, jar):
+        page = client.get("/station").text
+        assert 'name="mode" value="same"' in page and 'name="mode" value="clean"' in page
+        assert "Same jar" in page and "Clean jar" in page
+
+    def test_the_whole_way_through_and_saved(self, client, session, counter, jar):
+        self.clean_feed(counter, jar)
+        view = client.get("/api/station/state").json()["session"]
+        assert view["mode"] == "clean"
+        assert view["summary"]["rows"][0] == {"what": "Starter in", "planned": "30 g", "actual": "30 g"}
+        assert view["summary"]["actual_ratio"] == "30 : 100 : 100"
+        assert view["summary"]["clean_jar"] == "405 g"
+
+        assert counter.press("save").status_code == 200
+        session.expire_all()
+        feeding = session.scalars(select(Feeding)).one()
+        assert (feeding.starter_g, feeding.flour_g, feeding.water_g) == (30.0, 100.0, 100.0)
+        assert feeding.source == "scale" and feeding.fresh_jar
+        log = json.loads(feeding.scale_log)
+        assert log["mode"] == "clean" and log["empty_g"] == 405.0
+        assert log["readings"] == {
+            "clean_jar": 405.0, "after_starter": 435.0, "after_water": 535.0, "after_flour_1": 635.0,
+        }
+
+    def test_the_clean_jars_weight_becomes_the_jars(self, client, session, counter, jar):
+        assert jar.empty_weight_g == EMPTY
+        self.clean_feed(counter, jar, clean_jar=405.0)
+        counter.press("save")
+        session.expire_all()
+        assert session.get(Jar, jar.id).empty_g == 405.0
+
+    def test_cancelling_leaves_the_jars_weight_alone(self, client, session, counter, jar):
+        self.clean_feed(counter, jar, clean_jar=405.0)
+        client.post("/station/cancel")
+        session.expire_all()
+        assert session.get(Jar, jar.id).empty_g == EMPTY
+        assert session.scalars(select(Feeding)).all() == []
+
+    def test_it_needs_no_weighing_first(self, client, session, counter):
+        bare = jar_service.create_jar(session, name="New", origin=JarOrigin.HOMEMADE)
+        bare.feed_keep_g, bare.feed_water_g = 30.0, 100.0
+        bare.feed_flours = [JarFeedFlour(position=0, flour_type="rye", grams=100.0)]
+        session.commit()
+        assert bare.empty_weight_g is None
+        self.clean_feed(counter, bare, clean_jar=398.0)
+        assert counter.press("save").status_code == 200
+        session.expire_all()
+        assert session.get(Jar, bare.id).empty_g == 398.0
+
+    def test_the_card_says_clean_jar_and_starter(self, client, counter, jar):
+        client.post("/station/start", data={"jar_id": jar.id, "mode": "clean"})
+        counter.until("jar_on")
+        view = client.get("/api/station/state").json()["session"]
+        assert view["name"] == "Clean jar on"
+        assert view["steps"] == ["clear", "jar_on", "starter", "water", "mix", "flour", "summary"]
+        counter.scale.put(405.0)
+        counter.until("starter")
+        view = client.get("/api/station/state").json()["session"]
+        assert view["name"] == "Starter" and view["number"] == 3
+        assert view["lead"] == "Spoon in 30 g of starter from the old jar."
+        assert view["big"] == "0 g" and view["big_label"] == "of 30 g"
+        page = client.get("/station/feed").text
+        assert 'data-art="starter"' in page and 'data-dot="starter"' in page
+        assert 'data-dot="discard"' not in page
+
+    def test_the_old_full_jar_put_on_by_habit_is_questioned(self, client, counter, jar):
+        client.post("/station/start", data={"jar_id": jar.id, "mode": "clean"})
+        counter.until("jar_on")
+        counter.scale.put(EMPTY + 180.0)             # not a clean jar
+        counter.run(4.0)
+        view = client.get("/api/station/state").json()["session"]
+        assert view["step"] == "jar_on"
+        assert view["note"] == "Old Rye weighs about 412 g empty. Is this one empty?"
+        assert view["buttons"] == [{"id": "accept_jar", "label": "It is empty: 592 g"}]
+        counter.scale.put(405.0)                     # the right one
+        counter.until("starter")
+
+    def test_a_heavier_jar_can_be_insisted_on(self, client, counter, jar):
+        client.post("/station/start", data={"jar_id": jar.id, "mode": "clean"})
+        counter.until("jar_on")
+        counter.scale.put(470.0)
+        counter.run(4.0)
+        assert counter.press("accept_jar").status_code == 200
+        view = client.get("/api/station/state").json()["session"]
+        assert view["step"] == "starter" and view["empty_g"] == 470.0
+
+    def test_too_much_starter_waits_for_a_spoonful_back_or_a_yes(self, client, counter, jar):
+        client.post("/station/start", data={"jar_id": jar.id, "mode": "clean"})
+        counter.until("jar_on")
+        counter.scale.put(405.0)
+        counter.until("starter")
+        counter.scale.add(41.0, over=1.0)
+        counter.run(4.0)
+        view = client.get("/api/station/state").json()["session"]
+        assert view["step"] == "starter" and view["note"] == "Over by 11 g."
+        assert view["gauge"]["zone"] == "over"
+        assert view["buttons"] == [{"id": "accept", "label": "Carry on with 41 g"}]
+        counter.scale.add(-10.0, over=1.0)           # a spoonful back out
+        counter.until("water")
+        assert client.get("/api/station/state").json()["session"]["step"] == "water"
+
+    def test_lifting_the_clean_jar_pauses(self, client, counter, jar):
+        client.post("/station/start", data={"jar_id": jar.id, "mode": "clean"})
+        counter.until("jar_on")
+        counter.scale.put(405.0)
+        counter.until("starter")
+        counter.scale.add(15.0, over=1.0)
+        counter.run(2.0)
+        counter.scale.lift()
+        counter.run(2.0)
+        assert client.get("/api/station/state").json()["session"]["paused"]
+        counter.scale.put(420.0)
+        counter.run(2.0)
+        view = client.get("/api/station/state").json()["session"]
+        assert not view["paused"] and view["big"] == "15 g"
+
+    def test_the_jars_page_says_it_went_into_a_clean_jar(self, client, counter, jar):
+        self.clean_feed(counter, jar)
+        counter.press("save")
+        assert "into a clean jar" in client.get(f"/jars/{jar.id}").text
+
+    def test_a_same_jar_feed_does_not_say_so(self, client, counter, jar):
+        feed(counter, jar)
+        counter.press("save")
+        page = client.get(f"/jars/{jar.id}").text
+        assert "weighed" in page and "into a clean jar" not in page
+
+    def test_an_unknown_way_is_refused(self, client, jar):
+        answer = client.post("/station/start", data={"jar_id": jar.id, "mode": "sideways"})
+        assert answer.status_code == 422

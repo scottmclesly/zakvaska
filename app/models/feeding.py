@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -65,6 +66,20 @@ class Feeding(Base):
     created_at = created_at_column()
 
     jar: Mapped[Jar] = relationship(back_populates="feedings")
+
+    @property
+    def fresh_jar(self) -> bool:
+        """True for a feed that moved the starter into a clean jar.
+
+        Read from `scale_log`, which is the only place it is written: only
+        the feeding station knows which way a feed was done.
+        """
+        if not self.scale_log:
+            return False
+        try:
+            return json.loads(self.scale_log).get("mode") == "clean"
+        except (ValueError, AttributeError):
+            return False
 
     def __repr__(self) -> str:
         return (

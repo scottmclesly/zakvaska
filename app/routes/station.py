@@ -113,12 +113,20 @@ def pick(request: Request, ctx: Ctx):
 
 
 @router.post("/station/start")
-def start(ctx: Ctx, jar_id: Annotated[int, Form()]):
+def start(
+    ctx: Ctx,
+    jar_id: Annotated[int, Form()],
+    mode: Annotated[str, Form()] = station.SAME,
+):
+    """Begin a feed: in the jar the starter is in (`same`), or into a clean
+    one (`clean`), which is weighed as it goes on and needs nothing first."""
     jar = _load(ctx, jar_id)
-    if jar.empty_weight_g is None:
+    if mode not in (station.SAME, station.CLEAN):
+        raise HTTPException(status_code=422, detail="No such way to feed.")
+    if mode == station.SAME and jar.empty_weight_g is None:
         # It cannot say what is in a jar it has never weighed empty.
         return _see_other(f"/jars/{jar.id}/station?weigh=1")
-    station.start(ctx.session, jar)
+    station.start(ctx.session, jar, mode=mode)
     return _see_other("/station/feed")
 
 
@@ -135,7 +143,9 @@ def feed(request: Request, ctx: Ctx):
             "title": f"Feeding {session.jar_name}",
             "initial": snapshot(ctx.weight_unit),
             "chime": _chime_on(ctx),
-            "steps": [step.value for step in station.ORDER],
+            "steps": [step.value for step in session.order],
+            # Every card either way of feeding can show.
+            "arts": ["clear", "jar_on", "discard", "starter", "water", "mix", "flour", "summary"],
             "mix_hints": ctx_hints(ctx, "station.mix"),
             "flour_hints": ctx_hints(ctx, "station.flour"),
         },

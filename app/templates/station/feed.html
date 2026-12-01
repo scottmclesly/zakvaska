@@ -29,7 +29,7 @@
   <div class="st-stage">
     <section class="st-card" aria-live="polite">
       <div class="st-art">
-        {%- for step in steps %}
+        {%- for step in arts %}
         <div data-art="{{ step }}" hidden>{% include "partials/station/" ~ step ~ ".html" %}</div>
         {%- endfor %}
       </div>
@@ -61,7 +61,7 @@
         <tbody id="st-rows"></tbody>
       </table>
       <p class="st-ratio">Ratio <strong id="st-ratio"></strong> <span id="st-parts"></span></p>
-      <p class="st-ratio-plan">planned <span id="st-ratio-plan"></span> · <span id="st-total"></span> in the jar</p>
+      <p class="st-ratio-plan">planned <span id="st-ratio-plan"></span> · <span id="st-total"></span> in the jar<span id="st-clean"></span></p>
     </section>
   </div>
 

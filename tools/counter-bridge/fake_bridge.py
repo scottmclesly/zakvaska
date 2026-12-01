@@ -15,7 +15,7 @@ For trying the station, and for showing it, with no scale on the counter.
     python fake_bridge.py --hold water --hold-after 1   # ... after the first part of the pour
     python fake_bridge.py --press               # also press Done and Save
 
-Start it, then pick a jar on /station. Without --press, Mix's "Done" and the
+Start it, then pick a jar on /station, either way (same jar or clean jar). Without --press, Mix's "Done" and the
 final "Save" are yours to tap. Needs nothing but Python.
 """
 from __future__ import annotations
@@ -90,7 +90,16 @@ class Baker:
                 scale.lift()
         elif name == "jar_on":
             if self.once("put"):
-                scale.put(session["empty_g"] + args.contents, over=0.6)
+                if session.get("mode") == "clean":
+                    scale.put(args.clean_jar, over=0.6)       # empty: just the jar
+                else:
+                    scale.put(session["empty_g"] + args.contents, over=0.6)
+        elif name == "starter":
+            if self.once("spoon-a"):
+                scale.add(session["target_g"] * 0.6, over=2.0)
+                self.wait_until = scale.t + 3.0
+            elif self.once("spoon-b"):
+                scale.add(session["target_g"] * 0.4 + args.discard_miss, over=2.0)
         elif name == "discard":
             if self.once("lift"):
                 scale.lift()
@@ -150,6 +159,7 @@ class Baker:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default="http://127.0.0.1:8420")
+    ap.add_argument("--clean-jar", type=float, default=405.0, help="what the clean jar weighs, for a clean-jar feed")
     ap.add_argument("--contents", type=float, default=180.0, help="starter in the jar to begin with")
     ap.add_argument("--discard-miss", type=float, default=1.0, help="grams left over the keep amount")
     ap.add_argument("--overshoot", type=float, default=0.0, help="grams of water too many")

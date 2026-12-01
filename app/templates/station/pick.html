@@ -10,27 +10,38 @@
 {% block content %}
 <div id="station" data-mode="watch">
   <h1 class="section-title">Feeding station</h1>
-  <p class="muted">Pick the jar you are feeding. The scale does the rest:
+  <p class="muted">Pick the jar you are feeding, and how: discarding from the <strong>same jar</strong>,
+    or moving what you keep into a <strong>clean jar</strong>. The scale does the rest:
     <span class="st-pill" data-scale-pill></span></p>
 
   {% if jars %}
   <div class="st-jars">
     {%- for item in jars %}
     {%- set jar = item.jar %}
-    <form method="post" action="/station/start" class="st-jar-form">
+    {#- Two ways to feed, so two buttons a jar. In the same jar, starter is
+        taken out until what is kept is left. Into a clean jar, what is kept
+        is spooned in; the clean jar is weighed as it goes on, so that way
+        works for a jar that has never been weighed. -#}
+    <form method="post" action="/station/start" class="st-jar-card">
       <input type="hidden" name="jar_id" value="{{ jar.id }}">
-      <button class="st-jar-button" type="submit">
-        {% with art_class = "jar-art-lg", with_label = false %}
-          {% include "partials/jar_art.html" %}
-        {% endwith %}
-        <span class="st-jar-name">{{ jar.name }}</span>
-        <span class="st-jar-plan">{{ item.plan }}</span>
+      {% with art_class = "jar-art-lg", with_label = false %}
+        {% include "partials/jar_art.html" %}
+      {% endwith %}
+      <span class="st-jar-name">{{ jar.name }}</span>
+      <span class="st-jar-plan">{{ item.plan }}</span>
+      {%- if jar.empty_weight_g is none %}
+      <span class="st-jar-todo">Not weighed empty yet</span>
+      {%- else %}
+      <span class="st-jar-empty">jar {{ jar.empty_weight_g | weigh_total(weight_unit) }} empty</span>
+      {%- endif %}
+      <span class="st-jar-ways">
         {%- if jar.empty_weight_g is none %}
-        <span class="st-jar-todo">Weigh it empty first</span>
+        <a class="btn btn-secondary" href="/jars/{{ jar.id }}/station">Weigh it empty</a>
         {%- else %}
-        <span class="st-jar-empty">jar {{ jar.empty_weight_g | weigh_total(weight_unit) }} empty</span>
+        <button class="btn" type="submit" name="mode" value="same">Same jar</button>
         {%- endif %}
-      </button>
+        <button class="btn{% if jar.empty_weight_g is not none %} btn-secondary{% endif %}" type="submit" name="mode" value="clean">Clean jar</button>
+      </span>
     </form>
     {%- endfor %}
   </div>

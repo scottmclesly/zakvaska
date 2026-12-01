@@ -7,6 +7,25 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.6.0] - 2026-11-30
+
+The feeding station can move a starter into a clean jar.
+
+### New
+
+- **Two ways to feed at the station.** *Same jar* is the feed as it was:
+  take starter out until what you keep is left. *Clean jar* is the other
+  habit: put a clean, empty jar on the scale and spoon what you keep into
+  it from the old one, then water, mix and flour as before. Each jar on the
+  station's first screen now has a button for each.
+- **A clean jar is weighed as it goes on**, so that way needs no weighing
+  beforehand, and the jar's empty weight is updated to the new jar when the
+  feed is saved. If what goes on is much heavier than the jar is known to
+  weigh empty (the old, full jar, put on by habit) it asks before taking
+  it.
+- **The jar's page says how a feed was done:** "weighed" for a feed from
+  the station, and "into a clean jar" when it moved.
+
 ## [1.5.0] - 2026-11-30
 
 A feeding station: feed a jar on the kitchen scale, one step at a time,

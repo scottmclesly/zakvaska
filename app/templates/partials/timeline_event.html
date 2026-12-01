@@ -17,6 +17,8 @@
         {{ feeding.flour_g | weigh(weight_unit, feeding.flour_type or jar.flour_type or "flour", "flour") }} flour ·
         {{ feeding.water_g | weigh(weight_unit, "water", "water") }} water
         {%- if feeding.flour_type %} · {{ feeding.flour_type }}{% endif %}
+        {%- if feeding.source == "scale" %} · weighed{% endif %}
+        {%- if feeding.fresh_jar %} · into a clean jar{% endif %}
       </p>
       <p class="timeline-facts muted">
         {{ event.detail.hydration_pct | percent }} hydration ·
