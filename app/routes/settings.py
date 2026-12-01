@@ -55,7 +55,9 @@ def _push_context(ctx: ViewContext) -> dict:
     """What the phone section shows. The token is not in it: the page says
     only whether one is saved."""
     cfg = push_service.config(ctx.session)
-    grid = qr.matrix(cfg.app_link) if cfg.topic else None
+    # The QR holds the plain https address. An iPhone's camera reads an
+    # `ntfy://` address as "No data"; only Android's ntfy app answers to it.
+    grid = qr.matrix(cfg.publish_url) if cfg.topic else None
     path, side = qr.svg_path(grid) if grid else ("", 0)
     return {
         "enabled": cfg.enabled,
@@ -66,6 +68,8 @@ def _push_context(ctx: ViewContext) -> dict:
         "has_token": cfg.has_token,
         "base_url": cfg.base_url,
         "app_link": cfg.app_link if cfg.topic else "",
+        # The ntfy app has to be told the server only when it is not its own.
+        "own_server": cfg.server != push_service.DEFAULT_SERVER,
         "web_link": cfg.publish_url if cfg.topic else "",
         "qr_path": path,
         "qr_side": side,

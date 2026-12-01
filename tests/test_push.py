@@ -377,6 +377,10 @@ def test_saving_round_trips_and_shows_the_qr_and_links(client, session):
 
     page = client.get("/settings").text
     assert 'class="qr"' in page
+    # The bare name is what the ntfy app asks for, so it is shown on its own.
+    assert f"<code>{TOPIC}</code>" in page
+    # Not the public server, so the app has to be told which.
+    assert "Use another server" in page
     assert f"ntfy://ntfy.example/{TOPIC}" in page
     assert f"https://ntfy.example/{TOPIC}" in page
     assert "Send test" in page
@@ -515,3 +519,21 @@ def test_too_long_for_a_qr_is_no_qr_and_the_page_still_opens(client, session):
     assert page.status_code == 200
     assert 'class="qr"' not in page.text
     assert "Send test" in page.text
+
+
+def test_the_qr_holds_the_https_address_not_the_app_link(client, session):
+    # An iPhone's camera reads an ntfy:// QR as "No data".
+    configure(session)
+    cfg = push.config(session)
+    path, _ = qr.svg_path(qr.matrix(cfg.publish_url))
+
+    page = client.get("/settings").text
+
+    assert cfg.publish_url.startswith("https://")
+    assert f'd="{path}"' in page
+
+
+def test_the_public_server_needs_no_server_step(client, session):
+    configure(session, push_server=push.DEFAULT_SERVER)
+
+    assert "Use another server" not in client.get("/settings").text

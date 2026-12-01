@@ -409,7 +409,7 @@
   <div class="push-subscribe">
     {% if push.qr_path %}
     <svg class="qr" viewBox="0 0 {{ push.qr_side }} {{ push.qr_side }}" role="img"
-         aria-label="QR code that subscribes the ntfy app to this topic"
+         aria-label="QR code for this topic's address"
          shape-rendering="crispEdges">
       <rect class="qr-paper" width="{{ push.qr_side }}" height="{{ push.qr_side }}"/>
       <path class="qr-ink" d="{{ push.qr_path }}"/>
@@ -417,11 +417,25 @@
     {% endif %}
     <div class="push-links">
       <p class="small">
-        Scan with the phone's camera once the ntfy app is installed, or open
-        one of these on the phone:
+        In the ntfy app, tap <strong>+</strong> and type or paste the topic
+        name, just the name:
       </p>
-      <p class="small"><a href="{{ push.app_link }}"><code>{{ push.app_link }}</code></a></p>
-      <p class="small"><a href="{{ push.web_link }}" target="_blank" rel="noopener"><code>{{ push.web_link }}</code></a></p>
+      <p class="push-topic"><code>{{ push.topic }}</code></p>
+      {% if push.own_server %}
+      <p class="small">
+        Turn on <strong>Use another server</strong> there and give it
+        <code>{{ push.server }}</code>.
+      </p>
+      {% endif %}
+      <p class="small muted">
+        The QR code opens the topic's page on the phone, to copy the name
+        from or to read notifications in the browser:
+        <a href="{{ push.web_link }}" target="_blank" rel="noopener"><code>{{ push.web_link }}</code></a>
+      </p>
+      <p class="small muted">
+        On Android the app also opens straight from
+        <a href="{{ push.app_link }}"><code>{{ push.app_link }}</code></a>
+      </p>
       <form method="post" action="/settings/push/test"
             hx-post="/settings/push/test" hx-target="#push-test" hx-swap="innerHTML">
         <button class="btn btn-secondary" type="submit">Send test</button>
@@ -433,8 +447,8 @@
   </div>
   {% else %}
   <p class="muted small push-subscribe">
-    Save a topic and a QR code for the phone appears here, with a button to
-    send a test.
+    Save a topic and how to subscribe the phone appears here, with a button
+    to send a test.
   </p>
   {% endif %}
   </div>
