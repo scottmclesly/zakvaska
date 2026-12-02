@@ -372,3 +372,55 @@ class TestPairingsStayOnThisMachine:
         assert manifest.tables["device"] == 0 and manifest.tables["pair_token"] == 0
         backup.restore(session, path, keep_copy=False)
         assert devices.device_for(session, cookie) is not None
+
+
+class TestWhatAPhoneIsOffered:
+    """A paired phone is never served Settings, so no page sends it there:
+    the header's fourth place is Supplies, with the camera to scan by."""
+
+    def page(self, door, cookie, path):
+        answer = ask(door, "GET", path, headers=as_phone(cookie))
+        assert answer["status"] == 200, path
+        return answer["body"].decode()
+
+    def test_the_header_leads_to_supplies_not_settings(self, door, cookie):
+        for path in ("/", "/recipes", "/bakes", "/supplies"):
+            page = self.page(door, cookie, path)
+            assert '<span>Supplies</span>' in page and 'href="/supplies"' in page, path
+            assert 'href="/settings' not in page, path
+
+    def test_supplies_has_no_tab_it_cannot_open(self, door, cookie):
+        page = self.page(door, cookie, "/supplies")
+        assert "<h1>Supplies</h1>" in page and 'href="/equipment"' in page
+        for closed in ("/settings/devices", "/settings/connections", "/backup"):
+            assert f'href="{closed}"' not in page
+
+    def test_scanning_with_the_camera_is_the_first_thing_on_it(self, door, cookie):
+        page = self.page(door, cookie, "/supplies")
+        assert "Scan a barcode" in page and 'capture="environment"' in page
+        assert page.index("Scan a barcode") < page.index('name="code"')
+        assert "autofocus" not in page          # no keyboard over the camera button
+
+    def test_a_photo_sent_from_the_phone_is_read(self, door, session, cookie):
+        from pathlib import Path
+
+        picture = (Path(__file__).parent / "fixtures" / "barcode-upc-a.jpg").read_bytes()
+        boundary = "zk"
+        body = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="b.jpg"\r\n'
+            "Content-Type: image/jpeg\r\n\r\n"
+        ).encode() + picture + f"\r\n--{boundary}--\r\n".encode()
+        answer = ask(door, "POST", "/supplies/scan", body=body, headers=as_phone(
+            cookie, **SAME, **{"Content-Type": f"multipart/form-data; boundary={boundary}",
+                               "Content-Length": str(len(body))}))
+        assert answer["status"] == 200
+        assert b'value="0039978003867"' in answer["body"] and b"New supply" in answer["body"]
+
+    def test_the_refusal_points_at_what_a_phone_can_do(self, door, cookie):
+        answer = ask(door, "GET", "/settings", headers=as_phone(cookie))
+        assert answer["status"] == 403 and b"href='/supplies'" in answer["body"]
+
+    def test_at_the_notebook_itself_settings_is_where_it_was(self, client):
+        page = client.get("/").text
+        assert 'href="/settings"' in page and "<span>Settings</span>" in page
+        assert 'aria-current="page">Supplies' in client.get("/supplies").text

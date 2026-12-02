@@ -209,7 +209,8 @@ _FORBIDDEN = (
     b"<title>Not from a phone</title><body style='font:16px system-ui;margin:2rem;max-width:32rem'>"
     b"<h1 style='font-size:1.25rem'>That is done at the notebook itself</h1>"
     b"<p>Settings, backups and the nodes are changed on the computer Zakvaska runs on, "
-    b"not from a phone.</p><p><a href='/'>Back to the jars</a></p>"
+    b"not from a phone.</p><p><a href='/supplies'>Supplies and barcode scanning</a> "
+    b"&middot; <a href='/'>Back to the jars</a></p>"
 )
 _TOO_FAST = b'{"detail":"Too many tries. Wait a few minutes."}'
 

@@ -1,6 +1,19 @@
 {# The pages of Settings, as tabs. Expects `tab`: "general", "connections",
    "devices", "supplies", "equipment" or "backup". Each is its own address — a tab here is a link, not a
    script — so either can be bookmarked and the back button works. #}
+{%- if on_phone(request) %}
+{#- A paired phone has the two tabs it is served, and no Settings to be a
+    tab of: the rest stays on the computer the notebook runs on. -#}
+<section class="hero">
+  <h1>{{ "Supplies" if tab == "supplies" else "Equipment" }}</h1>
+</section>
+<nav class="tabs" aria-label="Kitchen">
+  <a class="tab{% if tab == 'supplies' %} is-current{% endif %}" href="/supplies"
+     {%- if tab == 'supplies' %} aria-current="page"{% endif %}>Supplies</a>
+  <a class="tab{% if tab == 'equipment' %} is-current{% endif %}" href="/equipment"
+     {%- if tab == 'equipment' %} aria-current="page"{% endif %}>Equipment</a>
+</nav>
+{%- else %}
 <section class="hero">
   <h1>Settings</h1>
 </section>
@@ -18,3 +31,4 @@
   <a class="tab{% if tab == 'backup' %} is-current{% endif %}" href="/backup"
      {%- if tab == 'backup' %} aria-current="page"{% endif %}>Backup</a>
 </nav>
+{%- endif %}
