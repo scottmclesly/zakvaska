@@ -155,7 +155,8 @@ def start(
     on_reader = jar_ident.reader.jar()
     by_tag = on_reader is not None and on_reader.jar_id == jar.id
     feed = station.start(ctx.session, jar, mode=mode, identified_by="tag" if by_tag else "hand")
-    feed.see_jar(on_reader)  # picked one jar with another on the reader
+    # Picked one jar with another on the reader, or just off it.
+    feed.see_jar(on_reader or jar_ident.reader.recent_tap(station.JAR_TAP_S))
     return _see_other("/station/feed")
 
 

@@ -42,14 +42,18 @@ firmware.
   and before the summary. Both mixes call you with three notes when they
   come up, and call again every twenty seconds while the jar just sits
   there.
-- **Hands full of flour? Press the scale twice.** At the two mixes and at
-  the summary, two short presses on the scale are the button on the card:
+- **Hands full of flour? Tap the scale twice.** At the two mixes and at
+  the summary, two quick taps on the scale are the button on the card:
   Done, or Save. Two ticks say it was taken. Let the scale sit still for a
   moment first.
 - **Save is the end of a feed.** Saving goes straight to the jar's page.
-- **The wrong jar stops the feed.** Another jar's tag on the reader during
-  a feed turns the whole screen red, sounds an alarm and holds everything
-  until that jar is taken away, or you say it is the right one after all.
+- **The wrong jar stops the feed.** Another jar's tag tapped during a feed,
+  or in the minute before you picked a different jar, turns the whole
+  screen red, sounds an alarm and holds everything until the right jar is
+  tapped, or you say it is the right one after all.
+- **Settings has a Connections tab.** Phone notifications, the nodes on
+  your network and the counter node live there; General keeps the rest, in
+  even rows.
 - **A jar's tag opens its page.** Tap a jar on the reader when nothing is
   being fed and the page on screen goes to that jar.
 

@@ -286,7 +286,7 @@ class TestTheCard:
     def test_unpair_without_scripting_comes_back_to_the_page(self, client, session, bridge):
         row = bridges.paired(session)[0]
         response = client.post(f"/settings/node/bridges/{row.id}/unpair", follow_redirects=False)
-        assert (response.status_code, response.headers["location"]) == (303, "/settings#node")
+        assert (response.status_code, response.headers["location"]) == (303, "/settings/connections#node")
 
 
 class TestTheBridgeThatWasAlreadyRunning:

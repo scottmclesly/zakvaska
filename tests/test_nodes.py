@@ -595,7 +595,7 @@ class TestTheCard:
 
         monkeypatch.setattr(nodes, "usb_ports", never)
 
-        page = client.get("/settings").text
+        page = client.get("/settings/connections").text
 
         assert 'hx-get="/settings/node"' in page and "Counter node" in page
         assert "node_web.js" in page
@@ -704,7 +704,7 @@ class TestTheCard:
 
     def test_without_scripting_a_button_comes_back_to_the_page(self, client, board):
         response = client.post("/settings/node/connect", follow_redirects=False)
-        assert (response.status_code, response.headers["location"]) == (303, "/settings#node")
+        assert (response.status_code, response.headers["location"]) == (303, "/settings/connections#node")
 
     def test_an_install_that_cannot_see_usb_says_so(self, client, kit, monkeypatch):
         def missing():
@@ -785,7 +785,7 @@ class TestConsent:
         assert board.heard == [] and not lan.wanted(session)
 
     def test_the_settings_switch_says_what_it_is_for(self, client, session, closed):
-        page = client.get("/settings").text
+        page = client.get("/settings/connections").text
 
         assert "Let paired nodes reach Zakvaska over this network" in page
         assert "the notebook's pages are not served" in page
@@ -794,7 +794,7 @@ class TestConsent:
 
         client.post("/settings/lan", data={"enabled": "1"})
         assert closed == [1] and settings_store.get_setting(session, lan.KEY) == "1"
-        assert "Answering paired nodes</strong> on port 8421" in client.get("/settings").text
+        assert "Answering paired nodes</strong> on port 8421" in client.get("/settings/connections").text
 
 
 class TestFromTheBrowser:

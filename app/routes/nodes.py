@@ -110,7 +110,7 @@ def _back(request: Request, ctx: ViewContext):
     scripting."""
     if request.headers.get("HX-Request"):
         return _card(request, ctx)
-    return RedirectResponse("/settings#node", status_code=303)
+    return RedirectResponse("/settings/connections#node", status_code=303)
 
 
 @router.get("/settings/node", response_class=HTMLResponse)
@@ -181,7 +181,7 @@ def save_lan(ctx: Ctx, enabled: Annotated[str | None, Form()] = None) -> Redirec
         lan.switch(ctx.session, f.checkbox(enabled))
     except lan.LanError:
         pass  # kept as the status's `error`, which the card shows
-    return RedirectResponse("/settings#network", status_code=303)
+    return RedirectResponse("/settings/connections#network", status_code=303)
 
 
 # --- bridges -----------------------------------------------------------------------

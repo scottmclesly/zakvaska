@@ -126,6 +126,15 @@ def settings_page(request: Request, ctx: Ctx) -> HTMLResponse:
     )
 
 
+@router.get("/connections", response_class=HTMLResponse)
+def connections_page(request: Request, ctx: Ctx) -> HTMLResponse:
+    """The phone, the network door and the counter node: its own tab."""
+    return render(
+        request=request, ctx=ctx, name="settings/connections.html",
+        context=_page_context(ctx),
+    )
+
+
 # --- Display units ------------------------------------------------------
 
 
@@ -376,7 +385,7 @@ def save_push(
 
     if errors:
         return render(
-            request=request, ctx=ctx, name="settings/index.html",
+            request=request, ctx=ctx, name="settings/connections.html",
             context=_page_context(ctx, errors), status_code=400,
         )
 
@@ -388,7 +397,7 @@ def save_push(
     for key, value in cleaned.items():
         settings_store.set_setting(ctx.session, key, value)
     ctx.session.commit()
-    return _see_other("/settings#phone")
+    return _see_other("/settings/connections#phone")
 
 
 @router.post("/push/test", response_class=HTMLResponse)
@@ -415,7 +424,7 @@ def test_push(request: Request, ctx: Ctx) -> HTMLResponse:
     context = _page_context(ctx)
     context["push_test"] = outcome
     return render(
-        request=request, ctx=ctx, name="settings/index.html", context=context,
+        request=request, ctx=ctx, name="settings/connections.html", context=context,
     )
 
 

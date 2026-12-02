@@ -98,12 +98,22 @@ class Hub:
             self._ack_listeners: list[Callable[[str, bool], None]] = []
 
     # --- in ------------------------------------------------------------
-    def publish(self, g: float, stable: bool) -> Reading | None:
-        """One live reading from the scale. Returns it, or None if dropped."""
+    def publish(self, g: float, stable: bool, ago: float = 0.0) -> Reading | None:
+        """One live reading from the scale. Returns it, or None if dropped.
+
+        `ago` is how long before now it was taken. A node on Wi-Fi posts
+        several readings at once, a fraction of a second apart by its own
+        clock; taken as all arriving this instant, every one but the first
+        was dropped as a flood, and a tap on the scale between two posts
+        was never seen.
+        """
         with self._lock:
             now = self._clock()
             self._bridge_seen = now
             last = self._reading
+            now -= min(max(ago, 0.0), STALE_S)
+            if last is not None and now < last.at:
+                now = last.at  # never backwards; too close is dropped below
             if last is not None and now - last.at < MIN_INTERVAL_S:
                 return None
             if last is None or now - last.at > STALE_S:

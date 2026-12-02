@@ -1467,15 +1467,32 @@ class TestTheWrongJarOnTheCounter:
         assert view["note"] == "Wrong jar. That is Soviet. This feed is for Old Rye."
         assert [b["label"] for b in view["buttons"]] == ["It is Old Rye: carry on"]
 
-    def test_taking_it_away_carries_on(self, client, counter, jar, other):
+    def test_a_tap_is_a_moment_and_the_stop_outlasts_it(self, client, session, counter, jar, other):
+        jar.nfc_uid = TAG
+        session.commit()
         client.post("/station/start", data={"jar_id": jar.id})
         counter.until("jar_on")
         client.post("/api/sensors/tag", json={"uid": self.OTHER})
+        client.post("/api/sensors/tag", json={"uid": self.OTHER, "present": False})
         counter.scale.put(EMPTY + 180.0)
         counter.run(3.0)
-        client.post("/api/sensors/tag", json={"uid": self.OTHER, "present": False})
+        assert counter.view()["blocked"] and counter.step() == "jar_on"
+        client.post("/api/sensors/tag", json={"uid": TAG})      # the right jar frees it
         assert not counter.view()["blocked"]
         counter.until("discard")
+
+    def test_a_jar_tapped_just_before_picking_another(self, client, counter, jar, other):
+        client.post("/api/sensors/tag", json={"uid": self.OTHER})
+        client.post("/api/sensors/tag", json={"uid": self.OTHER, "present": False})
+        client.post("/station/start", data={"jar_id": jar.id})
+        assert counter.view()["blocked"]
+
+    def test_a_node_on_wifi_says_it_too(self, client, session, counter, jar, other):
+        from app.services import node_lines
+
+        client.post("/station/start", data={"jar_id": jar.id})
+        node_lines.take_tag(session, {"uid": self.OTHER})   # where a node's own lines land
+        assert counter.view()["blocked"]
 
     def test_picking_one_jar_with_another_on_the_reader(self, client, counter, jar, other):
         client.post("/api/sensors/tag", json={"uid": self.OTHER})

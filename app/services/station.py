@@ -22,8 +22,10 @@ How the weights are worked out:
   or "Use it anyway" is pressed, which is written down. No tap at all still
   works, and the feed is marked unverified.
 - **Which jar** is checked the same way, the whole feed long: another jar's
-  tag on the reader stops everything, loudly, until that jar is taken away
-  or "It is this jar" is pressed, which is written down (`see_jar`).
+  tag tapped, during the feed or in the minute before it was started, stops
+  everything, loudly. A tap is a moment, so the stop stays after the tag
+  has gone: until the right jar's tag is tapped, or "It is this jar" is
+  pressed, which is written down (`see_jar`).
 - **What was added** in a pouring step is the reading less the reading the
   step began at.
 - **Hands full of flour** press the scale instead of the screen: two short
@@ -88,9 +90,10 @@ HEAVY_MARGIN_G = 25.0
 #: Lighter than this is not a jar at all.
 MIN_JAR_G = 20.0
 
-#: Pressing the scale twice is the button on the card. A press is the weight
-#: going at least this far over what was resting there...
-PRESS_MIN_G = 100.0
+#: Tapping the scale twice is the button on the card. A tap is the weight
+#: going at least this far over what was resting there (on the real scale a
+#: firm tap on a jar read 70 to 110 g over, a light one under 40)...
+PRESS_MIN_G = 40.0
 #: ...and coming back to within this of it...
 PRESS_BACK_G = 15.0
 #: ...in no longer than this. Longer is something put down, or leaned on.
@@ -100,7 +103,12 @@ PRESS_GAP_S = 2.5
 #: A mix nobody is doing is called for again this often: the card chimes
 #: when it comes up, and then every so long while the jar just sits there.
 CALL_EVERY_S = 20.0
-#: The four press figures are first guesses, made against the simulated scale.
+#: Set against one evening's readings from the real scale, taken at less
+#: than half the rate they now arrive at: to be looked at again.
+
+#: A jar tapped this long before a feed for another jar was started is
+#: still the jar in the baker's hand.
+JAR_TAP_S = 60.0
 
 #: The two ways to feed. SAME: discard from the jar until what is kept is
 #: left. CLEAN: spoon what is kept into a fresh jar.
@@ -313,6 +321,7 @@ class Session:
         self._rest: float | None = None
         self._press_since: float | None = None
         self._press_peak = 0.0
+        self._press_floor = 0.0
         self._presses = 0
         self._press_ended = 0.0
 
@@ -349,11 +358,13 @@ class Session:
             self._take(reading)
 
     def see_jar(self, tag: Any) -> None:
-        """What jar tag the reader has on it (a `jar_ident.OnReader`), or
-        None. Told on every tap and with every reading, so a tag that has
-        simply gone quiet clears itself."""
+        """A jar's tag was tapped (a `jar_ident.OnReader`; None is no tap
+        and changes nothing). Another jar's stops the feed and this jar's
+        own frees it; the tag going away again does neither."""
         with self._lock:
-            if tag is None or tag.jar_id == self.jar_id or tag.uid in self._jar_ok:
+            if tag is None:
+                return
+            if tag.jar_id == self.jar_id or tag.uid in self._jar_ok:
                 self.other_jar = None
             elif self.step is not Step.SAVED:
                 self.other_jar = {"id": tag.jar_id, "name": tag.jar_name, "uid": tag.uid}
@@ -437,14 +448,19 @@ class Session:
         self._rest, self._press_since, self._presses = None, None, 0
 
     def _knocked(self, g: float, settled: bool, now: float) -> bool:
-        """True when the scale has just been pressed twice with a hand.
+        """True when the scale has just been tapped twice with a hand.
 
-        A press starts from a weight at rest, goes at least `PRESS_MIN_G`
-        over it and is back within `PRESS_MAX_S`. Anything else is not one,
-        and voids the count: a spoon left in the jar (too long), a stir
-        (too light), a jar lifted (the wrong way), something put down (it
-        stays). So the scale has to be left alone for a moment first, which
-        is what makes two presses deliberate.
+        A tap starts from a weight at rest, goes at least `PRESS_MIN_G`
+        over it and comes back within `PRESS_MAX_S`. Two quick ones run
+        together on the scale, which is slow to let go: the weight only
+        dips between them. So a tap is over when the weight has fallen to
+        half its height, and the next may start from there, as long as it
+        climbs again and is not just the first one dying away.
+
+        Anything else is not a tap and voids the count: a spoon left in the
+        jar (too long), a nudge (too light), a jar lifted (the wrong way),
+        something put down (it stays). The scale has to be left alone for a
+        moment first, which is what makes two taps deliberate.
         """
         if self._presses and self._press_since is None and now - self._press_ended > PRESS_GAP_S:
             self._presses = 0
@@ -459,19 +475,28 @@ class Session:
             return False
         if self._press_since is None:
             if g > rest + PRESS_BACK_G:
-                self._press_since, self._press_peak = now, g
+                self._press_since, self._press_peak, self._press_floor = now, g, rest
             elif settled:
                 self._rest = g
             return False
         self._press_peak = max(self._press_peak, g)
         if now - self._press_since > PRESS_MAX_S:
-            self._rest = None  # it stayed: put down, not pressed
+            self._rest = None  # it stayed: put down, not tapped
             return False
-        if g > rest + PRESS_BACK_G:
+        height = self._press_peak - rest
+        if g > rest + max(PRESS_BACK_G, height / 2):
             return False  # still down
-        self._press_since = None
-        if self._press_peak < rest + PRESS_MIN_G:
-            self._presses = 0  # a nudge, or a spoon
+        fresh = self._press_floor == rest
+        climbed = self._press_peak - self._press_floor
+        tall = height >= PRESS_MIN_G and climbed >= (PRESS_MIN_G if fresh else PRESS_MIN_G / 2)
+        if g > rest + PRESS_BACK_G:
+            # Not back at rest: whatever comes next starts from here.
+            self._press_since, self._press_peak, self._press_floor = now, g, g
+        else:
+            self._press_since = None
+        if not tall:
+            if fresh:
+                self._presses = 0  # a nudge, or a spoon
             return False
         self._presses += 1
         self._press_ended = now

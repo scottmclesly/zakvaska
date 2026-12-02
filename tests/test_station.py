@@ -671,8 +671,8 @@ class TestPressingTheScaleTwice:
         rig = Rig()
         session = rig.session()
         feed_up_to_mix(rig, session)
-        press_scale(rig, 60.0)
-        press_scale(rig, 60.0)
+        press_scale(rig, 30.0)
+        press_scale(rig, 30.0)
         assert session.step is Step.MIX
 
     def test_leaning_on_it_is_not_a_press(self):
@@ -746,3 +746,58 @@ class TestTheCallToMix:
         rig.scale.lift()                            # ...and stirred in the hand
         rig.run(station.CALL_EVERY_S + 5)
         assert session.calls == 2
+
+
+def readings(rig: Rig, over: list[float], *, every: float = 0.18) -> None:
+    """Readings straight into the hub, `over` what is resting on the scale:
+    what the real one sends, which the simulator is too tidy to."""
+    base = rig.scale.read()[0]
+    for extra in over:
+        rig.t += every
+        rig.hub.publish(base + extra, False)
+
+
+class TestQuickTaps:
+    def test_two_taps_as_fast_as_a_hand_does_them(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [95, 0, 105, 0])
+        assert session.step is Step.FLOUR
+
+    def test_two_that_run_together_on_a_scale_slow_to_let_go(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [20, 100, 45, 110, 30, 0])
+        assert session.step is Step.FLOUR
+
+    def test_one_tap_dying_away_is_one_tap(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [100, 45, 20, 8, 0, 0, 0])
+        assert session.step is Step.MIX
+
+    def test_the_taps_the_real_scale_showed(self):
+        # 845 g at rest; from the trace of 2026-12-01.
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [80, 0, 69, 0], every=0.4)
+        assert session.step is Step.FLOUR
+
+
+class TestReadingsThatArriveTogether:
+    def test_each_is_kept_at_the_moment_it_was_taken(self):
+        hub = Hub(clock=lambda: 50.0)
+        assert hub.publish(800.0, False, ago=0.36) is not None
+        assert hub.publish(895.0, False, ago=0.18) is not None    # the tap, mid-post
+        assert hub.publish(801.0, False, ago=0.0) is not None
+        assert [r[1] for r in hub.trace(5)] == [800.0, 895.0, 801.0]
+        assert [r[0] for r in hub.trace(5)] == [0.36, 0.18, 0.0]
+
+    def test_a_flood_is_still_dropped(self):
+        hub = Hub(clock=lambda: 50.0)
+        hub.publish(800.0, False)
+        assert hub.publish(801.0, False) is None

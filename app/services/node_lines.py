@@ -380,6 +380,7 @@ def handle(
         session.commit()
     hub.seen()
 
+    lines = []
     for raw in body.splitlines():
         line = raw.strip()
         if not line.startswith("{"):
@@ -389,7 +390,16 @@ def handle(
         except ValueError:
             continue
         if isinstance(obj, dict):
-            _take(session, node, obj, hub)
+            lines.append(obj)
+    # The live readings in one post were taken a little apart, by the node's
+    # own clock (`ts`, milliseconds since it started). The newest is now;
+    # the others are that much before it.
+    stamps = [_stamp(obj) for obj in lines if obj.get("type") == "live"]
+    newest = max((s for s in stamps if s is not None), default=None)
+    for obj in lines:
+        stamp = _stamp(obj)
+        ago = (newest - stamp) / 1000.0 if newest is not None and stamp is not None else 0.0
+        _take(session, node, obj, hub, ago)
 
     answer: dict[str, Any] = {"commands": hub.take_commands()}
     live = registry.get(node.mac)
@@ -401,11 +411,18 @@ def handle(
     return answer
 
 
-def _take(session: Session, node: Node, obj: dict[str, Any], hub: scale_live.Hub) -> None:
+def _stamp(obj: dict[str, Any]) -> int | None:
+    ts = obj.get("ts")
+    return ts if isinstance(ts, int) and not isinstance(ts, bool) and ts >= 0 else None
+
+
+def _take(
+    session: Session, node: Node, obj: dict[str, Any], hub: scale_live.Hub, ago: float = 0.0
+) -> None:
     kind = obj.get("type")
     try:
         if kind == "live":
-            take_live(session, {"g": obj.get("g"), "stable": obj.get("stable")}, hub)
+            take_live(session, {"g": obj.get("g"), "stable": obj.get("stable")}, hub, ago)
         elif kind == "status" and isinstance(obj.get("state"), str):
             state = obj["state"]
             if state in SCALE_STATES:
@@ -439,7 +456,9 @@ def _take(session: Session, node: Node, obj: dict[str, Any], hub: scale_live.Hub
 # --- what the older endpoints do too -------------------------------------------
 
 
-def take_live(session: Session, payload: dict[str, Any], hub: scale_live.Hub | None = None) -> None:
+def take_live(
+    session: Session, payload: dict[str, Any], hub: scale_live.Hub | None = None, ago: float = 0.0
+) -> None:
     """One thing for the live hub: a reading (`g`), the node's state, an
     `ack`, or a `food` chosen on the scale. Raises LineError."""
     hub = hub or scale_live.hub
@@ -451,10 +470,7 @@ def take_live(session: Session, payload: dict[str, Any], hub: scale_live.Hub | N
             or not -scale_service.MAX_GRAMS <= grams <= scale_service.MAX_GRAMS
         ):
             raise LineError('"g" must be a weight in grams.')
-        feed = station.current()
-        if feed is not None:
-            feed.see_jar(jar_ident.reader.jar())
-        hub.publish(float(grams), payload.get("stable") is True)
+        hub.publish(float(grams), payload.get("stable") is True, ago)
         # The scale pressed twice at the end of a feed is its Save button,
         # and this is the first place after it with the notebook open.
         station.save_if_asked(session, now=utcnow())
@@ -491,19 +507,17 @@ def take_tag(session: Session, payload: dict[str, Any]) -> jar_ident.OnReader | 
         raise LineError('"uid" must be 4 to 10 bytes of hex.')
     if not present:
         jar_ident.reader.left(uid)
-        if station.current() is not None:
-            station.current().see_jar(jar_ident.reader.jar())
         return None
     if uid is None:
         raise LineError('Send the tag\'s "uid".')
     tag, tapped = jar_ident.reader.arrived(session, uid)
     feed = station.current()
-    if feed is not None:
-        feed.see_jar(jar_ident.reader.jar())  # the wrong jar stops the feed
+    if tapped and tag.kind == jar_ident.JAR and feed is not None:
+        feed.see_jar(tag)  # the wrong jar stops the feed; the right one frees it
     if tapped and tag.kind == jar_ident.INGREDIENT and feed is not None:
         feed.on_ingredient(tag.ingredient_id, tag.ingredient_name, "tag")
     if tapped and tag.kind == jar_ident.JAR and feed is None:
         # A jar tapped at any other time is a jar asked after: the pages
         # that are open go to it (GET /api/station/tap).
-        jar_ident.reader.tap(tag.jar_id)
+        jar_ident.reader.tap(tag)
     return tag

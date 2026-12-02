@@ -88,21 +88,28 @@ class TagReader:
         self._tags: dict[str, tuple[OnReader, float]] = {}
         # The last jar tapped with no feed under way: how many such taps
         # there have been, and which jar. Pages go to that jar (`tapped`).
-        self._tap: tuple[int, int | None] = (0, None)
+        self._tap: tuple[int, OnReader | None, float] = (0, None, 0.0)
 
     def reset(self) -> None:
         with self._lock:
             self._tags = {}
-            self._tap = (0, None)
+            self._tap = (0, None, 0.0)
 
-    def tap(self, jar_id: int) -> None:
+    def tap(self, tag: OnReader) -> None:
         """A jar's tag arrived while nothing was being fed."""
         with self._lock:
-            self._tap = (self._tap[0] + 1, jar_id)
+            self._tap = (self._tap[0] + 1, tag, self._clock())
 
     def tapped(self) -> tuple[int, int | None]:
         with self._lock:
-            return self._tap
+            return self._tap[0], self._tap[1].jar_id if self._tap[1] else None
+
+    def recent_tap(self, within: float) -> OnReader | None:
+        """The jar tapped in the last `within` seconds, if one was: a tag is
+        held to the reader for a moment, not left on it."""
+        with self._lock:
+            _, tag, at = self._tap
+            return tag if tag is not None and self._clock() - at <= within else None
 
     def _fresh(self) -> dict[str, tuple[OnReader, float]]:
         now = self._clock()

@@ -1829,11 +1829,12 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
   .bake-row:hover .bake-shot .loaf-art { transform: translateY(-3px) rotate(-3deg) scale(1.06); }
 }
 
-/* Settings: independent cards side by side; the busy list takes the row. */
+/* Settings: cards two to a row, each as tall as its neighbour, so the page
+   reads as even rows; the long ones (the busy list, the phone) take a row. */
 .settings-grid { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr); }
-.settings-grid > * { min-width: 0; }
-@media (min-width: 1024px) {
-  .settings-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.settings-grid > * { min-width: 0; margin: 0; }
+@media (min-width: 900px) {
+  .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
   .settings-wide { grid-column: 1 / -1; }
 }
 
