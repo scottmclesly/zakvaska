@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{#- A new product. Reached by hand, or from a barcode nobody has seen: then
+    `looked_up` holds what a lookup found, and nothing is saved until this
+    form is (routes/supplies.py). -#}
+{% block content %}
+{% with tab = "supplies" %}{% include "partials/settings_tabs.html" %}{% endwith %}
+<div class="tab-narrow">
+  <h2>New supply</h2>
+  {% if errors %}
+  <div class="card errors" role="alert"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  {% if looked_up is defined and looked_up %}
+  <p class="muted">Found by its barcode. Check it over: nothing is saved until you say.</p>
+  {% elif values.barcode %}
+  <p class="muted">Nothing was found for that barcode, so the rest is yours to fill in.</p>
+  {% endif %}
+
+  <form method="post" action="/supplies" class="card form">
+    <div class="field-row">
+      <label class="field field--text"><span>Name on the scale <em>20 characters at most</em></span>
+        <input type="text" name="name" maxlength="20" required value="{{ values.name or '' }}"></label>
+      <label class="field"><span>Kind</span>
+        <select name="role">{% for role in roles %}<option value="{{ role }}"{% if role == values.role %} selected{% endif %}>{{ role }}</option>{% endfor %}</select></label>
+    </div>
+    <div class="field-row">
+      <label class="field field--text"><span>Product <em>the name on the bag</em></span>
+        <input type="text" name="product_name" maxlength="120" value="{{ values.product_name or '' }}"></label>
+      <label class="field field--text"><span>Brand</span>
+        <input type="text" name="brand" maxlength="80" value="{{ values.brand or '' }}"></label>
+    </div>
+    <div class="field-row">
+      <label class="field field--text"><span>Barcode</span>
+        <input type="text" name="barcode" inputmode="numeric" autocomplete="off" value="{{ values.barcode or '' }}"></label>
+      <label class="field field--num"><span>One package</span>
+        <input type="text" name="package" autocomplete="off" placeholder="1 kg" value="{{ values.package or '' }}"></label>
+    </div>
+    {%- for key, value in (values.figures or {}).items() %}
+    <input type="hidden" name="{{ key }}" value="{{ value }}">
+    {%- endfor %}
+    {%- if values.lookup_key %}<input type="hidden" name="lookup_key" value="{{ values.lookup_key }}">{% endif %}
+    {% if looked_up is defined and looked_up and looked_up.credit %}
+    <p class="muted small">{{ looked_up.credit }}</p>
+    {% endif %}
+    <div class="form-actions">
+      <button class="btn" type="submit">Add it</button>
+      <a class="btn btn-secondary" href="/supplies">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

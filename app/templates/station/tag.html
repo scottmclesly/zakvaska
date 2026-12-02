@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
 <script src="{{ url_for('static', path='/js/station.js') }}?v={{ asset_version }}" defer></script>
 {% endblock %}
-{% block nav %}<a href="/station">Feeding station</a><a href="/ingredients">Ingredients</a>{% endblock %}
+{% block nav %}<a href="/station">Feeding station</a><a href="/supplies">Supplies</a>{% endblock %}
 {% block content %}
 <div id="station" data-mode="watch">
   <h1 class="section-title">A tag on the reader</h1>
@@ -44,7 +44,7 @@
       {%- endfor %}
     </div>
     <p class="muted small">Greyed ones already have a tag; giving them this one replaces it.
-      Not in the list? <a href="/ingredients">Add it.</a></p>
+      Not in the list? <a href="/supplies/new">Add it.</a></p>
   </section>
   {% endif %}
 </div>

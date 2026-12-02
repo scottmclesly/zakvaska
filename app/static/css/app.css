@@ -899,7 +899,12 @@ input[type="file"]::file-selector-button {
   gap: var(--s-1);
   margin: 0 0 var(--s-3);
   border-bottom: 1px solid var(--line);
+  /* More tabs than a phone is wide: the strip scrolls, the page does not. */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { flex: none; }
 .tab {
   display: inline-flex;
   align-items: center;
@@ -4561,3 +4566,74 @@ table.steps tr.is-clash td {
 .bc-key .bc-key-temp { border-color: var(--band-past); }
 .bc-key .bc-key-air { border-color: var(--band-rising); }
 .bc-key .bc-key-feed { border-color: var(--accent); }
+
+/* --- Supplies (Settings → Supplies; templates/supplies/) -----------------
+   One product to a row: its name, what is left of it as a bar against a
+   month's use, its fob, and whether it is running low. On a phone the row
+   wraps to two lines; the name and the bar keep the first. */
+.supply-tools { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s-4); margin-bottom: var(--s-4); }
+.scan-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-3); flex: 1 1 20rem; max-width: 34rem; }
+.scan-form .field { flex: 1 1 12rem; }
+.supply-group { margin-bottom: var(--s-4); }
+.supply-group h2 { display: flex; align-items: center; gap: var(--s-2); }
+.role-dot { width: 0.7em; height: 0.7em; border-radius: 50%; background: var(--role-other); flex: none; }
+.role-dot.role-flour { background: var(--role-flour); }
+.role-dot.role-water { background: var(--role-water); }
+.role-dot.role-levain { background: var(--role-levain); }
+.role-dot.role-salt { background: var(--role-salt); }
+.role-dot.role-sweetener { background: var(--role-sweetener); }
+.role-dot.role-fat { background: var(--role-fat); }
+.supply-list .supply-row {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1.3fr) minmax(11rem, 1.6fr) minmax(6rem, auto) minmax(0, auto) auto;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  padding: var(--s-3) 0;
+}
+.supply-list .supply-row:last-child { border-bottom: 0; }
+.supply-row[data-here="1"] { box-shadow: inset 3px 0 0 var(--ok); padding-left: var(--s-3); }
+.supply-name { display: flex; flex-direction: column; min-width: 0; color: var(--ink); text-decoration: none; }
+.supply-name strong { overflow-wrap: anywhere; }
+.supply-name:hover strong { text-decoration: underline; }
+.supply-stock { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
+.supply-bar { display: block; height: 8px; border-radius: var(--r-pill); background: var(--line); overflow: hidden; }
+.supply-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--ok); }
+.supply-stock.is-low .supply-bar > span { background: var(--warn); }
+.supply-left { font-size: var(--text-sm); font-weight: 600; }
+.supply-left .muted { font-weight: 400; }
+.fob { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }
+.fob.is-none { font-weight: 400; }
+.fob-dot { width: 0.9em; height: 0.9em; border-radius: 50%; background: var(--ink-soft); border: 1px solid var(--line); flex: none; }
+.badge-low { border-color: var(--warn); color: var(--warn); }
+.supply-move { display: flex; gap: var(--s-1); }
+@media (max-width: 720px) {
+  .supply-list .supply-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .supply-row .supply-stock { grid-column: 1 / -1; grid-row: 2; }
+  .supply-row .supply-name { grid-column: 1; grid-row: 1; }
+  .supply-row .supply-flags { grid-column: 2; grid-row: 1; justify-self: end; }
+  .supply-row .fob { grid-column: 1; grid-row: 3; }
+  .supply-row .supply-move { grid-column: 2; grid-row: 3; justify-self: end; }
+}
+
+/* One product's page: stock and tag side by side where there is room. */
+.supply-page { display: flex; flex-direction: column; gap: var(--s-4); }
+.supply-page > * { margin-block: 0; }
+.supply-head { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; }
+.supply-head h2 { margin: 0; }
+.supply-head p { margin: 0; }
+.supply-photo img { display: block; width: 72px; height: 72px; object-fit: cover; border-radius: var(--r-md); }
+.supply-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s-4); align-items: start; }
+.supply-grid h3 { margin: 0; font-size: var(--text-md); }
+.supply-grid .form { border-top: 1px solid var(--line); padding-top: var(--s-4); }
+.supply-grid .disclosure .form { border-top: 0; }
+.field--btn { justify-content: flex-end; }
+.supply-history td.num, .supply-history th.num { text-align: right; white-space: nowrap; }
+.supply-history tr.is-used td { color: var(--ink-soft); }
+.supply-away { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.table-scroll { overflow-x: auto; }
+@media (max-width: 860px) { .supply-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* "What did you use?" after a bake is written down. */
+.use-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); font-weight: 600; }
+.use-line em { font-style: normal; font-weight: 400; color: var(--ink-soft); margin-left: var(--s-2); }
+.use-line select { flex: 0 1 18rem; min-width: 0; }

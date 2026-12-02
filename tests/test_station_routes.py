@@ -1247,8 +1247,11 @@ class TestAssigningTags:
 
 class TestTheIngredientList:
     def test_the_page_lists_them_in_order(self, client, pantry):
+        # The list lives in Settings → Supplies now, grouped by kind; the old
+        # address goes there.
         page = client.get("/ingredients").text
-        assert page.index('value="Water"') < page.index('value="Whole rye flour"') < page.index('value="Salt"')
+        assert page.index("<strong>Whole rye flour</strong>") < page.index("<strong>Bread flour</strong>")
+        assert page.index("<strong>Bread flour</strong>") < page.index("<strong>Salt</strong>")
         assert "tag …aa01" in page and "no tag" in page
 
     def test_adding_one(self, client, session, pantry):

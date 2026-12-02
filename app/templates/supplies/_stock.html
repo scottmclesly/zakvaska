@@ -1,0 +1,12 @@
+{#- One product's stock as a bar and a line. Expects `stock` and `supply`.
+    The bar is drawn against a month's use, so a full bar is "plenty", not
+    "a full bag": nobody knows how big the cupboard is. -#}
+{%- if stock and stock.tracked %}
+<div class="supply-stock{% if stock.low %} is-low{% endif %}">
+  <span class="supply-bar" aria-hidden="true"><span style="width: {{ (stock.fill * 100) | round | int }}%"></span></span>
+  <span class="supply-left">{{ stock.on_hand_g | weigh(weight_unit, supply.name, supply.role) }}
+    {%- if stock.days_left is not none %} <span class="muted">· about {{ days_words(stock.days_left) }}</span>{% endif %}</span>
+</div>
+{%- else %}
+<div class="supply-stock is-untracked"><span class="muted small">not counted yet</span></div>
+{%- endif %}

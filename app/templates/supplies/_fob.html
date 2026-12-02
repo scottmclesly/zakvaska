@@ -1,0 +1,11 @@
+{#- The fob on a product: its colour, if its label names one, and its
+    label, else the end of its number. Expects `supply`. -#}
+{%- if supply.nfc_uid %}
+{%- set colour = fob_color(supply.tag_label) %}
+<span class="fob" title="tag {{ supply.nfc_uid }}">
+  <span class="fob-dot"{% if colour %} style="background: {{ colour }}"{% endif %}></span>
+  {{- supply.tag_label or ("tag …" ~ supply.nfc_uid[-4:]) -}}
+</span>
+{%- else %}
+<span class="fob is-none muted">no tag</span>
+{%- endif %}

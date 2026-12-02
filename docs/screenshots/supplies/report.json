@@ -1,0 +1,86 @@
+{
+  "supplies-390": {
+    "height": 5595,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [
+      "h2.sr-only: Supplies"
+    ],
+    "sidewaysScrollers": [
+      "nav.tabs 534>358"
+    ],
+    "screens": 6.6
+  },
+  "supplies-1280": {
+    "height": 3468,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [
+      "h2.sr-only: Supplies"
+    ],
+    "sidewaysScrollers": [],
+    "screens": 4.3
+  },
+  "supplies-1920": {
+    "height": 3468,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [
+      "h2.sr-only: Supplies"
+    ],
+    "sidewaysScrollers": [],
+    "screens": 3.2
+  },
+  "supply-detail-390": {
+    "height": 6712,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [],
+    "sidewaysScrollers": [
+      "nav.tabs 534>358"
+    ],
+    "screens": 8.0
+  },
+  "supply-detail-1280": {
+    "height": 3844,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [],
+    "sidewaysScrollers": [],
+    "screens": 4.8
+  },
+  "supply-detail-1920": {
+    "height": 3844,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [],
+    "sidewaysScrollers": [],
+    "screens": 3.6
+  },
+  "supply-new-390": {
+    "height": 844,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [],
+    "sidewaysScrollers": [
+      "nav.tabs 534>358"
+    ],
+    "screens": 1.0
+  },
+  "supply-new-1280": {
+    "height": 800,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [],
+    "sidewaysScrollers": [],
+    "screens": 1.0
+  },
+  "supply-new-1920": {
+    "height": 1080,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [],
+    "sidewaysScrollers": [],
+    "screens": 1.0
+  }
+}

@@ -34,6 +34,7 @@ from app.routes import (
     sensors,
     settings,
     station,
+    supplies,
 )
 from app.services import scheduler
 
@@ -90,6 +91,7 @@ def create_app() -> FastAPI:
     app.include_router(demo.router)
     app.include_router(sensors.router)
     app.include_router(station.router)
+    app.include_router(supplies.router)
     app.include_router(box.router)
     app.include_router(heater.router)
     app.include_router(node_bridge.router)

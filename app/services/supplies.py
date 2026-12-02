@@ -584,3 +584,22 @@ def water_for(session: Session, jar_id: int) -> Ingredient | None:
     if found is not None and not found.archived and found.role == "water":
         return found
     return ingredient_service.water(session)
+
+
+# --- the fob ---------------------------------------------------------------------------------
+
+#: The colours a fob is likely to be called, as the chip is painted.
+FOB_COLORS = {
+    "red": "#c8372d", "orange": "#e07b24", "yellow": "#e3b91c", "green": "#3f8f4f",
+    "blue": "#3b6fb5", "purple": "#7b4fa3", "pink": "#d86a9c", "white": "#f4f1ea",
+    "black": "#2a2622", "grey": "#8c8780", "gray": "#8c8780", "brown": "#7a4a22",
+}
+
+
+def fob_color(label: str | None) -> str | None:
+    """The colour named in a fob's label ("red fob"), or None: the chip is
+    then drawn plain. Only ever one of the values above, never the text."""
+    for word in re.findall(r"[a-z]+", (label or "").lower()):
+        if word in FOB_COLORS:
+            return FOB_COLORS[word]
+    return None
