@@ -169,7 +169,7 @@ still pending also goes back: that is the bootloader's rule, not this
 firmware's. An image flashed whole by esptool is never pending.
 
 `-e esp32s3_badimage` (and `-e xiao_esp32c5_badimage`) build an image for
-watching that happen: the same firmware, calling itself `0.5.1-bad`, that
+watching that happen: the same firmware, calling itself `0.5.2-bad`, that
 never keeps itself and gives up after 45 s. It is never part of a release.
 
 ## How it behaves

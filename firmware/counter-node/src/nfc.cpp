@@ -135,6 +135,26 @@ void on_reply(const Bytes& data, uint32_t now) {
     }
 }
 
+// What the reader is, said again. The first word on it goes out as the node
+// starts, before there is any Wi-Fi, and so only ever down the USB cable: a
+// Zakvaska the node reaches over Wi-Fi would never learn whether the reader
+// answered. So it is said again when the lines start going by Wi-Fi, and
+// once a minute after that, with whatever tag is on it.
+void say_again(uint32_t now) {
+    static bool was_wifi = false;
+    static uint32_t last_said = 0;
+    const bool wifi = out::route_wifi();
+    const bool turned = wifi && !was_wifi;
+    was_wifi = wifi;
+    if (!turned && !(wifi && now - last_said >= NFC_STATE_REPEAT_MS)) return;
+    if (!ready && !said_absent) return;  // still finding out: it will say so itself
+    last_said = now;
+    say_state(ready ? "ready" : "absent");
+    pn532::Tag here[pn532::PresenceSet::SLOTS];
+    for (int i = presence.present(here); i-- > 0;) say_tag("tag", here[i]);
+    if (ready) last_tag_line = now;
+}
+
 }  // namespace
 
 void begin() {
@@ -145,6 +165,7 @@ void begin() {
 
 void loop(uint32_t now) {
     uint8_t buf[40];
+    say_again(now);
     switch (stage) {
         case Stage::Idle:
             if (failures >= NFC_MAX_FAILURES) return lost(now);

@@ -9,9 +9,9 @@
 #endif
 
 #if ZK_BAD_IMAGE
-#define FW_VERSION "0.5.1-bad"
+#define FW_VERSION "0.5.2-bad"
 #else
-#define FW_VERSION "0.5.1"
+#define FW_VERSION "0.5.2"
 #endif
 
 // The USB receive buffer. It is filled from an interrupt and drops what it
@@ -86,5 +86,6 @@
 #define NFC_REPLY_MS 400
 #define NFC_REPEAT_MS 5000        // a tag that stays is said again this often
 #define NFC_RETRY_MS 10000        // a reader that is not answering is tried again
+#define NFC_STATE_REPEAT_MS 60000 // the reader's own state is said again this often over Wi-Fi
 #define NFC_MAX_FAILURES 5
 #define LIVE_EVERY_MS 170          // live lines: every other reading, about 5.5 a second
