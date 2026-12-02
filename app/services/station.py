@@ -657,6 +657,12 @@ class Session:
                 "g": grams,
                 "expected": wanted.name if wanted else None,
                 "ingredient": self.tap["name"] if self.tap else None,
+                # Which supply it was, when a tap said (an override is the
+                # one that really went in): `supplies.usage` charges exactly
+                # that one. Feeds from before this was written have neither
+                # key and are shared out as a typed feed is.
+                "ingredient_id": self.tap.get("id") if self.tap else None,
+                "role": "water" if self.step is Step.WATER else "flour",
                 "verified": self.tap["how"] if self.tap else "none",
             }
         )

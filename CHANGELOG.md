@@ -47,9 +47,9 @@ The cupboard keeps count of itself, and a phone can be let in.
 - Looking up a barcode is the one new thing that goes out to the internet:
   only for a barcode Zakvaska has not seen, only that number, and it can be
   switched off on the Supplies page. Offline, you get a blank form.
-- Reading a barcode from a photo (the phone's way to scan) needs one more
-  component that is not in this build yet. Typing the digits and USB
-  scanners work everywhere.
+- On a phone, scan by taking a photo of the barcode: the Supplies page
+  reads it. On a Raspberry Pi this needs 64-bit Pi OS; on 32-bit the photo
+  button is not shown, and typing the digits or a USB scanner still work.
 - In Docker, or with `ZAKVASKA_HOST=0.0.0.0`, nothing changes: the notebook
   is as open on your network as it was, and pairing is not used.
 - Upgrading adds tables and columns in place; nothing is rebuilt.

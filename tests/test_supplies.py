@@ -372,3 +372,67 @@ class TestItIsInTheBackup:
         assert (back.barcode, back.spec) == ("0036000291452", {"grind": "coarse"})
         stock = supplies.stock_of(session, back, NOW)
         assert stock.on_hand_g == 1960.0 and stock.best_by == date(2027, 6, 1)
+
+
+class TestFlourTappedAtTheStation:
+    """A station feed whose flour tag was tapped knows which supply went in."""
+
+    def fed(self, session, jar, components, flour=40.0):
+        import json
+
+        return jar_service.log_feeding(
+            session, jar, fed_at=days_ago(1), starter_g=20.0, flour_g=flour, water_g=40.0,
+            source="scale", scale_log=json.dumps({"components": components}),
+        )
+
+    def used(self, session):
+        return {k: [round(g, 1) for _, g, _ in v] for k, v in supplies.usage(session).items()}
+
+    def test_the_tapped_supply_takes_all_of_it_whatever_the_jar_usually_has(self, session, rye, jar):
+        bread = ingredient_service.create(session, name="Bread flour", role="flour")
+        self.fed(session, jar, [
+            {"what": "water", "g": 40.0, "role": "water", "ingredient_id": None},
+            {"what": "rye", "g": 39.6, "role": "flour", "ingredient_id": bread.id, "verified": "tag"},
+        ])
+        assert self.used(session) == {bread.id: [40.0]}     # the jar's usual flour is rye
+
+    def test_an_override_charges_what_really_went_in(self, session, rye, jar):
+        bread = ingredient_service.create(session, name="Bread flour", role="flour")
+        self.fed(session, jar, [
+            {"what": "rye", "g": 40.0, "role": "flour", "ingredient_id": bread.id, "verified": "override"},
+        ])
+        assert self.used(session) == {bread.id: [40.0]}
+
+    def test_a_blend_all_tapped_is_charged_by_what_each_weighed(self, session, rye, jar):
+        bread = ingredient_service.create(session, name="Bread flour", role="flour")
+        self.fed(session, jar, [
+            {"what": "rye", "g": 30.0, "role": "flour", "ingredient_id": rye.id},
+            {"what": "bread", "g": 10.0, "role": "flour", "ingredient_id": bread.id},
+        ], flour=40.0)
+        assert self.used(session) == {rye.id: [30.0], bread.id: [10.0]}
+
+    def test_with_no_flour_tapped_it_is_shared_as_a_typed_feed_is(self, session, rye, jar):
+        self.fed(session, jar, [
+            {"what": "rye", "g": 40.0, "role": "flour", "ingredient_id": None, "verified": "none"},
+        ])
+        assert self.used(session) == {rye.id: [40.0]}       # the jar's usual flour
+
+    def test_a_blend_half_tapped_shares_only_the_rest(self, session, rye, jar):
+        bread = ingredient_service.create(session, name="Bread flour", role="flour")
+        jar.feed_flours = [
+            JarFeedFlour(position=0, flour_type="rye", grams=30, ingredient_id=rye.id),
+            JarFeedFlour(position=1, flour_type="bread", grams=10, ingredient_id=bread.id),
+        ]
+        session.flush()
+        self.fed(session, jar, [
+            {"what": "rye", "g": 31.0, "role": "flour", "ingredient_id": rye.id},
+            {"what": "bread", "g": 9.0, "role": "flour", "ingredient_id": None},
+        ], flour=40.0)
+        assert self.used(session) == {rye.id: [31.0], bread.id: [9.0]}
+
+    def test_an_older_feed_that_only_wrote_the_name_uses_the_split(self, session, rye, jar):
+        bread = ingredient_service.create(session, name="Bread flour", role="flour")
+        self.fed(session, jar, [
+            {"what": "rye", "g": 40.0, "ingredient": "Bread flour", "verified": "tag"},
+        ])
+        assert self.used(session) == {rye.id: [40.0]} and bread.id not in self.used(session)

@@ -25,6 +25,14 @@ class NoDecoder(RuntimeError):
     """zxing-cpp is not installed in this copy."""
 
 
+def available() -> bool:
+    """Whether this copy can read a picture at all. It cannot where
+    zxing-cpp has no wheel (32-bit Pi OS): the page then does not offer to."""
+    import importlib.util
+
+    return importlib.util.find_spec("zxingcpp") is not None
+
+
 def _open(data: bytes) -> Image.Image:
     if len(data) > photos.MAX_UPLOAD_BYTES:
         raise ValueError("That picture is too big.")

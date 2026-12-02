@@ -145,7 +145,7 @@ This file was written when esptool was added, and it covers esptool and
 what esptool brings. It is **not** a list of everything in an install:
 
 - **The server's own Python packages** (FastAPI, Starlette, Uvicorn,
-  SQLAlchemy, Alembic, Jinja2, APScheduler, Pillow, pillow-heif, pyserial,
+  SQLAlchemy, Alembic, Jinja2, APScheduler, Pillow, pillow-heif, zxing-cpp, pyserial,
   tzdata and what they need; pinned in `requirements.txt`) are under
   permissive licences as far as is known (MIT, BSD, Apache-2.0, HPND), but
   their notices have not been gathered here. In Docker each package's own

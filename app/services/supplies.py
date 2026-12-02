@@ -5,8 +5,12 @@ written down as stock events: a purchase, a count ("there is this much
 left") or a signed adjustment. What goes **out** is never written down a
 second time. It is read from what the notebook already holds:
 
-- a feeding's flour, shared among the jar's usual flours that name an
-  ingredient (`JarFeedFlour.ingredient_id`), or all of it to
+- a feeding's flour. A feed weighed at the station where the flour's tag
+  was tapped knows exactly which supply went in (`scale_log`'s components
+  carry `ingredient_id`), and all of it is charged there. A typed feed, a
+  station feed with no flour tapped, and any feed from before the tap was
+  written down are shared among the jar's usual flours that name an
+  ingredient (`JarFeedFlour.ingredient_id`), or go whole to
   `Jar.flour_ingredient_id` when the jar has no such rows;
 - a feeding's water, to `Feeding.water_ingredient_id`;
 - a bake's lines, as matched to supplies when it was created
@@ -267,9 +271,8 @@ def usage(session: Session) -> dict[int, list[Use]]:
             shares[jar.id] = [(jar.flour_ingredient_id, 1.0)]
     for fed in session.scalars(select(Feeding).order_by(Feeding.fed_at, Feeding.id)):
         what = f"feeding {jars[fed.jar_id].name}" if fed.jar_id in jars else "a feeding"
-        for ingredient_id, share in shares.get(fed.jar_id, ()):
-            if fed.flour_g:
-                out[ingredient_id].append((fed.fed_at, fed.flour_g * share, what))
+        for ingredient_id, grams in _flour_of(fed, shares.get(fed.jar_id, [])):
+            out[ingredient_id].append((fed.fed_at, grams, what))
         if fed.water_ingredient_id and fed.water_g:
             out[fed.water_ingredient_id].append((fed.fed_at, fed.water_g, what))
     baked = session.execute(
@@ -281,6 +284,49 @@ def usage(session: Session) -> dict[int, list[Use]]:
         out[use.ingredient_id].append((bake.at, use.grams, f"bake {bake.id}"))
     for uses in out.values():
         uses.sort(key=lambda use: use[0])
+    return out
+
+
+def _tapped_flours(fed: Feeding) -> tuple[dict[int, float], bool]:
+    """What a station feed's flour taps say: grams by supply, and whether
+    every flour that went in was tapped. Nothing, for a feed that was typed
+    or that predates the tap being written down."""
+    if not fed.scale_log:
+        return {}, False
+    try:
+        parts = json.loads(fed.scale_log).get("components") or []
+    except (ValueError, AttributeError):
+        return {}, False
+    flours = [p for p in parts if isinstance(p, dict) and p.get("role") == "flour"]
+    tapped: dict[int, float] = defaultdict(float)
+    for part in flours:
+        which, grams = part.get("ingredient_id"), part.get("g")
+        if isinstance(which, int) and isinstance(grams, int | float) and grams > 0:
+            tapped[which] += float(grams)
+    return dict(tapped), bool(flours) and len(tapped) > 0 and all(
+        isinstance(p.get("ingredient_id"), int) for p in flours
+    )
+
+
+def _flour_of(fed: Feeding, usual: list[tuple[int, float]]) -> list[tuple[int, float]]:
+    """Which supplies a feeding's flour came out of, as (ingredient, grams).
+
+    Tapped flour is charged to the supply that was tapped: all of
+    `flour_g` when every flour was (shared by what each weighed, for a
+    blend). What was not tapped is shared among the jar's `usual` flours,
+    leaving out any that a tap has already accounted for."""
+    if not fed.flour_g:
+        return []
+    tapped, complete = _tapped_flours(fed)
+    weighed = sum(tapped.values())
+    if complete and weighed > 0:
+        return [(which, fed.flour_g * grams / weighed) for which, grams in tapped.items()]
+    out = list(tapped.items())
+    rest = fed.flour_g - weighed
+    if rest > 0:
+        others = [(which, share) for which, share in usual if which not in tapped] or usual
+        whole = sum(share for _, share in others)
+        out += [(which, rest * share / whole) for which, share in others] if whole > 0 else []
     return out
 
 

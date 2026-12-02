@@ -85,6 +85,7 @@ def _list_page(request: Request, ctx: ViewContext, errors=None, status_code: int
             "roles": ingredient_service.ROLES,
             "send_figures": ingredient_service.send_figures(ctx.session),
             "lookups": barcode_lookup.enabled(ctx.session),
+            "can_read_photos": barcode_image.available(),
             "on_scale": ingredient_service.MAX_ON_SCALE,
             "count": len(live),
             "errors": errors or [],

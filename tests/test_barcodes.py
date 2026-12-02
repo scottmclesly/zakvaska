@@ -196,18 +196,31 @@ class TestScanning:
 
 
 class TestReadingAPhotograph:
-    """Needs zxing-cpp and the two pictures under tests/fixtures/."""
+    """The two pictures under tests/fixtures/ are drawn, not taken: a
+    barcode printed on a label on a paper-bag brown, turned a few degrees,
+    blurred, with grain, saved as a middling JPEG."""
 
     @pytest.mark.parametrize("picture, digits", [
         ("barcode-upc-a.jpg", "039978003867"), ("barcode-ean-13.jpg", "4006381333931"),
     ])
     def test_the_fixture_pictures(self, picture, digits):
-        pytest.importorskip("zxingcpp")
         path = FIXTURES / picture
-        if not path.is_file():
-            pytest.skip(f"{picture} is not committed yet")
         assert supplies.normalise_barcode(barcode_image.decode(path.read_bytes())) == \
             supplies.normalise_barcode(digits)
+
+    def test_a_picture_with_no_barcode_in_it(self):
+        import io
+
+        from PIL import Image
+
+        blank = io.BytesIO()
+        Image.new("RGB", (400, 300), "tan").save(blank, "JPEG")
+        assert barcode_image.decode(blank.getvalue()) is None
+
+    def test_without_the_decoder_the_page_does_not_offer_a_photo(self, client, monkeypatch):
+        monkeypatch.setattr(barcode_image, "available", lambda: False)
+        page = client.get("/supplies").text
+        assert 'name="photo"' not in page and 'name="code"' in page
 
     def test_what_is_not_a_picture_is_refused(self):
         with pytest.raises(ValueError, match="not a picture"):

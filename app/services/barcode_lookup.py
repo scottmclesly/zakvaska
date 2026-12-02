@@ -44,8 +44,8 @@ log = logging.getLogger("zakvaska.lookup")
 LOOKUP_KEY = "barcode_lookup"
 TIMEOUT_S = 4
 #: Where this project lives, said in the User-Agent so a service that
-#: minds can find who is asking. Blank until it has a public address.
-PROJECT_URL = ""
+#: minds can find who is asking.
+PROJECT_URL = "https://hackaday.io/project/207460-zakvaska-a-lab-notebook-for-sourdough-starters"
 
 OFF, UPCITEMDB = "Open Food Facts", "UPCitemdb"
 OFF_URL = "https://world.openfoodfacts.org/api/v2/product/{code}.json"

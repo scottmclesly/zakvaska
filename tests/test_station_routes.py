@@ -951,11 +951,20 @@ class TestTheRightTag:
         session.expire_all()
         feeding = session.scalars(select(Feeding)).one()
         log = json.loads(feeding.scale_log)
+        # Each with the supply that was tapped, by id: that is what lets
+        # the cupboard charge exactly what went in (services/supplies.py).
         assert log["components"] == [
-            {"what": "water", "g": 100.0, "expected": "Water", "ingredient": "Water", "verified": "tag"},
+            {"what": "water", "g": 100.0, "expected": "Water", "ingredient": "Water",
+             "ingredient_id": pantry["Water"].id, "role": "water", "verified": "tag"},
             {"what": "whole rye", "g": 100.0, "expected": "Whole rye flour",
-             "ingredient": "Whole rye flour", "verified": "tag"},
+             "ingredient": "Whole rye flour", "ingredient_id": pantry["Whole rye flour"].id,
+             "role": "flour", "verified": "tag"},
         ]
+        from app.services import supplies
+
+        used = supplies.usage(session)
+        assert [g for _, g, _ in used[pantry["Whole rye flour"].id]] == [feeding.flour_g]
+        assert [g for _, g, _ in used[pantry["Water"].id]] == [feeding.water_g]
         assert log["unverified"] is False and not feeding.unverified
         assert "unverified" not in client.get(f"/jars/{jar.id}").text
 

@@ -28,12 +28,15 @@
       <button class="btn btn-secondary" type="submit">Look up</button>
     </form>
     {#- The phone's way: a phone on plain HTTP cannot open a live camera,
-        but it can take a picture. The server reads the barcode out of it. -#}
+        but it can take a picture. The server reads the barcode out of it,
+        where it has the decoder: not on 32-bit Pi OS (barcode_image.py). -#}
+    {%- if can_read_photos %}
     <form method="post" action="/supplies/scan" enctype="multipart/form-data" class="scan-form scan-photo">
       <label class="field field--text"><span>or a photo of it</span>
         <input type="file" name="photo" accept="image/*" capture="environment" required></label>
       <button class="btn btn-secondary" type="submit">Read it</button>
     </form>
+    {%- endif %}
     <a class="btn" href="/supplies/new">Add a supply</a>
   </div>
 

@@ -120,7 +120,10 @@ network; on a phone, "Add to Home Screen" gives it an icon of its own.
 **To update, run the same line again.** Your notebook is kept in a Docker
 volume called `zakvaska-data`, and updating does not touch it.
 
-It needs a 64-bit system: Raspberry Pi OS (64-bit) on a Pi 3 or newer.
+It needs a 64-bit system: Raspberry Pi OS (64-bit) on a Pi 3 or newer. That is
+what the Pi build targets. (Run from source on 32-bit Pi OS, the one thing
+missing is reading a barcode from a photo, which has no 32-bit build; that
+button is not shown, and typing the digits or a USB scanner still work.)
 [The script](scripts/docker-install.sh) is short and says what it does at the
 top, if you would like to read it before running it.
 
