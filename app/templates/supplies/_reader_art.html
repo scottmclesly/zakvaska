@@ -1,0 +1,27 @@
+{#- The tag reader, drawn: waiting for a fob, or reading one. Expects
+    `supply`. station.js sets data-state from the live tag state (ready,
+    mine, new, other) and writes the words; the stylesheet's .ra-* classes
+    do the rest, so it follows the theme. With no script it stays "ready". -#}
+<figure class="reader-art" data-reader-art data-ingredient-id="{{ supply.id }}" data-state="ready">
+  <svg viewBox="0 0 160 96" role="img" aria-hidden="true">
+    {#- the counter node's reader: a pad, with the mark every such pad has -#}
+    <rect class="ra-pad" x="14" y="50" width="92" height="34" rx="8"/>
+    <g class="ra-waves">
+      <path class="ra-wave ra-wave-1" d="M50 60a10 10 0 0 1 20 0"/>
+      <path class="ra-wave ra-wave-2" d="M43 56a17 17 0 0 1 34 0"/>
+      <path class="ra-wave ra-wave-3" d="M36 52a24 24 0 0 1 48 0"/>
+    </g>
+    <circle class="ra-eye" cx="60" cy="67" r="3.5"/>
+    {#- a fob on its clip: off to the side while waiting, on the pad when read -#}
+    <g class="ra-fob">
+      <path class="ra-clip" d="M132 10c8 0 10 9 4 13"/>
+      <circle class="ra-ring" cx="128" cy="24" r="4.5"/>
+      <path class="ra-body" d="M118 28h20a6 6 0 0 1 6 6v16a10 10 0 0 1-10 10h-12a10 10 0 0 1-10-10V34a6 6 0 0 1 6-6z"/>
+      <path class="ra-tick" d="M121 44l5 5 9-10"/>
+    </g>
+  </svg>
+  <figcaption>
+    <strong class="ra-title" data-reader-title>Ready to read</strong>
+    <span class="muted small" data-reader-words>Hold a fob flat against the counter's reader.</span>
+  </figcaption>
+</figure>

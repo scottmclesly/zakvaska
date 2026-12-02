@@ -4669,3 +4669,45 @@ table.steps tr.is-clash td {
 /* With the script running the picture sends itself, and the button that
    would send it by hand is put away; .btn's display would keep it. */
 .scan-camera [hidden] { display: none; }
+
+/* --- The tag reader, drawn (templates/supplies/_reader_art.html) ---------
+   Two pictures in one: waiting, the fob hangs off to the side and the pad
+   sends its rings out; reading, the fob is on the pad, ticked, and the
+   whole thing takes the colour of what it found. data-state is set by
+   station.js: ready, mine, new, other. */
+.reader-art {
+  --ra: var(--ink-soft);
+  display: flex; align-items: center; gap: var(--s-4); margin: 0;
+  padding: var(--s-3); border: 1px dashed var(--line); border-radius: var(--r-md);
+}
+.reader-art svg { width: 128px; height: auto; flex: none; }
+.reader-art figcaption { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
+.reader-art[data-state="mine"] { --ra: var(--ok); }
+.reader-art[data-state="new"] { --ra: var(--accent); }
+.reader-art[data-state="other"] { --ra: var(--warn); }
+.reader-art:not([data-state="ready"]) {
+  border-style: solid; border-color: var(--ra);
+  background: color-mix(in srgb, var(--ra) 10%, transparent);
+}
+.reader-art:not([data-state="ready"]) .ra-title { color: var(--ra); }
+.ra-pad { fill: var(--card); stroke: var(--ink-soft); stroke-width: 2; }
+.ra-eye { fill: var(--ra); }
+.ra-wave { fill: none; stroke: var(--ra); stroke-width: 2; stroke-linecap: round; opacity: 0.55; }
+.ra-clip, .ra-ring { fill: none; stroke: var(--ink-soft); stroke-width: 2; stroke-linecap: round; }
+.ra-body { fill: var(--line); stroke: var(--ink-soft); stroke-width: 2; }
+.ra-tick { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+.ra-fob { transition: transform 0.35s ease; }
+/* Reading: the fob comes down onto the pad, takes the colour, and is ticked. */
+.reader-art:not([data-state="ready"]) .ra-fob { transform: translate(-68px, 10px); }
+.reader-art:not([data-state="ready"]) .ra-body { fill: var(--ra); stroke: var(--ra); }
+.reader-art:not([data-state="ready"]) .ra-tick { opacity: 1; }
+.reader-art:not([data-state="ready"]) .ra-waves { opacity: 0; }
+.reader-art[data-state="other"] .ra-tick { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .reader-art[data-state="ready"] .ra-wave { animation: ra-ping 2.4s ease-out infinite; }
+  .reader-art[data-state="ready"] .ra-wave-2 { animation-delay: 0.3s; }
+  .reader-art[data-state="ready"] .ra-wave-3 { animation-delay: 0.6s; }
+  .reader-art[data-state="ready"] .ra-fob { animation: ra-hover 2.4s ease-in-out infinite; }
+}
+@keyframes ra-ping { 0% { opacity: 0; } 30% { opacity: 0.75; } 100% { opacity: 0; } }
+@keyframes ra-hover { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4px); } }

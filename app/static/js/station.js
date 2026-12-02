@@ -214,6 +214,31 @@
       if (here) row.dataset.here = "1"; else delete row.dataset.here;
       if (here && !was && row.scrollIntoView) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
+    // A product's page: the reader, drawn waiting or reading, and whose tag
+    // it is reading (templates/supplies/_reader_art.html).
+    document.querySelectorAll("[data-reader-art]").forEach(function (art) {
+      var tags = payloadTags || [];
+      var mine = tags.some(function (t) { return String(t.ingredient_id) === art.dataset.ingredientId; });
+      var state, title, words;
+      if (mine) {
+        state = "mine"; title = "Reading this product's tag";
+        words = "This is the fob it already has.";
+      } else if (!tag) {
+        state = "ready"; title = "Ready to read";
+        words = "Hold a fob flat against the counter's reader.";
+      } else if (!tag.kind) {
+        state = "new"; title = "Reading a new tag";
+        words = "It marks nothing yet. Give it to this product below.";
+      } else {
+        state = "other"; title = "Reading another tag";
+        words = "This one is " + (tag.kind === "jar" ? tag.jar : tag.ingredient) +
+          "'s. Giving it here asks first, then moves it.";
+      }
+      art.dataset.state = state;
+      var t = art.querySelector("[data-reader-title]"), w = art.querySelector("[data-reader-words]");
+      if (t) t.textContent = title;
+      if (w) w.textContent = words;
+    });
     document.querySelectorAll("[data-tag-text]").forEach(function (el) {
       var mine = tag && String(tag.jar_id) === el.dataset.jar;
       var button = document.querySelector("[data-tag-button]");

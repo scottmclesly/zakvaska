@@ -87,9 +87,9 @@
 
     <section class="card stack" id="tag" data-ingredient="{{ supply.id }}">
       <h2>Its tag</h2>
-      <p>{% include "supplies/_fob.html" %} <span class="st-pill" data-tag-status></span></p>
-      <p class="muted small">The fob stays with the product: clip it to the next bag when this one is empty.
-        Hold a fob to the counter's reader, then give it.</p>
+      <p>{% include "supplies/_fob.html" %}</p>
+      {% include "supplies/_reader_art.html" %}
+      <p class="muted small">The fob stays with the product: clip it to the next bag when this one is empty.</p>
       <form method="post" action="/supplies/{{ supply.id }}/tag" class="st-choices">
         <button class="btn btn-secondary" type="submit" name="action" value="give" data-give-tag disabled>
           {{ "Give it the tag on the reader" if not supply.nfc_uid else "Swap to the tag on the reader" }}</button>

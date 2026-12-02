@@ -232,3 +232,25 @@ class TestTheRowLightsWhenItsTagIsRead:
         script = (Path(__file__).parents[1] / "app/static/js/station.js").read_text()
         assert 'querySelectorAll("[data-ingredient]")' in script
         assert 'querySelectorAll("tr[data-ingredient]")' not in script
+
+
+class TestTheReaderIsDrawn:
+    def test_a_product_s_tag_card_shows_the_reader_waiting(self, client, pantry):
+        rye = pantry["Whole rye flour"]
+        page = client.get(f"/supplies/{rye.id}").text
+        assert f'data-reader-art data-ingredient-id="{rye.id}" data-state="ready"' in page
+        assert "Ready to read" in page and 'class="ra-fob"' in page
+
+    def test_the_script_names_all_four_states_and_the_styles_draw_them(self):
+        from pathlib import Path
+
+        root = Path(__file__).parents[1] / "app/static"
+        script = (root / "js/station.js").read_text()
+        styles = (root / "css/app.css").read_text()
+        for state in ("ready", "mine", "new", "other"):
+            assert f'state = "{state}"' in script
+        for state in ("mine", "new", "other"):
+            assert f'.reader-art[data-state="{state}"]' in styles
+        # Motion only where it is wanted, and only transform and opacity.
+        moving = styles[styles.index("/* --- The tag reader, drawn"):]
+        assert "prefers-reduced-motion: no-preference" in moving
