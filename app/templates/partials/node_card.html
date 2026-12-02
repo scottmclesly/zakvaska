@@ -1,0 +1,14 @@
+{#- The counter node's card on the Settings page: how it is, and the one
+    button that connects it. Expects `node` (services/nodes.panel). The
+    Settings page asks for this once it has loaded; the status line inside
+    then keeps itself up to date. -#}
+{% from "partials/icons.html" import icon %}
+<section class="card settings-wide stack" id="node-card">
+  <h2 class="section-title" id="node">{{ icon("scale") }}Counter node</h2>
+  <p class="muted small">
+    The board on the counter that reads the scale and the tags. Plugged in
+    once, it is given your Wi-Fi and after that needs only power.
+  </p>
+  {% include "partials/node_status.html" %}
+  {% include "partials/node_form.html" %}
+</section>

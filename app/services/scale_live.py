@@ -134,6 +134,12 @@ class Hub:
         for listener in listeners:
             listener(op, ok)
 
+    def seen(self) -> None:
+        """Whoever carries the scale's readings is there, with nothing to
+        say: a node's heartbeat over Wi-Fi."""
+        with self._lock:
+            self._bridge_seen = self._clock()
+
     def on_ack(self, listener: Callable[[str, bool], None]) -> None:
         with self._lock:
             if listener not in self._ack_listeners:

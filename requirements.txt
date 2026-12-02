@@ -28,3 +28,12 @@ pillow-heif==1.8.1
 # container, and zoneinfo falls back to this package when the system has
 # none. Data only, no code path of ours changes.
 tzdata==2026.6
+
+# Nodes on a USB cable (pairing, updates, a first flash). pyserial talks to
+# the port. esptool writes firmware to a blank board; it is GPL-2.0-or-later
+# and is only ever run as a separate program (app/services/node_flash.py),
+# never imported by app/. It brings its own dependencies (cryptography,
+# PyYAML, click, rich and others). Both are imported lazily: a container
+# with no USB starts and runs without touching either.
+pyserial==3.5
+esptool==5.7.0

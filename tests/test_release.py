@@ -78,6 +78,26 @@ class TestPackaging:
         for needed in ("alembic.ini", "migrations", "templates", "static", "tzdata"):
             assert needed in spec, needed
 
+    def test_the_frozen_server_can_flash_a_node(self):
+        """esptool is run as the frozen server itself, so it has to be in
+        there whole (its flasher stubs are data files), with the firmware."""
+        spec = (ROOT / "desktop/zakvaska-server.spec").read_text(encoding="utf-8")
+        for needed in ("firmware_bundle", '"esptool"', '"esp_pylib"', '"serial"'):
+            assert needed in spec, needed
+        entry = (ROOT / "desktop/server.py").read_text(encoding="utf-8")
+        assert '"--esptool"' in entry
+
+    def test_the_serial_tools_are_pinned_exactly(self):
+        runtime = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+        assert re.search(r"^pyserial==\d", runtime, flags=re.MULTILINE)
+        assert re.search(r"^esptool==\d", runtime, flags=re.MULTILINE)
+
+    def test_the_firmware_bundle_is_never_committed(self):
+        ignored = (ROOT / ".gitignore").read_text(encoding="utf-8")
+        assert "/app/firmware_bundle/" in ignored
+        # ...and the image takes it with the rest of app/ when it is there.
+        assert "!app/" in (ROOT / ".dockerignore").read_text(encoding="utf-8")
+
 
 class TestUpdateCheck:
     def test_about_offers_it_and_the_server_does_not_call_out(self, client):

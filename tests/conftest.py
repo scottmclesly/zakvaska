@@ -22,6 +22,9 @@ os.environ["ZAKVASKA_SCHEDULER"] = "0"
 # so there is nothing for the startup runner to do and no version to read.
 # tests/test_migrate_on_start.py starts the app for real, in a subprocess.
 os.environ["ZAKVASKA_MIGRATE"] = "0"
+# This computer only, whatever a developer's .env says: with the app answering
+# the network it would also announce itself there (app/lan.py).
+os.environ["ZAKVASKA_HOST"] = "127.0.0.1"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -53,6 +56,15 @@ def _clean_data(_schema):
     if photos.is_dir():
         shutil.rmtree(photos)
     photos.mkdir(parents=True, exist_ok=True)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _no_mdns_tools(monkeypatch):
+    """No test starts dns-sd or avahi: the advert is a stand-in everywhere."""
+    from app import lan
+
+    monkeypatch.setattr(lan, "spawn_advert", lambda command: None)
     yield
 
 

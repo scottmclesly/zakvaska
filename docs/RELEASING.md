@@ -25,6 +25,10 @@ image and publishes them; see `.github/workflows/release.yml`.
    - `CHANGELOG.md`: a new `## [x.y.z] - YYYY-MM-DD` section at the top.
      This section becomes the release notes, word for word.
 3. Run the tests: `.venv/bin/python -m pytest`
+   The nodes' firmware has a version of its own (`FW_VERSION` in
+   `firmware/counter-node/include/config.h`). It is not one of the three:
+   raise it when the firmware changed, and the release carries whatever it
+   says.
 4. Commit, and merge to `main`.
 5. Optional but wise: on GitHub, Actions → Release → **Run workflow** on
    `main`. It builds everything and publishes nothing; the installers are
@@ -41,6 +45,31 @@ image and publishes them; see `.github/workflows/release.yml`.
    Release with three installers and a checksum file, and
    `ghcr.io/scottmclesly/zakvaska` has the tags `1.0.0`, `1.0`, `1` and
    `latest`.
+
+## The nodes' firmware
+
+A release carries the firmware it can put on a node, in
+`app/firmware_bundle/` (`docs/node-protocol.md`, section 5). It is not in
+git. The workflow's **Node firmware** job builds it once with
+`scripts/build_node_firmware.py` and the desktop and Docker jobs both
+download it before they build, so every installer and the image hold the
+same files. If that job fails, nothing is published.
+
+To build a release by hand, build the firmware first:
+
+```bash
+python3 -m venv firmware/.venv && firmware/.venv/bin/pip install platformio==6.2.0 esptool==5.7.0
+.venv/bin/python scripts/build_node_firmware.py     # writes app/firmware_bundle/
+python desktop/build_server.py                      # the desktop server, with it inside
+docker compose -f docker-compose.yml -f docker-compose.build.yml build   # the image, likewise
+```
+
+Leave the first two lines out and both still build and run: the app then
+has no firmware to offer and says nothing about updates.
+
+esptool (GPL-2.0-or-later) is inside both, unmodified, and is run as a
+program of its own. The first release that ships it should say so in its
+notes and point at esptool's source.
 
 ## If it goes wrong
 

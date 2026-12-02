@@ -2,7 +2,7 @@
 //
 // Never blocks: loop() does one small thing and returns, so the scale's
 // readings are not held up by a reader that is slow, absent or unplugged.
-// Prints, on USB serial:
+// Says, by whichever route the node's lines are on (src/out.h):
 //
 //   {"type":"nfc","state":"ready","fw":"1.6","ts":812}
 //   {"type":"tag","uid":"04a1b2c3d4e5f6","ts":20533}        on arrival, then every 5 s while it stays

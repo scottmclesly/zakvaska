@@ -30,6 +30,13 @@ which one this bridge is for.
 The box node normally posts to Zakvaska itself, over Wi-Fi. Plugged in instead,
 its readings and its photographs (sent as numbered pieces and checked on
 arrival) are forwarded here the same way.
+
+The port is this bridge's alone while it has it (it is opened exclusively),
+and it can be asked for: every two seconds the bridge tells Zakvaska which
+port it is on (POST /api/nodes/bridge), and when the answer is
+{"release": seconds} it closes the port for that long, so Zakvaska can talk
+to the node itself (pairing, an update), then opens it again. A node that
+delivers over Wi-Fi stops printing its events here, so nothing arrives twice.
 """
 from __future__ import annotations
 
@@ -78,6 +85,7 @@ def ask_name(port: str, seconds: float = 6.0) -> str | None:
     import serial
     ser = serial.Serial()
     ser.port, ser.baudrate, ser.timeout = port, 115200, 0.5
+    ser.exclusive = True  # a port someone else has is not ours to read
     ser.dtr = ser.rts = False
     try:
         ser.open()
@@ -332,6 +340,17 @@ class LiveLink:
         self.down, self.quiet_until = True, self.clock() + wait
 
 
+#: A node is told a Wi-Fi password and a token over this same port, by
+#: Zakvaska, and may one day say something back that names them. Neither is
+#: ever written to the log, whoever said it.
+_SECRET = re.compile(r'("(?:psk|token)"\s*:\s*)("(?:[^"\\]|\\.)*"?|[^,}\s]+)')
+
+
+def redact(line: str) -> str:
+    """A line as it may be logged: `"psk"` and `"token"` values are `***`."""
+    return _SECRET.sub(r'\1"***"', line)
+
+
 def status_key(line: str) -> str:
     """What a non-event line says, without its timestamp: two heartbeats that
     differ only in `ts` are the same news."""
@@ -399,12 +418,74 @@ class Outbox:
                 self.down = False
 
 
-def read_board(port: str, on_line, baud: int = 115200) -> None:
-    """Read lines until the port goes away. `on_line(line, write)` gets each
-    line and a way to send one back; `on_line(None, write)` is a tick."""
+#: How often the bridge says which port it is on, and the longest it will
+#: stay off one because it was asked to. Zakvaska asks again while it still
+#: needs the port, so a release that long means something has gone wrong.
+HEARTBEAT_S, MAX_RELEASE_S = 2.0, 600.0
+
+
+def release_seconds(answer: object) -> float:
+    """How long a heartbeat's answer asks the port to be left alone: the
+    number in {"release": seconds}, or 0 for anything else."""
+    wanted = answer.get("release") if isinstance(answer, dict) else None
+    if isinstance(wanted, bool) or not isinstance(wanted, (int, float)):
+        return 0.0
+    if not 0 < wanted <= MAX_RELEASE_S:  # also false for a NaN
+        return 0.0
+    return float(wanted)
+
+
+class Heartbeat:
+    """Tells Zakvaska which port this bridge is on, and keeps the answer.
+
+    `beat(port, is_open)` posts when one is due, or at once when what there
+    is to say has changed. `released()` is whether the port is to be left
+    alone right now: the last answer asked for it and its time has not run
+    out. The time runs out here, on the bridge's own clock, so a Zakvaska
+    that stops answering in the middle of a release gets the port read again
+    regardless. A Zakvaska from before the endpoint existed says 404, and is
+    then asked only once a minute."""
+
+    def __init__(self, send, node: str, clock=time.monotonic, every_s: float = HEARTBEAT_S,
+                 missing_retry_s: float = 60.0, log=print):
+        self.send, self.node, self.clock, self.log = send, node, clock, log
+        self.every_s, self.missing_retry_s = every_s, missing_retry_s
+        self.next_at = 0.0
+        self.last_said = None
+        self.until = 0.0
+
+    def beat(self, port: str | None, is_open: bool) -> None:
+        now, saying = self.clock(), (port, is_open)
+        if now < self.next_at and (saying == self.last_said or self.last_said is None):
+            return
+        was = self.released()
+        self.next_at, self.last_said = now + self.every_s, saying
+        try:
+            answer = self.send({"port": port, "node": self.node, "open": is_open})
+        except ValueError:   # an older Zakvaska: nobody there to ask for the port
+            self.next_at, self.last_said = now + self.missing_retry_s, None
+            return
+        except OSError:      # not running: the release, if any, runs out by itself
+            return
+        seconds = release_seconds(answer)
+        self.until = now + seconds if seconds else 0.0
+        if self.released() and not was:
+            self.log(f"asked to let go of {port} for up to {seconds:g} s")
+        elif was and not self.released():
+            self.log("the port is ours again")
+
+    def released(self) -> bool:
+        return self.clock() < self.until
+
+
+def read_board(port: str, on_line, baud: int = 115200, keep=lambda: True) -> None:
+    """Read lines until the port goes away or `keep()` says to let go of it.
+    `on_line(line, write)` gets each line and a way to send one back;
+    `on_line(None, write)` is a tick."""
     import serial
     ser = serial.Serial()
     ser.port, ser.baudrate, ser.timeout = port, baud, 1.0
+    ser.exclusive = True       # two programs reading one port each get half the bytes
     ser.dtr = ser.rts = False  # opening with these raised resets the chip
     ser.open()
     try:
@@ -412,6 +493,8 @@ def read_board(port: str, on_line, baud: int = 115200) -> None:
         while True:
             chunk = ser.read(256)
             on_line(None, ser.write)  # a tick, so the outbox retries while the scale is asleep
+            if not keep():
+                return
             if not chunk:
                 continue
             buf += chunk
@@ -453,9 +536,14 @@ def main() -> None:
                    log=lambda m: log(m.replace("live readings", "box readings")))
     images = ImageAssembler(log=log)
     last_status = [None]
+    beat_send = (lambda p: {}) if args.dry_run else (
+        lambda p: post(args.url.rstrip("/") + "/api/nodes/bridge", p, timeout=1.0))
+    heart = Heartbeat(beat_send, args.node, log=log)
+    open_port = [None]  # the port being read right now
 
     def on_line(line: str | None, write=None) -> None:
         if line is None:
+            heart.beat(open_port[0], True)
             return outbox.flush()
         moving = live_payload(line)
         if moving is not None:
@@ -492,7 +580,7 @@ def main() -> None:
                 # The board repeats its state every 10 s; say it when it changes.
                 said = status_key(line)
                 if said != last_status[0]:
-                    log(f"board: {line.strip()}")
+                    log(f"board: {redact(line.strip())}")
                 last_status[0] = said
             return
         log(f"-> {json.dumps(event)}")
@@ -508,18 +596,29 @@ def main() -> None:
             if not waiting:
                 log("no board attached; waiting")
                 waiting = True
+            heart.beat(None, False)
             time.sleep(2)
             outbox.flush()
             continue
         waiting = False
+        heart.beat(port, False)
+        if heart.released():
+            # Zakvaska has the port. Keep saying so; it answers when it is done.
+            time.sleep(0.5)
+            outbox.flush()
+            continue
         log(f"reading {port}, posting to {endpoint}" + (" (dry run)" if args.dry_run else ""))
+        open_port[0] = port
         try:
-            read_board(port, on_line)
+            read_board(port, on_line, keep=lambda: not heart.released())
         except KeyboardInterrupt:
             return
         except Exception as e:  # noqa: BLE001 - unplugged, busy, permission: all "try again"
             log(f"lost {port}: {e}")
             time.sleep(2)
+        finally:
+            open_port[0] = None
+        heart.beat(port, False)  # closed: say so at once, Zakvaska is waiting to hear it
 
 
 if __name__ == "__main__":

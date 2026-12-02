@@ -21,6 +21,10 @@ RUN pip install -r requirements.txt
 
 COPY alembic.ini ./
 COPY migrations ./migrations
+# app/ includes app/firmware_bundle/ (the nodes' firmware) when it was built
+# before this image: scripts/build_node_firmware.py on the machine doing the
+# build, never in here, because the toolchains are several GB and not for
+# arm64. Without it the image builds and runs and offers no node updates.
 COPY app ./app
 
 # Not root. /data is created and owned here so that a fresh named volume,

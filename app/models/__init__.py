@@ -22,6 +22,7 @@ from app.models.ingredient import Ingredient
 from app.models.jar import Jar
 from app.models.jar_state_change import JarStateChange
 from app.models.jar_type import JarFeedFlour, JarType
+from app.models.node import Node
 from app.models.observation import Observation
 from app.models.photo import Photo
 from app.models.recipe import (
@@ -59,6 +60,7 @@ __all__ = [
     "JarState",
     "JarStateChange",
     "JarType",
+    "Node",
     "Observation",
     "Photo",
     "PhotoOwner",

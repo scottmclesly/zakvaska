@@ -95,6 +95,19 @@ ZAKVASKA_SERVER_BIN=/path/to/a/script npx tauri dev
 why one could not be), and each file saved. It is the first thing to ask for
 when someone says an alert never arrived.
 
+## Node firmware and esptool
+
+The frozen server carries two more things when they are there to carry:
+
+- `app/firmware_bundle/`, the nodes' firmware. Run
+  `python scripts/build_node_firmware.py` before `build_server.py`; without
+  it the server freezes and runs and has no firmware to offer.
+- esptool, for flashing a blank board. There is no Python beside a frozen
+  server, so it runs esptool by starting itself again:
+  `zakvaska-server --esptool <esptool's own arguments>` (`server.py`). The
+  spec collects esptool whole, with the flasher stubs it reads from disk.
+  To check a build: `dist/zakvaska-server/zakvaska-server --esptool version`.
+
 ## The version
 
 `src-tauri/Cargo.toml` holds the desktop app's version. It must equal

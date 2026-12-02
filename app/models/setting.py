@@ -41,6 +41,15 @@ from app.models.base import Base
 #                           Never shown, logged or exported.
 #   push_base_url           where this app is reached from the phone, so a
 #                           notification can open the right page.
+#
+# The network (app/lan.py):
+#   lan_access              "1" to answer paired nodes on the network, on a
+#                           second listener of their own. Off: this
+#                           computer only. The notebook's pages are never
+#                           served there.
+#   server_id               this notebook's name for itself in the mDNS
+#                           advertisement. Made once, on first use; it has
+#                           no default.
 DEFAULT_SETTINGS = {
     "temp_unit": "F",
     "weight_unit": "g",
@@ -57,6 +66,7 @@ DEFAULT_SETTINGS = {
     "push_topic": "",
     "push_token": "",
     "push_base_url": "",
+    "lan_access": "0",
 }
 
 #: Settings that never leave this machine in an export.

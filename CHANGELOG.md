@@ -7,6 +7,45 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.10.0] - 2026-12-01
+
+The counter node gets onto Wi-Fi by itself, and Zakvaska looks after its
+firmware.
+
+### New
+
+- **Connect the counter node from Settings.** Plug it in by USB and press
+  Connect. Zakvaska asks the board which networks it can see, picks the one
+  this computer already knows, and gives the board the password (your
+  computer may ask you to allow that once). After that the node needs only
+  power: it sends its readings over Wi-Fi and no bridge has to run.
+- **Paired, not open.** Each node gets its own key when it is connected and
+  only a node with a key is answered. To let the node reach it, Zakvaska
+  opens one small door on your home network, with your say-so, that serves
+  paired nodes and nothing else: the notebook's pages stay on this computer.
+- **It finds its way back.** The node looks Zakvaska up by name on the
+  network each time, so a router handing out a new address changes nothing.
+  It remembers up to three networks. Holding its BOOT button for five
+  seconds makes it forget them.
+- **Firmware comes with the app.** A new board is given its firmware the
+  first time it is plugged in; an older one is offered "Update firmware",
+  over USB or over Wi-Fi. A new version must prove it can still reach
+  Zakvaska or the node goes back to the one before. Updates wait while a
+  feed is in progress, and nothing is downloaded from the internet.
+- In a browser that can talk to USB (Chrome, Edge), the node can be
+  connected from the page itself, for when Zakvaska runs in Docker.
+
+### Notes
+
+- **The counter node needs one full flash to move to this firmware** (0.5.0),
+  because its storage is laid out anew to hold two versions side by side.
+  Connect does it. Treat anything the old firmware had stored as lost; it
+  stored nothing that matters.
+- The password for your Wi-Fi is handed from your computer's keychain to
+  the board and is never kept or written down by Zakvaska.
+- Zakvaska now carries esptool (GPL-2.0-or-later), run as a separate
+  program, to put firmware on a board.
+
 ## [1.9.0] - 2026-12-01
 
 The proofing box: a camera that watches the jars rise, thermometers in

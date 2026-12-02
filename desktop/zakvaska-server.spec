@@ -46,6 +46,26 @@ for package in ("pillow_heif",):
     binaries += more_binaries
     hiddenimports += more_hidden
 
+# The nodes' firmware, when it has been built (scripts/build_node_firmware.py).
+# Without it the server still freezes and runs; it only has no firmware to offer.
+firmware_bundle = ROOT / "app" / "firmware_bundle"
+if firmware_bundle.is_dir():
+    datas.append((str(firmware_bundle), "app/firmware_bundle"))
+else:
+    print("zakvaska-server.spec: no app/firmware_bundle; freezing without node firmware")
+# Serial ports: pyserial picks its implementation by the system at run time.
+hiddenimports += collect_submodules("serial")
+# esptool, which the frozen server runs as itself (server.py --esptool; see
+# app/services/node_flash.py). Nothing imports it where PyInstaller can see,
+# and it finds its flasher stubs (targets/stub_flasher/*/*.json) beside its
+# own files on disk, so both the code and the data are collected whole.
+# esp_pylib is where its reset sequences and logging live.
+for package in ("esptool", "esp_pylib"):
+    more_datas, more_binaries, more_hidden = collect_all(package)
+    datas += more_datas
+    binaries += more_binaries
+    hiddenimports += more_hidden
+
 a = Analysis(
     [str(ROOT / "desktop" / "server.py")],
     pathex=[str(ROOT)],

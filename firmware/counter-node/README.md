@@ -2,22 +2,33 @@
 
 An ESP32 that sits by the kitchen scale, reads it over Bluetooth, reads the
 NFC tag on whichever jar is on the counter, and tells Zakvaska both.
-Milestone 1 was the scale; milestone 2 is the tag reader. No Wi-Fi yet.
+Milestone 1 was the scale; milestone 2 is the tag reader; 0.5.0 adds Wi-Fi:
+the node is given a network over USB, posts its lines straight to Zakvaska,
+and takes new firmware over USB or Wi-Fi, going back by itself if a new
+image does not work.
 
 ```
 Cosori scale --BLE--> counter node --USB serial--> tools/counter-bridge --HTTP--> Zakvaska
- PN532 (tags) --I2C-->
+ PN532 (tags) --I2C-->              \--Wi-Fi: POST /api/nodes/lines------------->
 ```
 
+One route at a time: while its posts succeed the node does not print its
+event lines on USB.
+
 The scale's protocol is in [`docs/cosori-protocol.md`](../../docs/cosori-protocol.md).
+Everything about Wi-Fi, pairing and firmware is a contract with the app:
+[`docs/node-protocol.md`](../../docs/node-protocol.md). This firmware is the
+node's side of it.
 
 ## Status
 
 | | |
 |---|---|
 | Protocol code (`lib/vsv3/`) | 26 host tests pass, and two real captures replay through it with no undecodable frame |
-| Builds | `esp32c3`, `esp32c6`, `esp32s3`, each with and without Wi-Fi |
-| Run on a board | on an ESP32-S3 since 2026-11-30: finds the scale, does the handshake, reported a nickel as 5.0 g and the empty platform as 0.0 g, and notices the scale switching off. The C3 and C6 builds have not been flashed. |
+| Host tests | 83 in all (`pio test -e native`): the scale's protocol, the tag reader, the guard on host lines, and the node protocol's logic (`lib/nodeproto/`) |
+| Builds | `esp32s3` (the counter node), `xiao_esp32c5`, and the two test-only `*_badimage` images. `esp32c3` and `esp32c6` still compile, but their boards have 4 MB of flash and the partition table needs 8 MB. |
+| Run on a board | 0.4.2 on an ESP32-S3 since 2026-11-30: finds the scale, does the handshake, reported a nickel as 5.0 g and the empty platform as 0.0 g, and notices the scale switching off. |
+| 0.5.0 (Wi-Fi, provisioning, OTA, rollback) | **built and host-tested only. None of it has run on a board yet**: not joining a network, not a post, not an update, not a rollback, and not BLE and Wi-Fi sharing the radio. |
 | Bridge to Zakvaska | real readings arrive on the home page |
 
 The firmware checks its own crypto at boot and says so in its first line:
@@ -44,7 +55,14 @@ USB device.
 ../.venv/bin/pio device monitor --port /dev/cu.usbmodemXXXX
 ```
 
-Use `-e esp32c6` for the XIAO ESP32C6 and `-e esp32s3` for an S3.
+Use `-e esp32s3` for the counter node's S3 and `-e xiao_esp32c5` for the XIAO
+ESP32-C5.
+
+**0.5.0 has its own partition table** (`partitions_zk.csv`: two 3 MB app
+slots, 8 MB flash, frozen). A node coming from 0.4.x (`huge_app`) needs one
+full flash over USB, bootloader, table and all, which is what `-t upload`
+does; what was in its NVS is lost. After that, updates go into the spare
+slot and nothing ever erases NVS.
 
 ## What it prints
 
@@ -80,11 +98,79 @@ One JSON object per line, 115200 baud, over the board's own USB port.
 - `ts` is milliseconds since the board started. It has no clock; the bridge
   records the real time.
 
+- **status** also carries the Wi-Fi side: `wifi_up` (with `ip`), `wifi_down`,
+  `idle`, `route` (with `route`: `wifi` or `usb`), `unpaired`, `forgotten`,
+  `ota_start` / `ota_done` / `ota_failed` (with `error`), `image_valid`,
+  `rollback`.
+
 Send the line `tare` to the port to zero the scale. `send 4444 <hex> <sum>` and
 `send 4440 <hex> <sum>` (the sum of the payload's bytes, two hex digits; a
 line that does not add up is refused) pass one command on to the scale: the food shown on its
 screen, and its stored food menu. Those two opcodes and no others; the
 payload layouts are in the protocol doc under "Display commands".
+
+## Commands on USB
+
+A line that is a JSON object with `"cmd"` gets exactly one reply line with
+`"re"`. The plain lines above (`tare`, `send ...`) work as before, through
+the same guard. A command line may be 8 kB.
+
+| | |
+|---|---|
+| `{"cmd":"hello"}` | who it is: firmware, chip, MAC, Wi-Fi state, route, slot, whether the image is still pending. Never a password or the token. |
+| `{"cmd":"scan"}` | the networks in sight, strongest first, at most 24, within 8 s |
+| `{"cmd":"provision",...}` | a network (tried **before** it is stored), the server's address and id, and the token. Up to three networks are kept. |
+| `{"cmd":"forget"}` | wipes the networks, the server and the token (the `zk_net` NVS namespace and nothing else). Holding **BOOT for 5 s** does the same. |
+| `ota_begin` / `ota_chunk` / `ota_end` | new firmware in 3072-byte pieces |
+
+Fields, limits and errors are in `docs/node-protocol.md`. Passwords and the
+token are stored in NVS and are never printed, logged or said back.
+
+## Wi-Fi
+
+- At boot, and whenever the link drops, it tries its stored networks,
+  strongest in sight first (then any not in sight, most recent first, which
+  is what finds a hidden one). Three rounds without joining and it goes
+  `idle`; then one round every ten minutes, and at once on `provision`.
+  There is never an access point of its own.
+- It is `zakvaska-counter.local` and advertises `_zakvaska-node._tcp`. It
+  serves nothing.
+- It finds Zakvaska by browsing `_zakvaska._tcp` for the instance whose TXT
+  `id` is the `server_id` it was given, and takes the address and the port
+  from the answer: on joining, and again after every third post with no
+  answer. Only if nobody with that id answers does it use the stored
+  `server_url`. Nothing it finds is written to flash.
+- Lines waiting go together every 200 ms to `POST /api/nodes/lines` on one
+  kept-alive connection; with nothing to say, an empty post every 10 s.
+  Commands in the answer (`tare`, `send ...`) go through the same guard as
+  USB's, and only that: the server cannot provision, forget or flash by this
+  road. Three posts in a row with no 2xx and the route is USB again: what
+  was waiting is printed (stale `live` lines left out) and a post is tried
+  every 10 s. A 401 stops posting for a minute.
+- **None of this is in the scale's way.** Wi-Fi, mDNS and HTTP run in a task
+  of their own (`src/net.cpp`); the loop that reads the scale only puts
+  lines in a queue. If the queue fills, `live` lines are dropped first.
+- **One radio.** While looking for the scale it listens for 45 ms in every
+  150 ms (it was 60 in 100) so that Wi-Fi gets the rest. Once the scale is
+  connected there is no scan.
+
+## Firmware updates
+
+Two slots (`ota_0`, `ota_1`); an update is written to the one not running.
+Over USB it comes in pieces; over Wi-Fi the node fetches it when the answer
+to a post offers one. Either way the slot is read back, and only if its
+SHA-256 is the one promised is it made the slot to boot.
+
+A new image boots *pending*. It keeps itself only after it has joined Wi-Fi
+and had a 2xx from Zakvaska (with no network stored: after answering a
+`hello`). Five minutes without that and it says `rollback` and the
+bootloader goes back to the image before. Restarting or losing power while
+still pending also goes back: that is the bootloader's rule, not this
+firmware's. An image flashed whole by esptool is never pending.
+
+`-e esp32s3_badimage` (and `-e xiao_esp32c5_badimage`) build an image for
+watching that happen: the same firmware, calling itself `0.5.0-bad`, that
+never keeps itself and gives up after 45 s. It is never part of a release.
 
 ## How it behaves
 
@@ -104,9 +190,14 @@ payload layouts are in the protocol doc under "Display commands".
 | `lib/vsv3/` | the protocol: frames, handshake, AES, weight decoding, the settled-weight filter. Plain C++, no Arduino. |
 | `lib/pn532/` | the tag reader's frames, a tag's UID out of a reply, and arrive/leave from repeated polls. Plain C++. |
 | `lib/hostline/` | which lines from the host go on to the scale: two commands, checksummed. Plain C++, and where that guard is tested. |
-| `src/main.cpp` | BLE and serial glue |
+| `lib/nodeproto/` | the node protocol's logic, plain C++: the JSON commands and their limits (`nodecmd`), the three networks and giving up (`netpolicy`), the line queue and the route (`linequeue`), the pieces of an update and proving an image (`otaflow`), the server's address, the browse and the headers (`nodehttp`), a small JSON reader and SHA-256 |
+| `src/main.cpp` | the scale (BLE), the USB port, the BOOT button |
+| `src/out.cpp` | every line the node says, and which route it takes |
+| `src/net.cpp` | the Wi-Fi task: NVS, joining, mDNS, posts, the Wi-Fi update |
+| `src/ota.cpp` | the spare slot, the USB update, keeping or rolling back an image |
 | `src/nfc.cpp` | the PN532 over I2C, never blocking |
-| `include/pins.h` | the only board-specific code |
+| `partitions_zk.csv` | the partition table. Frozen. |
+| `include/pins.h` | the only board-specific code, the BOOT button's pin included |
 | `include/config.h` | compile-time switches |
 | `test/test_native/` | host tests |
 | `tools/replay.py` | run a capture from `tools/scale-re` through `lib/vsv3` on this computer |
@@ -122,13 +213,5 @@ It reads ISO 14443-A tags (NTAG stickers, MIFARE cards) and reports only
 their UID. Two can be on the reader at once, each arriving and leaving on its
 own: a jar sitting on it while an ingredient's tag is tapped. Nothing is written to a tag. Build with `-DUSE_NFC=0` to leave
 the reader out.
-
-## Wi-Fi (later)
-
-Copy `include/secrets.h.example` to `include/secrets.h`, fill it in and build
-with `-DUSE_WIFI=1` (for example `PLATFORMIO_BUILD_FLAGS="-DUSE_WIFI=1" pio run`).
-Each weight and tare is then also POSTed straight to Zakvaska's
-`/api/sensors/scale` and the bridge is not needed. It compiles; it has never
-run.
 
 Credit for the protocol: see [NOTICE.md](NOTICE.md).

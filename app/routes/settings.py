@@ -32,6 +32,7 @@ from app.models.setting import (
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.services import busy as busy_service
+from app import lan as lan_service
 from app.services import measures
 from app.services import push as push_service
 from app.services import qr
@@ -82,6 +83,8 @@ def _page_context(ctx: ViewContext, errors: list[str] | None = None) -> dict:
     return {
         "push": _push_context(ctx),
         "push_test": None,
+        # Whether the app answers the network, and on which port.
+        "lan": lan_service.status(session),
         "title": "Settings",
         "errors": errors or [],
         "feeds_per_day": settings_store.feeds_per_day(session),

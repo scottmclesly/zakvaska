@@ -1,0 +1,71 @@
+{#- The counter node's status line. On its own so it can ask again every
+    few seconds: a board plugged in, a job moving on, a node coming online.
+    Expects `node` (services/nodes.panel). `with_form` is set when the form
+    the page holds is out of date, and then the new one rides along. -#}
+<div id="node-status" class="stack" aria-live="polite"
+     hx-get="/settings/node?part=status&amp;have={{ node.form_key }}"
+     hx-trigger="every {{ '1s' if node.job.running else '3s' }}" hx-swap="outerHTML">
+  {% if node.job.running %}
+  <p>
+    <strong>{{ "Updating" if node.job.kind == "update" else "Connecting" }}.</strong>
+    {{ node.job.step }}
+    {%- if node.job.progress is not none %} ({{ "%.0f" | format(node.job.progress * 100) }}%){% endif %}…
+  </p>
+  {% else %}
+  <p>
+    {% if node.live %}
+    <strong>Online{% if node.live.ip %} at {{ node.live.ip }}{% endif %}.</strong>
+    <span class="muted">
+      {%- if node.fw %}Firmware {{ node.fw }}, {% endif -%}
+      sending over {{ "USB" if node.live.route == "usb" else "Wi-Fi" }}.
+    </span>
+    {% elif node.paired %}
+    <strong>Not heard from over Wi-Fi.</strong>
+    <span class="muted">
+      {%- if node.node.last_ip %}It was last at {{ node.node.last_ip }}. {% endif -%}
+      {%- if node.usb %}A board is plugged in.{% else %}It may be switched off, or out of reach of the network.{% endif -%}
+    </span>
+    {% elif node.usb %}
+    <strong>A board is plugged in.</strong>
+    <span class="muted">Connect puts it on your Wi-Fi.</span>
+    {% else %}
+    <strong>Nothing plugged in.</strong>
+    <span class="muted">Plug the counter node into this computer with a USB cable.</span>
+    {% endif %}
+  </p>
+  {% if node.job.error %}
+  <p class="small" role="alert"><strong>{{ "Not updated" if node.job.kind == "update" else "Not connected" }}:</strong> {{ node.job.error }}</p>
+  {% elif node.job.done %}
+  <p class="small" role="status">{{ node.job.done }}</p>
+  {% endif %}
+  {% endif %}
+
+  {% if node.offer %}
+  <p class="small" role="status">
+    {%- if node.offer.state == "asked" %}The node has been asked to fetch firmware {{ node.offer.version }}.
+      {%- if node.feeding %} It will be told once the feed is finished.{% endif %}
+    {%- elif node.offer.state == "started" %}The node is fetching firmware {{ node.offer.version }}. It restarts when it has it.
+    {%- elif node.offer.state == "done" %}Updated to {{ node.offer.version }}.
+    {%- else %}<strong>The update to {{ node.offer.version }} did not go through</strong>
+      {%- if node.offer.error == "rollback" %}: the node went back to the firmware it had.
+      {%- elif node.offer.error == "no word" %}: the node never said it had finished.
+      {%- else %}. The node is still on the firmware it had.{% endif %}
+    {%- endif %}
+  </p>
+  {% endif %}
+
+  {% if not node.lan.up and node.paired %}
+  <p class="notice small">
+    <strong>The node cannot reach Zakvaska.</strong>
+    Zakvaska is answering this computer only. Switch on “Let paired nodes
+    reach Zakvaska” under <a href="#network">Nodes on your network</a>.
+  </p>
+  {% elif node.lan.up and not node.lan.advertised %}
+  <p class="muted small">
+    This computer cannot announce Zakvaska on the network, so the node goes
+    by the address it is given. If this computer's address changes, connect
+    the node again.
+  </p>
+  {% endif %}
+</div>
+{% if with_form %}{% with oob = true %}{% include "partials/node_form.html" %}{% endwith %}{% endif %}

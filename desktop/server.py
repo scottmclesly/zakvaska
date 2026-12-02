@@ -40,8 +40,31 @@ def _follow_parent(server) -> None:
     threading.Thread(target=wait, name="follow-parent", daemon=True).start()
 
 
+def _as_esptool(args: list[str]) -> int:
+    """Be esptool for one run. There is no Python beside a frozen server to
+    run a module with, so `app/services/node_flash.py` starts this program
+    again with `--esptool` first, and what follows is esptool's own command
+    line. It is the unmodified program, at arm's length: nothing under app/
+    is imported here, and nothing under app/ imports esptool."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            stream.reconfigure(line_buffering=True)  # progress, as it happens
+    import esptool
+
+    try:
+        esptool.main(args)
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    except Exception as exc:  # noqa: BLE001 - esptool says its own errors; this is the rest
+        print(f"A fatal error occurred: {exc}", flush=True)
+        return 2
+    return 0
+
+
 def main() -> int:
     multiprocessing.freeze_support()
+    if sys.argv[1:2] == ["--esptool"]:
+        return _as_esptool(sys.argv[2:])
 
     import uvicorn
 

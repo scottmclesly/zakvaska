@@ -345,3 +345,117 @@ class TestTheBoxNode:
         assembler = bridge.ImageAssembler(log=lambda m: None)
         assert assembler.feed('{"type":"image","id":1,"bytes":999999999,"chunks":4}') is None
         assert assembler.id is None
+
+
+class Clock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+class TestReleaseSeconds:
+    def test_the_number_asked_for(self):
+        assert bridge.release_seconds({"release": 30}) == 30.0
+        assert bridge.release_seconds({"release": 2.5}) == 2.5
+
+    @pytest.mark.parametrize("answer", [
+        {}, None, [], "release", {"release": None}, {"release": "30"}, {"release": True},
+        {"release": 0}, {"release": -5}, {"release": float("nan")}, {"release": float("inf")},
+        {"release": bridge.MAX_RELEASE_S + 1},
+    ])
+    def test_anything_else_is_no_release(self, answer):
+        assert bridge.release_seconds(answer) == 0.0
+
+
+class TestHeartbeat:
+    def make(self, answers):
+        clock, sent, said = Clock(), [], []
+
+        def send(payload):
+            sent.append(payload)
+            answer = answers.pop(0) if answers else {}
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        return bridge.Heartbeat(send, "counter-node", clock=clock, log=said.append), clock, sent, said
+
+    def test_says_where_it_is(self):
+        heart, _, sent, _ = self.make([])
+        heart.beat("/dev/cu.usbmodem1", True)
+        assert sent == [{"port": "/dev/cu.usbmodem1", "node": "counter-node", "open": True}]
+        assert not heart.released()
+
+    def test_every_two_seconds_not_every_tick(self):
+        heart, clock, sent, _ = self.make([])
+        for _ in range(10):
+            heart.beat("/dev/cu.usbmodem1", True)
+            clock.now += 0.3
+        assert len(sent) == 2
+
+    def test_a_change_is_said_at_once(self):
+        heart, clock, sent, _ = self.make([])
+        heart.beat("/dev/cu.usbmodem1", True)
+        clock.now += 0.1
+        heart.beat("/dev/cu.usbmodem1", False)
+        assert [p["open"] for p in sent] == [True, False]
+
+    def test_lets_go_when_asked_and_takes_it_back_when_not(self):
+        heart, clock, sent, said = self.make([{"release": 30}, {"release": 28}, {}])
+        heart.beat("/dev/cu.usbmodem1", True)
+        assert heart.released()
+        clock.now += 0.1
+        heart.beat("/dev/cu.usbmodem1", False)      # closed: said at once
+        assert heart.released()
+        clock.now += 2.0
+        heart.beat("/dev/cu.usbmodem1", False)      # Zakvaska is done early
+        assert not heart.released()
+        assert len(sent) == 3
+        assert "let go" in said[0] and "ours again" in said[-1]
+
+    def test_a_release_runs_out_when_zakvaska_goes_quiet(self):
+        heart, clock, _, _ = self.make([{"release": 10}] + [OSError("refused")] * 20)
+        heart.beat("/dev/cu.usbmodem1", True)
+        clock.now += 9.0
+        heart.beat("/dev/cu.usbmodem1", False)
+        assert heart.released()
+        clock.now += 1.5
+        heart.beat("/dev/cu.usbmodem1", False)
+        assert not heart.released()
+
+    def test_an_older_zakvaska_is_asked_once_a_minute(self):
+        heart, clock, sent, _ = self.make([ValueError("HTTP 404")] * 5)
+        for _ in range(50):
+            heart.beat("/dev/cu.usbmodem1", True)
+            heart.beat("/dev/cu.usbmodem1", False)
+            clock.now += 1.0
+        assert len(sent) == 1
+        assert not heart.released()
+        clock.now += 15.0
+        heart.beat("/dev/cu.usbmodem1", True)
+        assert len(sent) == 2
+
+    def test_no_board_is_said_too(self):
+        heart, _, sent, _ = self.make([])
+        heart.beat(None, False)
+        assert sent == [{"port": None, "node": "counter-node", "open": False}]
+
+
+class TestRedact:
+    @pytest.mark.parametrize("line", [
+        '{"type":"debug","psk":"SENTINEL-psk","ssid":"ExampleNet"}',
+        '{"cmd":"provision","ssid":"ExampleNet","psk":"SENTINEL-psk","token":"SENTINEL-token"}',
+        '{"type":"debug", "token" : "SENTINEL-token", "ssid":"ExampleNet"}',
+        '{"ssid":"ExampleNet","psk":"SENTINEL-psk cut off',
+        '{"ssid":"ExampleNet","psk":"SENTINEL \\" , } psk"}',
+    ])
+    def test_a_password_or_token_is_never_logged(self, line):
+        out = bridge.redact(line)
+        assert "SENTINEL" not in out and "***" in out
+        assert "ExampleNet" in out
+
+    def test_other_lines_are_untouched(self):
+        line = '{"type":"status","state":"wifi_up","ip":"192.0.2.7","ts":5}'
+        assert bridge.redact(line) == line

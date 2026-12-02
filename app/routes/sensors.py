@@ -1,26 +1,41 @@
-"""Sensor ingest. So far one sensor: the kitchen scale on the counter."""
+"""Sensor ingest. So far one sensor: the kitchen scale on the counter.
+
+These are the endpoints the bridge posts to. A node on Wi-Fi posts its lines
+to `/api/nodes/lines` instead (`routes/nodes.py`), and both end in the same
+places. Once any node is paired, a post here from another machine has to
+carry a paired node's token (`docs/node-protocol.md`, section 4).
+"""
 
 from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.models.base import utcnow
-from app.services import ingredients as ingredient_service
-from app.services import jar_ident, station
+from app.services import node_lines, scale_live
 from app.services import scale as scale_service
-from app.services import scale_live
 
 router = APIRouter(prefix="/api/sensors")
 
 Db = Annotated[Session, Depends(get_session)]
 
 
-@router.post("/scale", status_code=201)
+def paired_or_local(request: Request, session: Db) -> None:
+    """Turn away a post from elsewhere on the network that no paired node
+    sent. With no node paired, and from this machine, nothing changes."""
+    host = request.client.host if request.client else None
+    if not node_lines.may_post_readings(session, host, request.headers.get("x-node-token")):
+        raise HTTPException(status_code=401, detail="This needs a paired node's token.")
+
+
+Guarded = Depends(paired_or_local)
+
+
+@router.post("/scale", status_code=201, dependencies=[Guarded])
 def post_scale(payload: Annotated[Any, Body()], session: Db) -> JSONResponse:
     try:
         event = scale_service.record(session, payload)
@@ -41,7 +56,7 @@ NODE_STATES = frozenset(
 )
 
 
-@router.post("/scale/live")
+@router.post("/scale/live", dependencies=[Guarded])
 def post_scale_live(payload: Annotated[Any, Body()], session: Db) -> JSONResponse:
     """The live weight, about five times a second, and the node's link state.
 
@@ -55,39 +70,14 @@ def post_scale_live(payload: Annotated[Any, Body()], session: Db) -> JSONRespons
     """
     if not isinstance(payload, dict):
         raise HTTPException(status_code=422, detail="The body must be one JSON object.")
-    hub = scale_live.hub
-    if "g" in payload:
-        grams = payload["g"]
-        if (
-            isinstance(grams, bool)
-            or not isinstance(grams, (int, float))
-            or not -scale_service.MAX_GRAMS <= grams <= scale_service.MAX_GRAMS
-        ):
-            raise HTTPException(status_code=422, detail='"g" must be a weight in grams.')
-        hub.publish(float(grams), payload.get("stable") is True)
-        # The scale is listening: if its food menu is out of date, now is
-        # when it can be told. Costs nothing when there is nothing to send.
-        ingredient_service.sync_if_needed(session, hub)
-    elif isinstance(payload.get("ack"), str):
-        ok = payload.get("ok") is True
-        hub.ack(payload["ack"].lower(), ok)
-        if payload["ack"].lower() == "4440":
-            ingredient_service.menu_ack(session, ok, hub)
-    elif isinstance(payload.get("food"), str):
-        # Chosen with the scale's own keys: as good as a tap of its tag.
-        chosen = ingredient_service.by_name(session, payload["food"])
-        feed = station.current()
-        if chosen is not None and feed is not None:
-            feed.on_ingredient(chosen.id, chosen.name, "scale")
-    elif isinstance(payload.get("state"), str):
-        if payload["state"] in NODE_STATES - {"not_grams", "grams"}:
-            hub.node_state(payload["state"])
-    else:
-        raise HTTPException(status_code=422, detail='Send "g", "state", "ack" or "food".')
-    return JSONResponse({"ok": True, "commands": hub.take_commands()})
+    try:
+        node_lines.take_live(session, payload)
+    except node_lines.LineError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return JSONResponse({"ok": True, "commands": scale_live.hub.take_commands()})
 
 
-@router.post("/tag")
+@router.post("/tag", dependencies=[Guarded])
 def post_tag(payload: Annotated[Any, Body()], session: Db) -> JSONResponse:
     """The NFC reader on the counter node: a jar's tag arrived, or left.
 
@@ -101,19 +91,10 @@ def post_tag(payload: Annotated[Any, Body()], session: Db) -> JSONResponse:
     """
     if not isinstance(payload, dict):
         raise HTTPException(status_code=422, detail="The body must be one JSON object.")
-    present = payload.get("present", True)
-    if not isinstance(present, bool):
-        raise HTTPException(status_code=422, detail='"present" must be true or false.')
-    uid = jar_ident.clean_uid(payload.get("uid")) if "uid" in payload else None
-    if "uid" in payload and uid is None:
-        raise HTTPException(status_code=422, detail='"uid" must be 4 to 10 bytes of hex.')
-    if not present:
-        jar_ident.reader.left(uid)
+    try:
+        tag = node_lines.take_tag(session, payload)
+    except node_lines.LineError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if tag is None:
         return JSONResponse({"ok": True, "jar": None, "ingredient": None})
-    if uid is None:
-        raise HTTPException(status_code=422, detail='Send the tag\'s "uid".')
-    tag, tapped = jar_ident.reader.arrived(session, uid)
-    feed = station.current()
-    if tapped and tag.kind == jar_ident.INGREDIENT and feed is not None:
-        feed.on_ingredient(tag.ingredient_id, tag.ingredient_name, "tag")
     return JSONResponse({"ok": True, "jar": tag.jar_name, "ingredient": tag.ingredient_name})

@@ -4,6 +4,7 @@
 #include <Wire.h>
 
 #include "config.h"
+#include "out.h"
 #include "pins.h"
 #include "pn532.h"
 
@@ -25,13 +26,13 @@ bool ready = false, said_absent = false;
 pn532::PresenceSet presence;
 
 void say_state(const char* state, const char* extra = "") {
-    Serial.printf("{\"type\":\"nfc\",\"state\":\"%s\"%s,\"ts\":%lu}\n", state, extra, (unsigned long)millis());
+    out::eventf("{\"type\":\"nfc\",\"state\":\"%s\"%s,\"ts\":%lu}", state, extra, (unsigned long)millis());
 }
 
 void say_tag(const char* type, const pn532::Tag& tag) {
     char uid[21];
     pn532::uid_hex(tag, uid);
-    Serial.printf("{\"type\":\"%s\",\"uid\":\"%s\",\"ts\":%lu}\n", type, uid, (unsigned long)millis());
+    out::eventf("{\"type\":\"%s\",\"uid\":\"%s\",\"ts\":%lu}", type, uid, (unsigned long)millis());
 }
 
 bool send(const Bytes& frame) {

@@ -1,9 +1,11 @@
 # Publishing a release. Push a tag like v1.0.0 and this:
 #
 #   1. checks the tag matches the version written in the code, and runs the tests;
-#   2. builds the desktop installers: macOS (Apple Silicon and Intel) and Windows;
-#   3. builds the Docker image for amd64 and arm64 and pushes it to GHCR;
-#   4. creates the GitHub Release, with the changelog section as its notes
+#   2. builds the nodes' firmware once (scripts/build_node_firmware.py), which
+#      the next two steps both put inside what they build;
+#   3. builds the desktop installers: macOS (Apple Silicon and Intel) and Windows;
+#   4. builds the Docker image for amd64 and arm64 and pushes it to GHCR;
+#   5. creates the GitHub Release, with the changelog section as its notes
 #      and the installers attached.
 #
 # Signing is optional and switches itself on: add the secrets named in
@@ -67,9 +69,40 @@ jobs:
           name: release-notes
           path: release-notes.md
 
+  # The nodes' firmware, built once here and carried inside the desktop app
+  # and the Docker image as app/firmware_bundle/ (it is not in git). If this
+  # job fails the release stops, as it does for any other job: a release
+  # that says it can update a node and cannot is worse than a late one.
+  firmware:
+    name: Node firmware
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The toolchains (several GB) live in firmware/.pio-core, as they do on
+      # a developer's machine. Kept between runs until platformio.ini changes.
+      - uses: actions/cache@v4
+        with:
+          path: firmware/.pio-core
+          key: pio-core-${{ runner.os }}-${{ hashFiles('firmware/counter-node/platformio.ini') }}
+      - name: PlatformIO, the project's own
+        run: |
+          python -m venv firmware/.venv
+          firmware/.venv/bin/pip install platformio==6.2.0 esptool==5.7.0
+      - name: Build and bundle
+        run: firmware/.venv/bin/python scripts/build_node_firmware.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: node-firmware
+          path: app/firmware_bundle
+          if-no-files-found: error
+
   desktop:
     name: Desktop (${{ matrix.name }})
-    needs: check
+    needs: [check, firmware]
     strategy:
       fail-fast: false
       matrix:
@@ -103,6 +136,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop/src-tauri
+
+      - name: The nodes' firmware
+        uses: actions/download-artifact@v4
+        with:
+          name: node-firmware
+          path: app/firmware_bundle
 
       - name: Freeze the server
         run: |
@@ -187,13 +226,19 @@ jobs:
 
   docker:
     name: Docker image (amd64 + arm64)
-    needs: check
+    needs: [check, firmware]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
+      # Into the build context: the Dockerfile copies app/ whole.
+      - name: The nodes' firmware
+        uses: actions/download-artifact@v4
+        with:
+          name: node-firmware
+          path: app/firmware_bundle
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3

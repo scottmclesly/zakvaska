@@ -22,6 +22,10 @@
 </label>
 {%- endmacro %}
 
+{% block head %}
+<script src="{{ url_for('static', path='/js/node_web.js') }}?v={{ asset_version }}" defer></script>
+{% endblock %}
+
 {% block content %}
 {% with tab = "general" %}{% include "partials/settings_tabs.html" %}{% endwith %}
 <p class="tab-sub muted">
@@ -460,6 +464,61 @@
   </p>
   {% endif %}
 </section>
+
+{# --- The network ------------------------------------------------------
+   A second listener, for paired nodes only, opened and closed as this is
+   switched (app/lan.py). #}
+<section class="card settings-wide" id="network">
+  <h2 class="section-title">{{ icon("swap") }}Nodes on your network</h2>
+  {% if lan.main %}
+  <p class="small" role="status">
+    <strong>Zakvaska is answering the network</strong> on port {{ lan.port }}:
+    it was started that way, so there is nothing to switch here. A node
+    reaches it on that port.
+  </p>
+  <p class="notice small">
+    Started like this, the whole notebook is on the network, and it has no
+    login. Anyone on your network can open it and change it.
+  </p>
+  {% else %}
+  <p class="muted small">
+    Zakvaska answers only the computer it runs on. A counter node on Wi-Fi
+    needs to be answered too. With this on, paired nodes are answered on
+    their own port and nothing else is: the notebook's pages are not served
+    on the network.
+  </p>
+  <form class="form" method="post" action="/settings/lan">
+    <label class="check">
+      <input type="checkbox" name="enabled" value="1" {% if lan.wanted %}checked{% endif %}>
+      <span>Let paired nodes reach Zakvaska over this network</span>
+    </label>
+    <p class="small" role="status">
+      {% if lan.up -%}
+      <strong>Answering paired nodes</strong> on port {{ lan.port }}.
+      {%- if not lan.advertised %} This computer cannot announce it, so a node goes by the address it was given.{% endif %}
+      {%- elif lan.error -%}
+      <strong>Not answering nodes:</strong> {{ lan.error }}
+      {%- else -%}
+      Answering this computer only.
+      {%- endif %}
+      Saving takes effect at once.
+    </p>
+    <div class="row-actions">
+      <button class="btn" type="submit">Save</button>
+    </div>
+  </form>
+  {% endif %}
+</section>
+
+{# --- The counter node ------------------------------------------------
+   Asked for once the page is here (routes/nodes.py): looking for a board
+   on USB is not something drawing this page should wait for. #}
+<div class="settings-wide" hx-get="/settings/node" hx-trigger="load" hx-swap="outerHTML">
+  <section class="card" id="node">
+    <h2 class="section-title">{{ icon("scale") }}Counter node</h2>
+    <p class="muted small">Looking for the board…</p>
+  </section>
+</div>
 
 {# --- Hints ----------------------------------------------------------- #}
 <section class="card settings-wide" id="hints">

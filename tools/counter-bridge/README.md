@@ -53,6 +53,19 @@ says its name in its first line) and `--node` picks; if that does not settle
 it the bridge stops and asks for `--port`, because reading the wrong board
 for hours is worse than not starting.
 
+## Sharing the port with Zakvaska
+
+The bridge opens the port for itself alone, and gives it up when asked.
+Every two seconds it tells Zakvaska which port it is on
+(`POST /api/nodes/bridge`); when Zakvaska needs the node itself (pairing,
+an update, a flash) the answer is `{"release": seconds}`, and the bridge
+closes the port, says so, and opens it again when the answer stops asking
+or the time runs out. A Zakvaska from before this simply says 404 and the
+bridge carries on as it always did.
+
+A bridge started before this was written does neither. After updating,
+restart it once (`./install_agent.sh` again does that).
+
 ## Running it all the time
 
 ```bash
