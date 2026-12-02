@@ -40,6 +40,8 @@ hiddenimports += collect_submodules("uvicorn")
 # Alembic loads migrations/env.py from disk, which imports these.
 hiddenimports += collect_submodules("app")
 hiddenimports += ["logging.config"]
+# Read out of a photographed barcode; imported inside a function, by name.
+hiddenimports += ["zxingcpp"]
 # HEIC decoding ships as a compiled library beside the package.
 for package in ("pillow_heif",):
     more_datas, more_binaries, more_hidden = collect_all(package)

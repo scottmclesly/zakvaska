@@ -276,3 +276,26 @@ class BakeResult(Base):
 
     def __repr__(self) -> str:
         return f"BakeResult(bake_id={self.bake_id!r}, rating={self.rating!r})"
+
+
+class BakeIngredientUse(Base):
+    """What a bake took out of the cupboard: one line of the scaled recipe,
+    matched to the supply it came from. Lines nobody matched have no row."""
+
+    __tablename__ = "bake_ingredient_use"
+    __table_args__ = (
+        UniqueConstraint("bake_id", "line", name="one_per_line"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bake_id: Mapped[int] = mapped_column(
+        ForeignKey("bake.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ingredient_id: Mapped[int] = mapped_column(
+        ForeignKey("ingredient.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # Which line of the recipe, counted from 0, and what it was called.
+    line: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    name: Mapped[str | None] = mapped_column(String(120))
+    grams: Mapped[float] = mapped_column(Float, nullable=False)
+    created_at = created_at_column()

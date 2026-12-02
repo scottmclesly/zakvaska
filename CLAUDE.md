@@ -118,10 +118,13 @@ Two install paths, both built by `.github/workflows/release.yml` on a `v*.*.*` t
   name (`is-desktop` on `<html>`), used only to hide the browser-notification offer.
   A link the window should save (an export) needs nothing special; a link that
   leaves `127.0.0.1` opens in the real browser.
-- **The server never calls out**, with two exceptions, each one the baker switches
-  on: the ntfy phone push (`app/services/push.py`) and the proofing box's heater
-  plug, which is on the LAN and never the internet (`app/services/shelly.py`). The
-  update check is the browser asking GitHub, on a button press. Keep it that way.
+- **The server never calls out**, with three exceptions: the ntfy phone push
+  (`app/services/push.py`) and the proofing box's heater plug, which is on the LAN
+  and never the internet (`app/services/shelly.py`), each of which the baker
+  switches on; and a barcode lookup (`app/services/barcode_lookup.py`), made only
+  when the baker scans a barcode the notebook has never seen, carrying only that
+  number, and switched off on the Supplies page (`barcode_lookup`). The update
+  check is the browser asking GitHub, on a button press. Keep it that way.
 - **The heater plug** (a Shelly Plug, switched by `app/services/heater.py` from the
   scheduler tick) is off by default and must never block or break anything: plain
   `urllib` with a 3 s timeout, every failure caught and kept as `last_error`. The
@@ -227,6 +230,44 @@ sent on. The menu counts as sent only when the scale has answered every page
 figures go as zeros unless `scale_food_figures` is on. **An empty ingredient
 list must never be sent**: it would empty the scale's menu.
 
+**Supplies** (`/supplies`, a tab of Settings; `app/services/supplies.py`). An
+ingredient is also a product in the cupboard: one row per product, never per
+bag, because the fob moves to the next bag. Things to hold to:
+- **Stock is worked out, never stored.** In: `ingredient_stock_event`
+  (purchase, count, signed adjust). Out: read from the notebook, never logged
+  twice: a feeding's flour by the jar's usual flours
+  (`JarFeedFlour.ingredient_id`, else `Jar.flour_ingredient_id`), its water by
+  `Feeding.water_ingredient_id`, a bake's lines by `bake_ingredient_use`. A
+  product is tracked from its first stock event; earlier usage is not counted.
+- **A bake's lines are matched by exact name or by the baker, never guessed**
+  ("What did you use?", `/bakes/{id}/supplies`).
+- **One reorder alert per low spell** (`AlertKind.REORDER`, `Alert.ingredient_id`):
+  a spell ends at the next purchase or count, and a dismissed alert is not
+  made again by the next tick.
+- **A lookup never writes.** `POST /supplies/scan` takes every barcode (typed,
+  USB scanner, photo). Known: that product's Log purchase. Unknown: New supply,
+  filled in from Open Food Facts then UPCitemdb for review; the raw answer is
+  kept as `lookup_json` when the form is saved. Barcodes are kept as digits, a
+  UPC-A as its EAN-13. Tests replace `barcode_lookup.http_get`.
+- Any water is right at the station's water step; the one tapped is the one
+  written on the feeding.
+
+**Phone access** (`app/services/devices.py`, `app/routes/devices.py`, the
+`Door` in `app/lan.py`). Off by default (`phone_access`). Things to hold to:
+- **The main listener never leaves 127.0.0.1.** Phones come through the
+  second listener, which lets a browser in only with a paired device's cookie.
+- **Only hashes are stored**: of the pairing token (once, five minutes) and of
+  the cookie. `GET /pair/<token>` spends nothing, because cameras and link
+  previews fetch before anyone agrees; the form's POST does.
+- **`lan.LOCAL_ONLY` is never served to a phone**: Settings (so the node pages
+  and the pairing page too), backup, `/api/nodes`, `/demo`, the API docs. A
+  new page that must stay on this computer goes under `/settings` or on that
+  list. A request that changes anything must carry this listener's `Origin`.
+- `device` and `pair_token` are never exported and are kept across a restore.
+- `zakvaska.local` is published only while phone access is on, through
+  `spawn_advert`; tests also replace `lan.name_taken` and `lan.lan_ip`.
+- With `ZAKVASKA_HOST=0.0.0.0` none of it applies and nothing changed.
+
 **The proofing box** (`/box`) is station 2: a second node
 (`firmware/box-node/`, a XIAO ESP32-S3 Sense) that photographs the jars
 against a light pad and reads the air and five probes. It is told nothing
@@ -275,9 +316,10 @@ to hold to:
   to the serial line. Never stored, logged, rendered back, or carried in an
   exception. Serial traces write `psk` and `token` as `***`
   (`node_serial.redact`); `TestThePasswordIsOnlyPassedThrough` hunts for it.
-- **The network listener is for nodes only** (`app/lan.py`): a second
-  listener on 8421 serving three token-checked routes through `lan.door`,
-  404 for everything else. The notebook stays on 127.0.0.1. It starts at
+- **The network listener is for nodes, and for paired phones when that
+  is switched on** (`app/lan.py`): a second listener on 8421 serving three
+  token-checked routes through `lan.door`, and 404 for everything else from
+  anyone without a paired device's cookie (see "Phone access"). The notebook stays on 127.0.0.1. It starts at
   Connect, with consent, and is advertised as `_zakvaska._tcp` with the
   notebook's `server_id`; the node finds its server by that id, not by a
   stored address. Never send a node a URL that means this machine.

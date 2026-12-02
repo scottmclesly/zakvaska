@@ -26,6 +26,7 @@ from typing import Any
 
 from alembic import command
 from sqlalchemy import (
+    Date,
     DateTime,
     MetaData,
     Table,
@@ -44,6 +45,7 @@ from app.models import Base
 from app.models.base import utcnow
 from app.models.node import SECRET_COLUMNS as NODE_SECRETS
 from app.models.node import Node
+from app.models.device import Device, PairToken
 from app.models.setting import SECRET_SETTINGS, Setting
 from app.models.types import UtcDateTime
 
@@ -111,6 +113,12 @@ class Manifest:
 # --- Reading the database --------------------------------------------------
 
 
+#: Tables that never go into an export, and are put back as they were after
+#: a restore: which phones are paired with this machine, and the tokens that
+#: pair them. They are this machine's, not the notebook's.
+LOCAL_ONLY = frozenset({Device.__tablename__, PairToken.__tablename__})
+
+
 def tables() -> list[Table]:
     """Every table, parents before children, which is also insert order."""
     return list(Base.metadata.sorted_tables)
@@ -137,6 +145,8 @@ def _encode(value: Any) -> Any:
 
 
 def rows_for(session: Session, table: Table) -> list[dict[str, Any]]:
+    if table.name in LOCAL_ONLY:
+        return []
     result = session.execute(select(table))
     rows = [
         {name: _encode(value) for name, value in zip(result.keys(), row, strict=True)}
@@ -268,7 +278,7 @@ def _decoders(table: Table) -> dict[str, Any]:
     return {
         column.name: column.type
         for column in table.columns
-        if isinstance(column.type, (UtcDateTime, DateTime))
+        if isinstance(column.type, (UtcDateTime, DateTime, Date))
     }
 
 
@@ -293,7 +303,15 @@ def _decode_row(
     decoded: dict[str, Any] = {}
     for name in known:
         value = row.get(name)
-        if value is not None and name in dates:
+        if value is not None and isinstance(dates.get(name), Date):
+            # A day, not an instant ("best by"): it has no zone to mind.
+            try:
+                value = date.fromisoformat(str(value)[:10])
+            except ValueError as exc:
+                raise BackupError(
+                    f"{table.name}.{name} has a date that will not parse: {value!r}"
+                ) from exc
+        elif value is not None and name in dates:
             try:
                 parsed = datetime.fromisoformat(str(value))
             except ValueError as exc:
@@ -669,6 +687,11 @@ def restore(
         ).mappings()
     ]
 
+    local = {
+        name: [dict(row) for row in session.execute(select(Base.metadata.tables[name])).mappings()]
+        for name in LOCAL_ONLY
+    }
+
     try:
         wipe(session)
         for table in tables():
@@ -676,6 +699,9 @@ def restore(
             if rows:
                 session.execute(table.insert(), rows)
         _keep_pairings(session, paired)
+        for name, rows in local.items():
+            if rows:
+                session.execute(Base.metadata.tables[name].insert(), rows)
         restored = set(
             session.scalars(
                 select(settings.c.key).where(settings.c.key.in_(SECRET_SETTINGS))

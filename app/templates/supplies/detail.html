@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{#- One product: what is left of it, what came in and went out, its tag,
+    and what is worth knowing about it. Stock is worked out, not stored
+    (services/supplies.py). -#}
+{% block head %}{% include "supplies/_head.html" %}{% endblock %}
+{% block content %}
+{% with tab = "supplies" %}{% include "partials/settings_tabs.html" %}{% endwith %}
+<div id="station" data-mode="watch" class="supply-page">
+  <p class="crumb"><a href="/supplies">← All supplies</a></p>
+  <header class="supply-head">
+    {%- if photo %}
+    <a class="supply-photo" href="{{ photo.url }}"><img src="{{ photo.thumb_url }}" alt="{{ supply.title }}"></a>
+    {%- endif %}
+    <div>
+      <h2>{{ supply.title }}</h2>
+      <p class="muted">
+        {{- [supply.brand, supply.role, ("on the scale as “" ~ supply.name ~ "”") if supply.product_name else none] | select | join(" · ") -}}
+        {%- if supply.archived %} · put away{% endif %}
+      </p>
+    </div>
+    {%- if stock.low %}<span class="badge badge-low">running low</span>{% endif %}
+  </header>
+
+  {% if errors %}
+  <div class="card errors" role="alert"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+  {% endif %}
+
+  <div class="supply-grid">
+    <section class="card stack" id="stock">
+      <h2>On hand</h2>
+      {% include "supplies/_stock.html" %}
+      {%- if stock.tracked %}
+      <p class="muted small">
+        {%- if stock.daily_g %}Going at about {{ stock.daily_g | weigh(weight_unit, supply.name, supply.role) }} a day.{% else %}Nothing has used it yet.{% endif %}
+        Warns at {{ supply.reorder_days }} days left
+        {%- if supply.reorder_min_g is not none %} or {{ supply.reorder_min_g | weigh(weight_unit, supply.name, supply.role) }}{% endif %}.
+        {%- if stock.best_by %} Best by {{ stock.best_by.strftime("%d %b %Y") }}.{% endif %}
+      </p>
+      {%- else %}
+      <p class="muted small">Counting starts with the first purchase or count you log. What was used before that is not held against it.</p>
+      {%- endif %}
+
+      <form method="post" action="/supplies/{{ supply.id }}/stock" class="form" id="purchase">
+        <h3>Log a purchase</h3>
+        <input type="hidden" name="kind" value="purchase">
+        <div class="field-row">
+          <label class="field field--num"><span>Packages{% if supply.package_g %} <em>of {{ supply.package_g | weigh(weight_unit, supply.name, supply.role) }}</em>{% endif %}</span>
+            <input type="text" inputmode="decimal" name="packages" value="{% if supply.package_g %}1{% endif %}"></label>
+          <label class="field field--num"><span>or a weight</span>
+            <input type="text" name="grams" autocomplete="off" placeholder="{% if not supply.package_g %}1 kg{% endif %}"></label>
+          <label class="field field--num"><span>Price</span>
+            <input type="text" inputmode="decimal" name="price"></label>
+        </div>
+        <div class="field-row">
+          <label class="field field--text"><span>Shop</span><input type="text" name="store" maxlength="80"></label>
+          <label class="field"><span>Best by</span><input type="date" name="best_by"></label>
+          <label class="field"><span>Bought</span><input type="datetime-local" name="at" value="{{ now_local }}"></label>
+        </div>
+        <div><button class="btn" type="submit">Log purchase</button></div>
+      </form>
+
+      <form method="post" action="/supplies/{{ supply.id }}/stock" class="form">
+        <h3>Count it</h3>
+        <input type="hidden" name="kind" value="count">
+        <div class="field-row">
+          <label class="field field--num"><span>There is this much left</span>
+            <input type="text" name="grams" autocomplete="off" required></label>
+          <div class="field field--btn"><button class="btn btn-secondary" type="submit">Count it</button></div>
+        </div>
+        <p class="muted small">Weighed or eyeballed. The sum starts again from here.</p>
+      </form>
+
+      <details class="disclosure">
+        <summary class="muted small">Put the figure right</summary>
+        <form method="post" action="/supplies/{{ supply.id }}/stock" class="form">
+          <input type="hidden" name="kind" value="adjust">
+          <div class="field-row">
+            <label class="field"><span>It was</span>
+              <select name="sign"><option value="minus">lost or spilled</option><option value="plus">found</option></select></label>
+            <label class="field field--num"><span>How much</span><input type="text" name="grams" autocomplete="off" required></label>
+            <label class="field field--text"><span>Note</span><input type="text" name="note"></label>
+          </div>
+          <div><button class="btn btn-secondary btn-small" type="submit">Correct it</button></div>
+        </form>
+      </details>
+    </section>
+
+    <section class="card stack" id="tag" data-ingredient="{{ supply.id }}">
+      <h2>Its tag</h2>
+      <p>{% include "supplies/_fob.html" %}</p>
+      {% include "supplies/_reader_art.html" %}
+      <p class="muted small">The fob stays with the product: clip it to the next bag when this one is empty.</p>
+      <form method="post" action="/supplies/{{ supply.id }}/tag" class="st-choices">
+        <button class="btn btn-secondary" type="submit" name="action" value="give" data-give-tag disabled>
+          {{ "Give it the tag on the reader" if not supply.nfc_uid else "Swap to the tag on the reader" }}</button>
+        {%- if supply.nfc_uid %}
+        <button class="btn btn-secondary" type="submit" name="action" value="remove">Remove its tag</button>
+        {%- endif %}
+      </form>
+
+      <h2>Picture</h2>
+      <form method="post" action="/supplies/{{ supply.id }}/photo" enctype="multipart/form-data" class="st-choices">
+        <input type="file" name="photo" accept="image/*,.heic,.heif" capture="environment" required>
+        <button class="btn btn-secondary btn-small" type="submit">{{ "Replace" if photo else "Add" }} picture</button>
+      </form>
+    </section>
+  </div>
+
+  <form method="post" action="/supplies/{{ supply.id }}" class="card form" id="details">
+    <h2>About it</h2>
+    <div class="field-row">
+      <label class="field field--text"><span>Name on the scale <em>20 characters at most</em></span>
+        <input type="text" name="name" maxlength="20" required value="{{ supply.name }}"></label>
+      <label class="field"><span>Kind</span>
+        <select name="role">{% for role in roles %}<option value="{{ role }}"{% if role == supply.role %} selected{% endif %}>{{ role }}</option>{% endfor %}</select></label>
+      <label class="field field--text"><span>Fob <em>what it looks like</em></span>
+        <input type="text" name="tag_label" maxlength="24" placeholder="red fob" value="{{ supply.tag_label or '' }}"></label>
+    </div>
+    <div class="field-row">
+      <label class="field field--text"><span>Product <em>the name on the bag</em></span>
+        <input type="text" name="product_name" maxlength="120" value="{{ supply.product_name or '' }}"></label>
+      <label class="field field--text"><span>Brand</span>
+        <input type="text" name="brand" maxlength="80" value="{{ supply.brand or '' }}"></label>
+    </div>
+    <div class="field-row">
+      <label class="field field--text"><span>Barcode</span>
+        <input type="text" name="barcode" inputmode="numeric" autocomplete="off" value="{{ supply.barcode or '' }}"></label>
+      <label class="field field--num"><span>One package</span>
+        <input type="text" name="package" autocomplete="off"
+               value="{{ supply.package_g | weigh_input(weight_unit, supply.name, supply.role) if supply.package_g is not none else '' }}"></label>
+      <label class="field field--num"><span>Warn at <em>days left</em></span>
+        <input type="number" name="reorder_days" min="0" max="365" value="{{ supply.reorder_days }}"></label>
+      <label class="field field--num"><span>or at <em>weight left</em></span>
+        <input type="text" name="reorder_min" autocomplete="off"
+               value="{{ supply.reorder_min_g | weigh_input(weight_unit, supply.name, supply.role) if supply.reorder_min_g is not none else '' }}"></label>
+    </div>
+    {%- if spec_fields %}
+    <div class="field-row">
+      {%- for key, label, choices in spec_fields %}
+      <label class="field field--num"><span>{{ label }}</span>
+        {%- if choices %}
+        <select name="spec_{{ key }}"><option value=""></option>
+          {%- for choice in choices %}<option value="{{ choice }}"{% if supply.spec.get(key) == choice %} selected{% endif %}>{{ choice }}</option>{% endfor %}
+        </select>
+        {%- else %}
+        <input type="text" name="spec_{{ key }}" maxlength="80" value="{{ supply.spec.get(key, '') }}">
+        {%- endif %}
+      </label>
+      {%- endfor %}
+    </div>
+    {%- endif %}
+    <label class="field"><span>Notes</span><textarea name="notes" rows="2">{{ supply.notes or '' }}</textarea></label>
+    <details class="disclosure">
+      <summary class="muted small">Nutrition per 100 g <em>what the scale's menu carries</em></summary>
+      <div class="field-row">
+        {%- for key in figures %}
+        <label class="field field--num"><span>{{ key | replace("_", " ") }}</span>
+          <input type="text" inputmode="decimal" name="{{ key }}" value="{{ supply[key] | num }}"></label>
+        {%- endfor %}
+      </div>
+    </details>
+    {%- if supply.lookup_source %}
+    <p class="muted small">Details first filled in from {{ supply.lookup_source }}.</p>
+    {%- endif %}
+    <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+  </form>
+
+  <section class="card stack" id="history">
+    <h2>In and out</h2>
+    {%- if history %}
+    <div class="table-scroll">
+    <table class="data supply-history">
+      <thead><tr><th>When</th><th>What</th><th class="num">Weight</th><th>Notes</th></tr></thead>
+      <tbody>
+        {%- for row in history %}
+        <tr class="is-{{ row.kind }}">
+          <td>{{ row.at | local_dt }}</td>
+          <td>{{ {"purchase": "Bought", "count": "Counted", "adjust": "Corrected", "used": "Used"}[row.kind] }}
+            {%- if row.what %}, {{ row.what }}{% endif %}</td>
+          <td class="num">{% if row.kind != "count" and row.grams > 0 %}+{% elif row.grams < 0 %}−{% endif %}{{ (row.grams | abs) | weigh(weight_unit, supply.name, supply.role) }}</td>
+          <td class="muted small">
+            {%- if row.event %}{{ [
+                (row.event.packages | num ~ " pkg") if row.event.packages else none,
+                ("%.2f" | format(row.event.price)) if row.event.price is not none else none,
+                row.event.store, row.event.note] | select | join(" · ") }}{% endif %}</td>
+        </tr>
+        {%- endfor %}
+      </tbody>
+    </table>
+    </div>
+    {%- else %}
+    <p class="muted">Nothing yet.</p>
+    {%- endif %}
+  </section>
+
+  <form method="post" action="/supplies/{{ supply.id }}/archive" class="supply-away">
+    <input type="hidden" name="archived" value="{{ '0' if supply.archived else '1' }}">
+    <button class="btn btn-secondary btn-small" type="submit">{{ "Bring it back" if supply.archived else "Put it away" }}</button>
+    <span class="muted small">Off the list and off the scale, never deleted.</span>
+  </form>
+</div>
+<script type="application/json" id="station-initial">{{ initial | tojson }}</script>
+{% endblock %}

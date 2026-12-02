@@ -7,6 +7,59 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.11.0] - 2026-12-01
+
+The cupboard keeps count of itself, and a phone can be let in.
+
+### New
+
+- **Supplies.** The ingredient list has moved to Settings → Supplies and
+  each entry is now a product: its long name and brand beside the short
+  name the scale shows, its barcode, the size of a package, and what is
+  worth knowing about it (protein and grind for a flour; source, TDS and pH
+  for a water).
+- **It counts down by itself.** Log what you buy, or count what is left,
+  and Zakvaska takes off what your feeds and bakes use. Nothing extra to
+  log: a feed's flour comes off the jar's usual flours, its water off the
+  water you picked, and a new bake asks once, "What did you use?", with the
+  lines it recognises already filled in.
+- **Running low.** A product with about a week left (or under a weight you
+  set) raises one alert, on the banner and on your phone if notifications
+  are on. It clears when you log a purchase or a count.
+- **Scan to restock.** Type or scan a barcode on the Supplies page. One
+  Zakvaska knows opens "Log purchase" for that product. A new one opens
+  "New supply" filled in from Open Food Facts (or UPCitemdb) for you to
+  check before anything is saved. A USB barcode scanner works as it is.
+- **The tag stays with the product.** A fob can be given a label ("red
+  fob") and shows as a coloured chip. Buying a new bag never touches it;
+  moving a fob that already belongs to a jar or another product asks first.
+- **You can see the reader working.** Hold a fob to the counter's reader and
+  its row on the Supplies list lights up. A product's page draws the reader
+  waiting, or reading, and says whose tag it has found.
+- **Use it from your phone, paired.** Settings → Devices can let phones in
+  over Wi-Fi. It is off until you switch it on, and a phone gets in only
+  after scanning a pairing code shown at the notebook (good once, for five
+  minutes). A paired phone gets the notebook but not Settings, backups or
+  the nodes, and can be revoked from the list. The notebook is given the
+  name `zakvaska.local` while this is on.
+- **The phone is the barcode scanner.** On a paired phone the header leads
+  to Supplies, and the first thing there is "Scan a barcode": it opens the
+  camera, and the picture is read as soon as it is taken.
+- More than one water can be kept ("Spring water", "Tap, filtered"); the
+  feed form and the feeding station record which one went in.
+
+### Notes
+
+- Looking up a barcode is the one new thing that goes out to the internet:
+  only for a barcode Zakvaska has not seen, only that number, and it can be
+  switched off on the Supplies page. Offline, you get a blank form.
+- On a phone, scan by taking a photo of the barcode: the Supplies page
+  reads it. On a Raspberry Pi this needs 64-bit Pi OS; on 32-bit the photo
+  button is not shown, and typing the digits or a USB scanner still work.
+- In Docker, or with `ZAKVASKA_HOST=0.0.0.0`, nothing changes: the notebook
+  is as open on your network as it was, and pairing is not used.
+- Upgrading adds tables and columns in place; nothing is rebuilt.
+
 ## [1.10.0] - 2026-12-01
 
 The counter node gets onto Wi-Fi by itself, and Zakvaska looks after its

@@ -22,12 +22,14 @@ from app.services import alerts as alert_service
 from app.services import bakes as bake_service
 from app.services import browse
 from app.services import followalong
+from app.services import ingredients as ingredient_service
 from app.services import jars as jar_service
 from app.services import measures
 from app.services import photos as photo_service
 from app.services import recipes as recipe_service
 from app.services import ribbon as ribbon_service
 from app.services import scaling
+from app.services import supplies
 from app.services.units import temp_to_celsius
 from app.templates_env import render
 
@@ -252,6 +254,47 @@ def create_bake(
         started_at=begin,
         status=BakeStatus.IN_PROGRESS if begin else BakeStatus.PLANNED,
     )
+    # What it takes out of the cupboard: every line whose name is a
+    # supply's is written down now, and the baker is asked about the rest.
+    supplies.match_bake(ctx.session, bake)
+    ctx.session.commit()
+    if supplies.bake_lines(ctx.session, bake) and ingredient_service.all_ingredients(ctx.session):
+        return _see_other(f"/bakes/{bake.id}/supplies")
+    return _see_other(f"/bakes/{bake.id}")
+
+
+# --- What did you use? ----------------------------------------------------------
+
+
+@router.get("/{bake_id}/supplies", response_class=HTMLResponse)
+def bake_supplies_form(request: Request, ctx: Ctx, bake_id: int) -> HTMLResponse:
+    """Each line of the scaled recipe against the supply it came from, the
+    exact matches already filled in. Unmatched lines stay unmatched unless
+    the baker says: nothing here guesses."""
+    bake = _load(ctx, bake_id)
+    return render(
+        request=request,
+        ctx=ctx,
+        name="bakes/supplies.html",
+        context={
+            "title": "What did you use?",
+            "bake": bake,
+            "lines": supplies.bake_lines(ctx.session, bake),
+            "supplies": ingredient_service.all_ingredients(ctx.session),
+        },
+    )
+
+
+@router.post("/{bake_id}/supplies")
+async def bake_supplies_save(request: Request, ctx: Ctx, bake_id: int):
+    bake = _load(ctx, bake_id)
+    form = await request.form()
+    chosen: dict[int, int | None] = {}
+    for line in supplies.bake_lines(ctx.session, bake):
+        raw = str(form.get(f"line_{line.line}", "")).strip()
+        chosen[line.line] = int(raw) if raw.isdigit() and int(raw) > 0 else None
+    supplies.set_bake_uses(ctx.session, bake, chosen)
+    alert_service.reconcile(ctx.session, ctx.now)
     ctx.session.commit()
     return _see_other(f"/bakes/{bake.id}")
 

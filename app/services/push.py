@@ -182,6 +182,7 @@ _TAGS = {
     AlertKind.PREHEAT_DUE: ("fire",),
     AlertKind.FOLD_DUE: ("raised_hands",),
     AlertKind.LID_OFF_DUE: ("hourglass_flowing_sand",),
+    AlertKind.REORDER: ("shopping_cart",),
 }
 
 
@@ -196,6 +197,17 @@ def message_for(
     when = _clock(alert.effective_due_at, tz)
     click = f"{base_url}{alert.url}" if base_url else None
     tags = _TAGS.get(alert.kind, ())
+
+    if alert.kind.is_reorder:
+        from app.services import supplies
+
+        return Message(
+            title=alert.subject,
+            body=supplies.low_sentence(alert) or "Time to buy more.",
+            priority="default",
+            tags=tags,
+            click=click,
+        )
 
     if not alert.kind.is_about_a_bake:
         name = alert.jar.name if alert.jar is not None else "a jar"

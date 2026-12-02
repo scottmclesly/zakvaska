@@ -195,6 +195,16 @@ templates.env.filters.update(
     temp_value=temp_value,
     headline=alert_service.headline,
 )
+def on_phone(request: Any) -> bool:
+    """Whether this page is going to a paired phone, through the network
+    listener (`app/lan.py` marks the request). Such a browser is never
+    served Settings, so the pages do not offer it: the header's fourth
+    place leads to Supplies instead, which is what a phone is in the
+    kitchen for."""
+    return request.scope.get("zakvaska.device_id") is not None
+
+
+templates.env.globals["on_phone"] = on_phone
 templates.env.globals["app_version"] = __version__
 #: The commit this copy runs from, or None where there is no git to ask.
 templates.env.globals["app_build"] = buildinfo.build()

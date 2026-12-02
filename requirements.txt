@@ -23,6 +23,11 @@ pillow==13.0.0
 # iPhones shoot HEIC and Pillow cannot read it alone. Ships wheels for
 # macOS arm64 and linux aarch64, so the Pi needs no toolchain either.
 pillow-heif==1.8.1
+# Reads a barcode out of a photograph (Settings -> Supplies, the phone's way
+# to scan). Wheels for macOS, Windows and 64-bit Linux, the Pi included;
+# none for 32-bit Pi OS, where the app runs without it and hides that
+# button (app/services/barcode_image.py imports it only when asked).
+zxing-cpp==3.2.0.post1
 
 # Time zones. Windows ships no zone database and neither does a slim
 # container, and zoneinfo falls back to this package when the system has

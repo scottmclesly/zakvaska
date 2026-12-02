@@ -154,6 +154,23 @@ def move(session: Session, ingredient: Ingredient, up: bool) -> None:
     mark_changed()
 
 
+def move_in_role(session: Session, ingredient: Ingredient, up: bool) -> None:
+    """Past the nearest ingredient of the same role, in that direction. The
+    supplies page lists by role, so that is the one it is seen to pass; on
+    the scale it moves past everything in between as well."""
+    order = all_ingredients(session)
+    at = order.index(ingredient)
+    span = range(at - 1, -1, -1) if up else range(at + 1, len(order))
+    other = next((i for i in span if order[i].role == ingredient.role), None)
+    if other is None:
+        return
+    order.insert(other, order.pop(at))
+    for place, each in enumerate(order, start=1):
+        each.position = place
+    session.flush()
+    mark_changed()
+
+
 # --- what goes to the scale -----------------------------------------------------
 
 

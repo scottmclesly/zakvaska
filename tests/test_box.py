@@ -492,7 +492,7 @@ def test_the_box_migration_touches_no_existing_table(tmp_path):
             " VALUES (1, '2026-11-30 08:00:00', 30, 100, 100, 'manual', '2026-11-30 08:00:05')"
         )
     before = {t: schema(t) for t in ("jar", "feeding", "ingredient")}
-    alembic("upgrade", "head")
+    alembic("upgrade", "b209f59d1f1a")       # the box's own migration, not what came after
     assert {t: schema(t) for t in before} == before
     with sqlite3.connect(tmp_path / "zakvaska.db") as conn:
         assert conn.execute("SELECT count(*) FROM feeding").fetchone()[0] == 1

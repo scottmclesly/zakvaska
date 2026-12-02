@@ -272,6 +272,7 @@ class Session:
         identified_by: str = "hand",
         water: Expected | None = None,
         show: dict[int | None, str] | None = None,
+        waters: frozenset[int] = frozenset(),
     ) -> None:
         self.jar_id = jar_id
         self.jar_name = jar_name
@@ -287,6 +288,11 @@ class Session:
         self.key = secrets.token_urlsafe(16)  # makes the save idempotent
         # The ingredient the water step waits for (the flours carry theirs).
         self.expected_water = water
+        # Every ingredient that is water. Any of them is right at the water
+        # step: which water is the baker's choice, and the one tapped is
+        # the one written on the feeding (`water_id`).
+        self._waters = waters
+        self.water_id: int | None = water.id if water is not None else None
         # The command that puts each ingredient's name on the scale's screen,
         # by ingredient id; None is the one that takes it off. Worked out
         # when the feed starts, because nothing here reads the database.
@@ -622,7 +628,10 @@ class Session:
             if self.step not in (Step.WATER, Step.FLOUR):
                 return
             wanted = self._expected()
-            if wanted is None or wanted.id == ingredient_id:
+            another_water = self.step is Step.WATER and ingredient_id in self._waters
+            if wanted is None or wanted.id == ingredient_id or another_water:
+                if self.step is Step.WATER:
+                    self.water_id = ingredient_id
                 self.tap = {"id": ingredient_id, "name": name, "how": how}
                 self.wrong = None
                 self.display_refused = False
@@ -648,6 +657,12 @@ class Session:
                 "g": grams,
                 "expected": wanted.name if wanted else None,
                 "ingredient": self.tap["name"] if self.tap else None,
+                # Which supply it was, when a tap said (an override is the
+                # one that really went in): `supplies.usage` charges exactly
+                # that one. Feeds from before this was written have neither
+                # key and are shared out as a typed feed is.
+                "ingredient_id": self.tap.get("id") if self.tap else None,
+                "role": "water" if self.step is Step.WATER else "flour",
                 "verified": self.tap["how"] if self.tap else "none",
             }
         )
@@ -1072,7 +1087,9 @@ def start(
         # A clean jar is weighed as it goes on; the jar it is already in
         # has to have been weighed empty some time before.
         raise StationError(f"{jar.name} has not been weighed empty yet.")
-    wet = ingredient_service.water(db)
+    from app.services import supplies
+
+    wet = supplies.water_for(db, jar.id)
     # Every ingredient's "show this on the scale" line, made now: the session
     # itself never reads the database.
     show: dict[int | None, str] = {None: ingredient_service.show_command(db, None)}
@@ -1083,6 +1100,7 @@ def start(
         hub=hub, mode=mode, identified_by=identified_by,
         water=Expected(wet.id, wet.name) if wet is not None else None,
         show=show,
+        waters=frozenset(w.id for w in supplies.waters(db)),
     )
     with _guard:
         _drop()
@@ -1142,6 +1160,7 @@ def save(db: DbSession, session: Session, *, now: datetime) -> Feeding:
             source=SOURCE_SCALE,
             scale_log=session.scale_log(),
             idempotency_key=session.key,
+            water_ingredient_id=session.water_id,
         )
         if session.mode == CLEAN and session.empty_g is not None:
             # The starter lives in this jar now, and this is what it weighs.

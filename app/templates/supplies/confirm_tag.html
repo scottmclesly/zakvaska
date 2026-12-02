@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{#- A fob that is already something else's is not moved without asking. -#}
+{% block content %}
+{% with tab = "supplies" %}{% include "partials/settings_tabs.html" %}{% endwith %}
+<div class="tab-narrow">
+  <h2>Move this fob?</h2>
+  <p>The tag on the reader is <strong>{{ owner_name }}</strong>'s
+    {%- if owner_is_jar %} (a jar){% endif %}. Giving it to <strong>{{ supply.title }}</strong>
+    takes it away from {{ owner_name }}.</p>
+  <form method="post" action="/supplies/{{ supply.id }}/tag" class="form-actions">
+    <input type="hidden" name="action" value="give">
+    <input type="hidden" name="uid" value="{{ uid }}">
+    <input type="hidden" name="confirm" value="on">
+    <button class="btn" type="submit">Move it to {{ supply.name }}</button>
+    <a class="btn btn-secondary" href="/supplies/{{ supply.id }}">Leave it where it is</a>
+  </form>
+</div>
+{% endblock %}

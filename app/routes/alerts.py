@@ -70,6 +70,7 @@ def alerts_json(ctx: Ctx) -> JSONResponse:
                     "bake_id": (
                         alert.stage_log.bake_id if alert.stage_log else None
                     ),
+                    "ingredient_id": alert.ingredient_id,
                     "kind": alert.kind.value,
                     "due_at": alert.due_at.isoformat(),
                     "overdue_by": humanize_until(alert.due_at, ctx.now),

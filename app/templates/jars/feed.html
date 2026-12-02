@@ -95,6 +95,19 @@
                value="{{ defaults.water_g | weigh_input(weight_unit, 'water', 'water') }}">
       </label>
     </div>
+    {#- Which water, when there is more than one in the cupboard. With one
+        there is nothing to ask: the feed is written against it. -#}
+    {%- if waters is defined and waters | length > 1 %}
+    <label>
+      <span>Which water</span>
+      <select name="water_ingredient_id">
+        {%- for water in waters %}
+        <option value="{{ water.id }}"{% if water.id == water_pick %} selected{% endif %}>{{ water.title }}</option>
+        {%- endfor %}
+        <option value="0">None of these</option>
+      </select>
+    </label>
+    {%- endif %}
     <p class="hint muted small">
       Read in {{ unit_label(weight_unit) }} unless you write the unit
       yourself — {{ amount_examples }} all work.

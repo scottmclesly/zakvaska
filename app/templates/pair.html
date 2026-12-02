@@ -1,0 +1,46 @@
+<!doctype html>
+{#- What a phone opens from the pairing QR code. Complete in itself: until
+    it is paired the phone is served no stylesheet, no script and no other
+    page (app/lan.py). -#}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Pair with Zakvaska</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 17px/1.5 system-ui, sans-serif; margin: 0; padding: 2rem 1.25rem; background: #faf7f2; color: #241d16; }
+    main { max-width: 26rem; margin: 0 auto; }
+    h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
+    label { display: block; font-weight: 600; margin: 1.5rem 0 .5rem; }
+    input { width: 100%; box-sizing: border-box; font: inherit; padding: .7rem .8rem; border: 1px solid #c9bba6; border-radius: 10px; background: #fff; color: inherit; }
+    button { margin-top: 1.25rem; width: 100%; font: inherit; font-weight: 600; padding: .8rem; border: 0; border-radius: 10px; background: #7a4a22; color: #fff; }
+    p { color: #6d6054; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #17120e; color: #f1e8dc; }
+      input { background: #221a14; border-color: #4a3d31; }
+      button { background: #e0a060; color: #1c140d; }
+      p { color: #b5a797; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  {% if token %}
+  <h1>Pair this phone</h1>
+  <p>This lets this phone open the baking notebook while it is on the same Wi-Fi. It can be taken
+    back at any time from the notebook's Settings.</p>
+  <form method="post" action="/pair/{{ token }}">
+    <label for="name">What should the notebook call it?</label>
+    <input id="name" name="name" maxlength="40" placeholder="Scott's iPhone" autocomplete="off" autofocus>
+    <button type="submit">Pair</button>
+  </form>
+  {% else %}
+  <h1>That code is no longer good</h1>
+  <p>A pairing code works once, for five minutes. At the notebook, open Settings, then Devices, and
+    press “Pair a phone” for a new one.</p>
+  {% endif %}
+</main>
+</body>
+</html>

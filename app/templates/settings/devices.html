@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{#- Settings → Devices: which phones may open the notebook, and pairing one.
+    Reached only on the computer the notebook runs on; the network listener
+    never serves it (app/lan.py, LOCAL_ONLY). -#}
+{% block content %}
+{% with tab = "devices" %}{% include "partials/settings_tabs.html" %}{% endwith %}
+<div class="tab-narrow">
+  <h2 class="sr-only">Devices</h2>
+  {% if error %}
+  <div class="card errors" role="alert"><ul><li>{{ error }}</li></ul></div>
+  {% endif %}
+
+  {% if phone.main %}
+  <section class="card stack">
+    <h2>Phones</h2>
+    <p>This notebook was started to answer the whole network (<code>ZAKVASKA_HOST=0.0.0.0</code>, or the
+      Docker image), so any phone on the Wi-Fi can already open it at this computer's address and
+      pairing is not used. Pairing is for the desktop app and <code>run.sh</code>, where the notebook
+      itself listens to this computer only.</p>
+  </section>
+  {% else %}
+  <form method="post" action="/settings/devices/access" class="card stack">
+    <h2>Use it from your phone</h2>
+    <label><input type="checkbox" name="enabled" value="on"{% if phone.wanted %} checked{% endif %}>
+      Let paired phones open the notebook over Wi-Fi</label>
+    <p class="muted small">Off, nothing but this computer can open the notebook. On, a phone you have paired
+      below can, on the same network; Settings, backups and the nodes stay on this computer either way.
+      The first time, macOS asks whether to allow incoming connections: allow it.</p>
+    {%- if phone.up %}
+    <p class="muted small">Answering phones at
+      {% if phone.hostname %}<code>http://{{ phone.hostname }}:{{ phone.port }}</code>{% endif %}
+      {%- if phone.hostname and phone.ip %} and {% endif %}
+      {%- if phone.ip %}<code>http://{{ phone.ip }}:{{ phone.port }}</code>{% endif %}
+      {%- if not phone.hostname and not phone.ip %}port {{ phone.port }}, but this computer has no network address just now{% endif %}.</p>
+    {%- endif %}
+    <div><button class="btn btn-secondary" type="submit">Save</button></div>
+  </form>
+
+  {% if phone.up %}
+  <section class="card stack" id="pair">
+    <h2>Pair a phone</h2>
+    {% if pairing and qr_main %}
+    <p>Point the phone's camera at this. It works once, for {{ minutes }} minutes.</p>
+    <div class="pair-codes">
+      <figure class="pair-code">
+        <svg class="qr" viewBox="0 0 {{ qr_main.side }} {{ qr_main.side }}" role="img" aria-label="Pairing code">
+          <rect class="qr-paper" width="{{ qr_main.side }}" height="{{ qr_main.side }}"/>
+          <path class="qr-ink" d="{{ qr_main.path }}"/>
+        </svg>
+        <figcaption class="muted small">{{ qr_main.url.split("/pair/")[0] }}</figcaption>
+      </figure>
+      {% if qr_other %}
+      <figure class="pair-code pair-code--small">
+        <svg class="qr" viewBox="0 0 {{ qr_other.side }} {{ qr_other.side }}" role="img" aria-label="Pairing code, by address">
+          <rect class="qr-paper" width="{{ qr_other.side }}" height="{{ qr_other.side }}"/>
+          <path class="qr-ink" d="{{ qr_other.path }}"/>
+        </svg>
+        <figcaption class="muted small"><strong>Didn't open? Try this one.</strong><br>
+          Some Android phones cannot find a <code>.local</code> name; this is the same thing by number.</figcaption>
+      </figure>
+      {% endif %}
+    </div>
+    <form method="post" action="/settings/devices/pair"><button class="btn btn-secondary btn-small" type="submit">Make a new code</button></form>
+    {% elif pairing %}
+    <p class="muted">This computer has no network address just now, so there is nothing to put in a code.</p>
+    {% else %}
+    <p class="muted small">Shows a code for the phone to scan. Have the phone on the same Wi-Fi.</p>
+    <form method="post" action="/settings/devices/pair"><button class="btn" type="submit">Pair a phone</button></form>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="card stack">
+    <h2>Paired</h2>
+    {% if devices %}
+    <ul class="plain device-list">
+      {%- for device in devices %}
+      <li class="device-row">
+        <div><strong>{{ device.name }}</strong><br>
+          <span class="muted small">{% if device.last_seen_at %}last seen {{ device.last_seen_at | since(now) }}{% else %}not seen yet{% endif %}</span></div>
+        <form method="post" action="/settings/devices/{{ device.id }}/revoke">
+          <button class="btn btn-small btn-secondary" type="submit">Revoke</button>
+        </form>
+      </li>
+      {%- endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">No phone is paired.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

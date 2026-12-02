@@ -65,6 +65,24 @@ def _no_mdns_tools(monkeypatch):
     from app import lan
 
     monkeypatch.setattr(lan, "spawn_advert", lambda command: None)
+    # Nor asks the network who is called zakvaska.local, nor reads this
+    # machine's real address into a page.
+    monkeypatch.setattr(lan, "name_taken", lambda name, ip: False)
+    monkeypatch.setattr(lan, "lan_ip", lambda: "192.168.50.2")
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _no_barcode_lookups(monkeypatch):
+    """No test asks a barcode service anything: the network is a stand-in
+    that says so. tests/test_barcodes.py puts its own in its place."""
+    from app.services import barcode_lookup
+
+    def unreachable(url, headers, timeout):
+        raise OSError("the suite does not reach the network")
+
+    monkeypatch.setattr(barcode_lookup, "http_get", unreachable)
+    barcode_lookup.forget()
     yield
 
 

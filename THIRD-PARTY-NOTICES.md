@@ -126,13 +126,26 @@ the full flash of a blank board says it cannot be done on this install.
 The desktop build installs the same file and freezes esptool into its own
 executable, never into the server.
 
+## Open Food Facts (data, not software)
+
+When a barcode is scanned that the notebook has not seen, Zakvaska may ask
+Open Food Facts for the product's name, brand, package size and nutrition
+figures, and shows them for the baker to check. That data comes from the
+[Open Food Facts](https://world.openfoodfacts.org) database and is made
+available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/)
+(ODbL); individual contents are under the Database Contents License. The
+review form says where the data came from, and the answer is kept with the
+product as it was received. Nothing from the database is shipped with
+Zakvaska. The fallback, UPCitemdb's free lookup, is used under its terms
+for that endpoint.
+
 ## What this file does not cover
 
 This file was written when esptool was added, and it covers esptool and
 what esptool brings. It is **not** a list of everything in an install:
 
 - **The server's own Python packages** (FastAPI, Starlette, Uvicorn,
-  SQLAlchemy, Alembic, Jinja2, APScheduler, Pillow, pillow-heif, pyserial,
+  SQLAlchemy, Alembic, Jinja2, APScheduler, Pillow, pillow-heif, zxing-cpp, pyserial,
   tzdata and what they need; pinned in `requirements.txt`) are under
   permissive licences as far as is known (MIT, BSD, Apache-2.0, HPND), but
   their notices have not been gathered here. In Docker each package's own

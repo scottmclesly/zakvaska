@@ -373,6 +373,10 @@ def owner_url(session: Session, owner_type: PhotoOwner, owner_id: int) -> str | 
         return f"/jars/{owner_id}" if session.get(Jar, owner_id) else None
     if owner_type is PhotoOwner.BAKE:
         return f"/bakes/{owner_id}" if session.get(Bake, owner_id) else None
+    if owner_type is PhotoOwner.INGREDIENT:
+        from app.models.ingredient import Ingredient
+
+        return f"/supplies/{owner_id}" if session.get(Ingredient, owner_id) else None
     if owner_type is PhotoOwner.FEEDING:
         feeding = session.get(Feeding, owner_id)
         return f"/jars/{feeding.jar_id}" if feeding else None

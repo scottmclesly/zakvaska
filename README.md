@@ -120,7 +120,10 @@ network; on a phone, "Add to Home Screen" gives it an icon of its own.
 **To update, run the same line again.** Your notebook is kept in a Docker
 volume called `zakvaska-data`, and updating does not touch it.
 
-It needs a 64-bit system: Raspberry Pi OS (64-bit) on a Pi 3 or newer.
+It needs a 64-bit system: Raspberry Pi OS (64-bit) on a Pi 3 or newer. That is
+what the Pi build targets. (Run from source on 32-bit Pi OS, the one thing
+missing is reading a barcode from a photo, which has no 32-bit build; that
+button is not shown, and typing the digits or a USB scanner still work.)
 [The script](scripts/docker-install.sh) is short and says what it does at the
 top, if you would like to read it before running it.
 
@@ -163,8 +166,43 @@ For working on it. Needs Python 3.12 or newer and nothing else.
 ./scripts/run.sh      # http://127.0.0.1:8420
 ```
 
-Settings go in `.env` (see [`.env.example`](.env.example)); set
-`ZAKVASKA_HOST=0.0.0.0` to reach it from a phone.
+Settings go in `.env` (see [`.env.example`](.env.example)). To open it on a
+phone, see [Use it from your phone](#use-it-from-your-phone).
+
+## Use it from your phone
+
+The notebook has no login, so the desktop app and `run.sh` listen to the
+computer they run on and nothing else. A phone on the same Wi-Fi is let in
+by pairing it:
+
+1. Open **Settings → Devices** and tick **Let paired phones open the
+   notebook over Wi-Fi**. The first time, macOS asks whether to allow
+   incoming connections for the server: click **Allow**. That is expected,
+   and it only asks once.
+2. Press **Pair a phone** and point the phone's camera at the code. Give
+   the phone a name and press Pair. The code works once, for five minutes.
+3. On the phone, "Add to Home Screen" gives the notebook an icon of its own.
+
+Two codes are shown. The big one uses the name `zakvaska.local`, which
+keeps working when your router hands the computer a new address. The small
+one, "Didn't open? Try this one", is the same link by number, for phones
+that cannot find a `.local` name (some older Android phones). If another
+machine already has the name, Zakvaska takes `zakvaska-2.local` and the
+code says so.
+
+A paired phone gets the jars, recipes, bakes, the feeding station and
+Supplies. Settings, backup and restore, and everything about the nodes stay
+on the computer. **Settings → Devices** lists each phone with when it was
+last seen, and **Revoke** shuts one out at once. Switching phone access off
+shuts them all out without unpairing them.
+
+This is pairing on a home network over plain HTTP: it keeps other people's
+devices on your Wi-Fi out of the notebook, and it is not meant for a network
+you do not trust.
+
+**Docker, or `ZAKVASKA_HOST=0.0.0.0`:** there the notebook already answers
+the whole network at `http://<address>:8420`, as you chose, and pairing is
+not used.
 
 ## First run
 

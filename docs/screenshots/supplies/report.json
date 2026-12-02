@@ -1,0 +1,118 @@
+{
+  "supplies-390": {
+    "height": 6020,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [
+      "h2.sr-only: Supplies"
+    ],
+    "sidewaysScrollers": [
+      "nav.tabs 630>358"
+    ],
+    "screens": 7.1
+  },
+  "supplies-1280": {
+    "height": 3735,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [
+      "h2.sr-only: Supplies"
+    ],
+    "sidewaysScrollers": [],
+    "screens": 4.7
+  },
+  "supplies-1920": {
+    "height": 3735,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [
+      "h2.sr-only: Supplies"
+    ],
+    "sidewaysScrollers": [],
+    "screens": 3.5
+  },
+  "supply-detail-390": {
+    "height": 6712,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [],
+    "sidewaysScrollers": [
+      "nav.tabs 630>358"
+    ],
+    "screens": 8.0
+  },
+  "supply-detail-1280": {
+    "height": 3844,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [],
+    "sidewaysScrollers": [],
+    "screens": 4.8
+  },
+  "supply-detail-1920": {
+    "height": 3844,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [],
+    "sidewaysScrollers": [],
+    "screens": 3.6
+  },
+  "supply-new-390": {
+    "height": 844,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [],
+    "sidewaysScrollers": [
+      "nav.tabs 630>358"
+    ],
+    "screens": 1.0
+  },
+  "supply-new-1280": {
+    "height": 800,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [],
+    "sidewaysScrollers": [],
+    "screens": 1.0
+  },
+  "supply-new-1920": {
+    "height": 1080,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [],
+    "sidewaysScrollers": [],
+    "screens": 1.0
+  },
+  "devices-390": {
+    "height": 1152,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [
+      "h2.sr-only: Devices"
+    ],
+    "sidewaysScrollers": [
+      "nav.tabs 630>358"
+    ],
+    "screens": 1.4
+  },
+  "devices-1280": {
+    "height": 1037,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [
+      "h2.sr-only: Devices"
+    ],
+    "sidewaysScrollers": [],
+    "screens": 1.3
+  },
+  "devices-1920": {
+    "height": 1080,
+    "pageScrollsSideways": false,
+    "spill": [],
+    "clipped": [
+      "h2.sr-only: Devices"
+    ],
+    "sidewaysScrollers": [],
+    "screens": 1.0
+  }
+}

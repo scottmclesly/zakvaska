@@ -38,7 +38,7 @@
       ] -%}
   {%- if path.startswith("/recipes") %}{% set here = "recipes" -%}
   {%- elif path.startswith("/bakes") or path.startswith("/photos") or path.startswith("/plan") %}{% set here = "bakes" -%}
-  {%- elif path.startswith("/settings") or path.startswith("/equipment") or path.startswith("/backup") %}{% set here = "settings" -%}
+  {%- elif path.startswith("/settings") or path.startswith("/supplies") or path.startswith("/equipment") or path.startswith("/backup") %}{% set here = "settings" -%}
   {%- elif path == "/" or path.startswith("/jars") or path.startswith("/compare") %}{% set here = "jars" -%}
   {%- else %}{% set here = "" %}{% endif -%}
 
@@ -56,11 +56,21 @@
          {%- if section == here %} aria-current="page"{% endif %}>
         {%- include "partials/nav_icon.html" %}<span>{{ label }}</span></a>
       {%- endfor %}
+      {%- if on_phone(request) %}
+      {#- A paired phone is not served Settings (app/lan.py), and what it is
+          for in the kitchen is the cupboard: its camera reads barcodes. -#}
+      {%- set section = "supplies" %}
+      <a class="navlink nav-settings{% if here == 'settings' %} is-here{% endif %}" href="/supplies"
+         title="The cupboard: what is left, and scanning a barcode to restock."
+         {%- if here == 'settings' %} aria-current="page"{% endif %}>
+        {%- include "partials/nav_icon.html" %}<span>Supplies</span></a>
+      {%- else %}
       {%- set section = "settings" %}
       <a class="navlink nav-settings{% if here == 'settings' %} is-here{% endif %}" href="/settings"
          title="Units, feeding rhythm, preheating, busy hours, hints — and the bread maker's programs and backup."
          {%- if here == 'settings' %} aria-current="page"{% endif %}>
         {%- include "partials/nav_icon.html" %}<span>Settings</span></a>
+      {%- endif %}
     </nav>
     <nav class="topnav" aria-label="This page">
       {% block nav %}{% endblock %}
@@ -87,7 +97,8 @@
     <span aria-hidden="true">·</span>
     <a class="footer-link" href="/about">About</a>
     <span aria-hidden="true">·</span>
-    <a class="footer-link" href="/settings">Settings</a>
+    {% if on_phone(request) %}<a class="footer-link" href="/supplies">Supplies</a>
+    {%- else %}<a class="footer-link" href="/settings">Settings</a>{% endif %}
   </footer>
 
   <script src="{{ url_for('static', path='/js/app.js') }}?v={{ asset_version }}" defer></script>

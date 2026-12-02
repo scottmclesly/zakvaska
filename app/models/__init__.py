@@ -1,10 +1,11 @@
 """ORM models. Import every model here so Alembic autogenerate sees them."""
 
 from app.models.alert import Alert
-from app.models.bake import Bake, BakeResult, BakeStageLog
+from app.models.bake import Bake, BakeIngredientUse, BakeResult, BakeStageLog
 from app.models.base import Base
 from app.models.box import BoxFrame, BoxReading, JarRoi, Probe, ProbeReading, RiseReading
 from app.models.busy_block import BusyBlock
+from app.models.device import Device, PairToken
 from app.models.enums import (
     AlertKind,
     BakeMethod,
@@ -18,7 +19,7 @@ from app.models.enums import (
     RecipeCategory,
 )
 from app.models.feeding import Feeding
-from app.models.ingredient import Ingredient
+from app.models.ingredient import Ingredient, IngredientStockEvent
 from app.models.jar import Jar
 from app.models.jar_state_change import JarStateChange
 from app.models.jar_type import JarFeedFlour, JarType
@@ -39,6 +40,7 @@ __all__ = [
     "Alert",
     "AlertKind",
     "Bake",
+    "BakeIngredientUse",
     "BakeMethod",
     "BakeResult",
     "BakeStageLog",
@@ -49,10 +51,12 @@ __all__ = [
     "BubbleLevel",
     "BusyBlock",
     "BusyKind",
+    "Device",
     "EquipmentProgram",
     "Feeding",
     "Ingredient",
     "IngredientRole",
+    "IngredientStockEvent",
     "Jar",
     "JarFeedFlour",
     "JarOrigin",
@@ -62,6 +66,7 @@ __all__ = [
     "JarType",
     "Node",
     "Observation",
+    "PairToken",
     "Photo",
     "PhotoOwner",
     "Probe",

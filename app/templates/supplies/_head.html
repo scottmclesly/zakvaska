@@ -1,0 +1,4 @@
+{#- What every supplies page loads: the station's script, in its quiet
+    "watch" mode, only so the page knows what is on the tag reader. -#}
+<link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
+<script src="{{ url_for('static', path='/js/station.js') }}?v={{ asset_version }}" defer></script>
