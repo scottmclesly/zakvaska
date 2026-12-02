@@ -19,6 +19,7 @@
   var lastKnocks = null;
   var lastCalls = null;
   var dingedAt = -1e9;
+  var alarmTimer = null;
   var leaving = false;
   var lastButtons = "";
   var audio = null;
@@ -65,6 +66,15 @@
   function chime() {
     if (root.dataset.chime !== "1" || performance.now() - dingedAt < 2500) return;
     notes([[660, 0], [880, 0.16]], 0.5);
+  }
+  // Stopped: the wrong jar, or the wrong ingredient. Two low notes, falling,
+  // again every few seconds for as long as it is.
+  function alarm(on) {
+    if (!on) { clearInterval(alarmTimer); alarmTimer = null; return; }
+    if (alarmTimer !== null) return;
+    var sound = function () { if (sounds()) notes([[392, 0], [262, 0.22], [392, 0.6], [262, 0.82]], 0.3); };
+    sound();
+    alarmTimer = setInterval(sound, 4000);
   }
   // Come and mix: three notes, a little after whatever marked the target.
   // The server says when, and says it again for a jar left sitting.
@@ -261,7 +271,7 @@
     // Saved is the end: straight to the jar, whoever pressed Save, the
     // screen or the scale. The form's answer is the jar's own page.
     if (step === "saved") {
-      if (!leaving) { leaving = true; sing({}); $("st-leave").submit(); }
+      if (!leaving) { leaving = true; sing({}); alarm(false); $("st-leave").submit(); }
       return;
     }
     var done = step === "summary";
@@ -275,6 +285,7 @@
     text("st-lead", session.lead);
     text("st-note", session.note);
     root.dataset.blocked = session.blocked ? "1" : "0";
+    alarm(!!session.blocked);
     var check = $("st-check");
     show(check, !!session.check);
     if (session.check) {

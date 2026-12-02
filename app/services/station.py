@@ -21,6 +21,9 @@ How the weights are worked out:
   scale's screen. The wrong one stops the step until the right one is tapped
   or "Use it anyway" is pressed, which is written down. No tap at all still
   works, and the feed is marked unverified.
+- **Which jar** is checked the same way, the whole feed long: another jar's
+  tag on the reader stops everything, loudly, until that jar is taken away
+  or "It is this jar" is pressed, which is written down (`see_jar`).
 - **What was added** in a pouring step is the reading less the reading the
   step began at.
 - **Hands full of flour** press the scale instead of the screen: two short
@@ -287,6 +290,11 @@ class Session:
         self.wrong: dict[str, Any] | None = None
         self.display_refused = False
         self._showing = False
+        # Another jar's tag on the reader: {"id", "name", "uid"}. Nothing
+        # moves while it is there. `_jar_ok` holds tags said to be this jar
+        # after all.
+        self.other_jar: dict[str, Any] | None = None
+        self._jar_ok: set[str] = set()
         #: One entry per thing weighed in, with what it was checked against.
         self.components: list[dict[str, Any]] = []
         self._hub = hub
@@ -340,10 +348,28 @@ class Session:
         with self._lock:
             self._take(reading)
 
+    def see_jar(self, tag: Any) -> None:
+        """What jar tag the reader has on it (a `jar_ident.OnReader`), or
+        None. Told on every tap and with every reading, so a tag that has
+        simply gone quiet clears itself."""
+        with self._lock:
+            if tag is None or tag.jar_id == self.jar_id or tag.uid in self._jar_ok:
+                self.other_jar = None
+            elif self.step is not Step.SAVED:
+                self.other_jar = {"id": tag.jar_id, "name": tag.jar_name, "uid": tag.uid}
+                self._held_since = None
+
     def _take(self, r: Reading) -> None:
         if self.step is Step.SAVED:
             return
         now = r.at
+        if self.other_jar is not None:
+            # The wrong jar is on the counter: nothing is weighed, nothing
+            # moves on, and the scale is no button.
+            self.g, self.settled = r.g + self._offset, r.settled(now)
+            self._held_since = None
+            self._rest = None
+            return
         if self.step is Step.SUMMARY:
             # Nothing is weighed any more; the scale is only a button. The
             # save itself needs the notebook, so it is asked for here and
@@ -690,6 +716,8 @@ class Session:
     # --- buttons -----------------------------------------------------------
     def actions(self) -> list[str]:
         with self._lock:
+            if self.other_jar is not None:
+                return ["this_jar"]
             if self.step is Step.CLEAR and self.note == "clear_it":
                 # A jar that announced itself by its tag is already on the
                 # scale. If the scale was at zero before it went on, there is
@@ -716,7 +744,14 @@ class Session:
         with self._lock:
             if action not in self.actions() or action == "save":
                 raise StationError(f"Not now: {action}")
-            if action == "skip_clear":
+            if action == "this_jar":
+                other = self.other_jar or {}
+                self.log.setdefault("overrides", []).append(
+                    {"step": self.step.value, "expected": self.jar_name, "used": other.get("name")}
+                )
+                self._jar_ok.add(other.get("uid", ""))
+                self.other_jar = None
+            elif action == "skip_clear":
                 self.log["skipped_clear"] = True
                 self._go(Step.JAR_ON)
             elif action == "accept":
@@ -880,6 +915,10 @@ class Session:
                 "prompt": prompt,
             }
 
+        if self.other_jar is not None:
+            note = words.NOTES["wrong_jar"].format(got=self.other_jar["name"], jar=self.jar_name)
+            big, big_label, sub, gauge, check = "\u2014", None, None, None, None
+
         buttons = []
         for action in self.actions():
             label = words.ACTIONS[action]
@@ -889,6 +928,8 @@ class Session:
                 label = label.format(have=weigh(g or 0.0))
             elif action == "use_anyway":
                 label = label.format(got=(self.wrong or {}).get("name", ""))
+            elif action == "this_jar":
+                label = label.format(jar=self.jar_name)
             elif action == "scale_flour":
                 scaled = scale_flours(
                     self.plan.flours,
@@ -907,7 +948,7 @@ class Session:
             "mode": self.mode,
             "steps": [each.value for each in self.order],
             "check": check,
-            "blocked": self.wrong is not None,
+            "blocked": self.wrong is not None or self.other_jar is not None,
             "jar": self.jar_name,
             "jar_id": self.jar_id,
             "name": name,
@@ -1055,6 +1096,8 @@ def save(db: DbSession, session: Session, *, now: datetime) -> Feeding:
             return db.get(Feeding, session.feeding_id)
         if session.step is not Step.SUMMARY:
             raise StationError("There is nothing to save yet.")
+        if session.other_jar is not None:
+            raise StationError("Another jar is on the counter.")
         jar = jar_service.get_jar(db, session.jar_id)
         if jar is None:
             raise StationError("That jar is gone.")

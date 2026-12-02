@@ -1444,3 +1444,72 @@ def test_the_seed_list_in_the_migration_is_the_data_file():
     data = json.loads((PROJECT_ROOT / "app/data/baking_foods.json").read_text())
     assert [list(row) for row in module.STARTING_LIST] == data["foods"]
     assert data["columns"] == ["name", "role", *module.FIGURES]
+
+
+class TestTheWrongJarOnTheCounter:
+    OTHER = "04b1b2c3d4e5f7"
+
+    @pytest.fixture
+    def other(self, session) -> Jar:
+        other = jar_service.create_jar(session, name="Soviet", origin=JarOrigin.PURCHASED)
+        other.nfc_uid = self.OTHER
+        session.commit()
+        return other
+
+    def test_it_stops_the_feed_and_says_so(self, client, counter, jar, other):
+        client.post("/station/start", data={"jar_id": jar.id})
+        counter.until("jar_on")
+        client.post("/api/sensors/tag", json={"uid": self.OTHER})
+        counter.scale.put(EMPTY + 180.0)
+        counter.run(5.0)
+        view = counter.view()
+        assert view["step"] == "jar_on" and view["blocked"]
+        assert view["note"] == "Wrong jar. That is Soviet. This feed is for Old Rye."
+        assert [b["label"] for b in view["buttons"]] == ["It is Old Rye: carry on"]
+
+    def test_taking_it_away_carries_on(self, client, counter, jar, other):
+        client.post("/station/start", data={"jar_id": jar.id})
+        counter.until("jar_on")
+        client.post("/api/sensors/tag", json={"uid": self.OTHER})
+        counter.scale.put(EMPTY + 180.0)
+        counter.run(3.0)
+        client.post("/api/sensors/tag", json={"uid": self.OTHER, "present": False})
+        assert not counter.view()["blocked"]
+        counter.until("discard")
+
+    def test_picking_one_jar_with_another_on_the_reader(self, client, counter, jar, other):
+        client.post("/api/sensors/tag", json={"uid": self.OTHER})
+        client.post("/station/start", data={"jar_id": jar.id})
+        assert counter.view()["blocked"]
+
+    def test_the_right_jars_own_tag_is_no_alarm(self, client, session, counter, jar, other):
+        jar.nfc_uid = TAG
+        session.commit()
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        client.post("/station/start", data={"jar_id": jar.id})
+        assert not counter.view()["blocked"]
+
+    def test_saying_it_is_this_jar_is_written_down(self, client, session, counter, jar, other):
+        client.post("/api/sensors/tag", json={"uid": self.OTHER})
+        client.post("/station/start", data={"jar_id": jar.id})
+        assert counter.press("this_jar").status_code == 200
+        assert not counter.view()["blocked"]
+        client.post("/api/sensors/tag", json={"uid": self.OTHER})   # still there: not asked twice
+        assert not counter.view()["blocked"]
+        log = json.loads(station.current().scale_log())
+        assert log["overrides"] == [{"step": "clear", "expected": "Old Rye", "used": "Soviet"}]
+
+    def test_nothing_is_saved_while_it_is_there(self, client, session, counter, jar, other):
+        feed(counter, jar)
+        client.post("/api/sensors/tag", json={"uid": self.OTHER})
+        assert counter.press("save").status_code == 409
+        assert session.scalars(select(Feeding)).all() == []
+
+
+class TestTheTrace:
+    def test_the_last_readings_can_be_looked_back_over(self, client, counter):
+        counter.scale.put(300.0)
+        counter.run(2.0)
+        readings = client.get("/api/station/trace").json()["readings"]
+        assert len(readings) >= 5 and readings[-1][1:] == [300.0, True]
+        assert readings[0][0] > readings[-1][0]                     # oldest first

@@ -105,6 +105,10 @@
 .st-check[data-state="ok"] { color: var(--ok); }
 .st-check[data-state="override"] { color: var(--warn); }
 .st-check[data-state="wrong"] { color: var(--danger); }
+/* Blocked is the wrong jar or the wrong ingredient: the whole screen says
+   so, to be seen from across the kitchen. */
+.station[data-blocked="1"] { box-shadow: inset 0 0 0 clamp(0.5rem, 2vmin, 1.25rem) var(--danger); }
+.station[data-blocked="1"] .st-card, .station[data-blocked="1"] .st-meter { opacity: 0.35; }
 .station[data-blocked="1"] .st-note {
   padding: var(--s-3) var(--s-4);
   border-radius: var(--r-sm);

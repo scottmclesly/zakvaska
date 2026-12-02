@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -36,6 +37,9 @@ MIN_INTERVAL_S = 0.05
 #: The weight has to hold this long to count as settled when the scale's own
 #: flag does not say so. Its flag is unreliable at an empty zero.
 SETTLE_S = 1.0
+#: Readings kept, in memory, to be looked back over (`Hub.trace`): half an
+#: hour at the node's rate. A diagnostic; gone with the process.
+TRACE_LEN = 10000
 #: How long "connecting" is believed after the node said so.
 CONNECTING_S = 12.0
 #: No word from the bridge at all for this long: it is not running.
@@ -84,6 +88,7 @@ class Hub:
         """Forget everything. For tests, and nothing else."""
         with self._lock:
             self._reading: Reading | None = None
+            self._trace: deque[tuple[float, float, bool]] = deque(maxlen=TRACE_LEN)
             self._node_state: str | None = None
             self._node_state_at = 0.0
             self._bridge_seen: float | None = None
@@ -111,6 +116,7 @@ class Hub:
             held = last.held_since if fresh and last.g == g else now
             reading = Reading(g, bool(stable), now, held, self._link_epoch)
             self._reading = reading
+            self._trace.append((now, g, bool(stable)))
             listeners = list(self._listeners)
         for listener in listeners:
             listener(reading)
@@ -162,6 +168,13 @@ class Hub:
     # --- out -----------------------------------------------------------
     def now(self) -> float:
         return self._clock()
+
+    def trace(self, seconds: float) -> list[list[float | bool]]:
+        """The readings of the last `seconds`, oldest first, each as
+        [seconds ago, grams, the scale's stable flag]."""
+        with self._lock:
+            now = self._clock()
+            return [[round(now - at, 2), g, stable] for at, g, stable in self._trace if now - at <= seconds]
 
     def live(self) -> Live:
         with self._lock:

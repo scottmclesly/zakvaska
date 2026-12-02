@@ -451,6 +451,9 @@ def take_live(session: Session, payload: dict[str, Any], hub: scale_live.Hub | N
             or not -scale_service.MAX_GRAMS <= grams <= scale_service.MAX_GRAMS
         ):
             raise LineError('"g" must be a weight in grams.')
+        feed = station.current()
+        if feed is not None:
+            feed.see_jar(jar_ident.reader.jar())
         hub.publish(float(grams), payload.get("stable") is True)
         # The scale pressed twice at the end of a feed is its Save button,
         # and this is the first place after it with the notebook open.
@@ -488,11 +491,15 @@ def take_tag(session: Session, payload: dict[str, Any]) -> jar_ident.OnReader | 
         raise LineError('"uid" must be 4 to 10 bytes of hex.')
     if not present:
         jar_ident.reader.left(uid)
+        if station.current() is not None:
+            station.current().see_jar(jar_ident.reader.jar())
         return None
     if uid is None:
         raise LineError('Send the tag\'s "uid".')
     tag, tapped = jar_ident.reader.arrived(session, uid)
     feed = station.current()
+    if feed is not None:
+        feed.see_jar(jar_ident.reader.jar())  # the wrong jar stops the feed
     if tapped and tag.kind == jar_ident.INGREDIENT and feed is not None:
         feed.on_ingredient(tag.ingredient_id, tag.ingredient_name, "tag")
     if tapped and tag.kind == jar_ident.JAR and feed is None:

@@ -154,7 +154,8 @@ def start(
         return _see_other(f"/jars/{jar.id}/station?weigh=1")
     on_reader = jar_ident.reader.jar()
     by_tag = on_reader is not None and on_reader.jar_id == jar.id
-    station.start(ctx.session, jar, mode=mode, identified_by="tag" if by_tag else "hand")
+    feed = station.start(ctx.session, jar, mode=mode, identified_by="tag" if by_tag else "hand")
+    feed.see_jar(on_reader)  # picked one jar with another on the reader
     return _see_other("/station/feed")
 
 
@@ -235,6 +236,14 @@ def tone(ctx: Ctx, on: Annotated[str, Form()] = "1"):
 def state(ctx: Ctx):
     """The same picture the stream sends, once. For tools and tests."""
     return JSONResponse(snapshot(ctx.weight_unit))
+
+
+@router.get("/api/station/trace")
+def trace(seconds: float = 120.0):
+    """The last live readings, from memory: `[seconds ago, grams, stable]`,
+    oldest first. For working out what the scale really says when it is
+    pressed; nothing reads it but a person."""
+    return JSONResponse({"readings": scale_live.hub.trace(seconds)})
 
 
 @router.get("/api/station/tap")

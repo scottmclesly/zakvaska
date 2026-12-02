@@ -47,6 +47,9 @@ firmware.
   Done, or Save. Two ticks say it was taken. Let the scale sit still for a
   moment first.
 - **Save is the end of a feed.** Saving goes straight to the jar's page.
+- **The wrong jar stops the feed.** Another jar's tag on the reader during
+  a feed turns the whole screen red, sounds an alarm and holds everything
+  until that jar is taken away, or you say it is the right one after all.
 - **A jar's tag opens its page.** Tap a jar on the reader when nothing is
   being fed and the page on screen goes to that jar.
 
