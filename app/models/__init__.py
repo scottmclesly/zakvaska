@@ -5,6 +5,7 @@ from app.models.bake import Bake, BakeIngredientUse, BakeResult, BakeStageLog
 from app.models.base import Base
 from app.models.box import BoxFrame, BoxReading, JarRoi, Probe, ProbeReading, RiseReading
 from app.models.busy_block import BusyBlock
+from app.models.device import Device, PairToken
 from app.models.enums import (
     AlertKind,
     BakeMethod,
@@ -50,6 +51,7 @@ __all__ = [
     "BubbleLevel",
     "BusyBlock",
     "BusyKind",
+    "Device",
     "EquipmentProgram",
     "Feeding",
     "Ingredient",
@@ -64,6 +66,7 @@ __all__ = [
     "JarType",
     "Node",
     "Observation",
+    "PairToken",
     "Photo",
     "PhotoOwner",
     "Probe",

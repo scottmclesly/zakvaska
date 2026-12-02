@@ -1,5 +1,5 @@
 {# The pages of Settings, as tabs. Expects `tab`: "general", "connections",
-   "supplies", "equipment" or "backup". Each is its own address — a tab here is a link, not a
+   "devices", "supplies", "equipment" or "backup". Each is its own address — a tab here is a link, not a
    script — so either can be bookmarked and the back button works. #}
 <section class="hero">
   <h1>Settings</h1>
@@ -9,6 +9,8 @@
      {%- if tab == 'general' %} aria-current="page"{% endif %}>General</a>
   <a class="tab{% if tab == 'connections' %} is-current{% endif %}" href="/settings/connections"
      {%- if tab == 'connections' %} aria-current="page"{% endif %}>Connections</a>
+  <a class="tab{% if tab == 'devices' %} is-current{% endif %}" href="/settings/devices"
+     {%- if tab == 'devices' %} aria-current="page"{% endif %}>Devices</a>
   <a class="tab{% if tab == 'supplies' %} is-current{% endif %}" href="/supplies"
      {%- if tab == 'supplies' %} aria-current="page"{% endif %}>Supplies</a>
   <a class="tab{% if tab == 'equipment' %} is-current{% endif %}" href="/equipment"

@@ -20,6 +20,7 @@ from app.routes import (
     box,
     compare,
     demo,
+    devices,
     equipment,
     health,
     heater,
@@ -89,6 +90,7 @@ def create_app() -> FastAPI:
     app.include_router(settings.router)
     app.include_router(hints.router)
     app.include_router(demo.router)
+    app.include_router(devices.router)
     app.include_router(sensors.router)
     app.include_router(station.router)
     app.include_router(supplies.router)

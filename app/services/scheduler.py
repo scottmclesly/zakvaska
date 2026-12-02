@@ -44,6 +44,7 @@ def reconcile_now() -> alerts.ReconcileResult:
             session.rollback()
         _push(session)
         _heater(session)
+        _network()
         return result
 
 
@@ -78,6 +79,17 @@ def _heater(session) -> None:
         log.warning("heater skipped: %s", type(exc).__name__)
     finally:
         session.rollback()
+
+
+def _network() -> None:
+    """Keep the machine's name on the network pointing at its address,
+    which a router may change. Does nothing unless phones are let in."""
+    try:
+        from app import lan
+
+        lan.tick()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("network name skipped: %s", type(exc).__name__)
 
 
 def start() -> BackgroundScheduler | None:

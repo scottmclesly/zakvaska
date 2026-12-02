@@ -214,12 +214,12 @@ class TestTheDoor:
         assert door.get("/api/nodes/health", headers=node.headers()).json() == {"ok": True}
 
     def test_anything_that_is_not_http_is_refused(self):
-        assert not lan.NodesOnly.allows({"type": "websocket", "path": "/api/nodes/lines"})
-        assert not lan.NodesOnly.allows({"type": "lifespan"})
-        assert not lan.NodesOnly.allows(
+        assert not lan.Door.allows({"type": "websocket", "path": "/api/nodes/lines"})
+        assert not lan.Door.allows({"type": "lifespan"})
+        assert not lan.Door.allows(
             {"type": "http", "method": "GET", "path": "/api/nodes/health"}  # no raw path
         )
-        assert not lan.NodesOnly.allows(
+        assert not lan.Door.allows(
             {"type": "http", "method": "GET", "path": "/api/nodes/health",
              "raw_path": b"/api/nodes/health", "root_path": "/x"}
         )

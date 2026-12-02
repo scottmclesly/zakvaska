@@ -65,6 +65,10 @@ def _no_mdns_tools(monkeypatch):
     from app import lan
 
     monkeypatch.setattr(lan, "spawn_advert", lambda command: None)
+    # Nor asks the network who is called zakvaska.local, nor reads this
+    # machine's real address into a page.
+    monkeypatch.setattr(lan, "name_taken", lambda name, ip: False)
+    monkeypatch.setattr(lan, "lan_ip", lambda: "192.168.50.2")
     yield
 
 

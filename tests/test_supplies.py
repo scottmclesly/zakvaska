@@ -350,3 +350,25 @@ class TestTheMigration:
         assert self._sql(tmp_path, "SELECT count(*) FROM feeding")[0][0] == 1
         tables = {row[0] for row in self._sql(tmp_path, "SELECT name FROM sqlite_master")}
         assert "ingredient_stock_event" not in tables
+
+
+class TestItIsInTheBackup:
+    def test_stock_and_details_survive_an_export_and_a_restore(self, session, rye, jar, tmp_path):
+        from datetime import date
+
+        from app.services import backup
+
+        supplies.update_details(session, rye, package_g=1000.0, barcode="036000291452",
+                                specs={"grind": "coarse"})
+        supplies.log_event(session, rye, PURCHASE, packages=2, price=5.49, store="Co-op",
+                           best_by=date(2027, 6, 1), at=days_ago(3), now=NOW)
+        feed(session, jar, 1)
+        session.commit()
+        path = tmp_path / "export.zip"
+        backup.write_export(path, session)
+        backup.restore(session, path, keep_copy=False)
+        session.expire_all()
+        back = ingredient_service.by_name(session, "Whole rye flour")
+        assert (back.barcode, back.spec) == ("0036000291452", {"grind": "coarse"})
+        stock = supplies.stock_of(session, back, NOW)
+        assert stock.on_hand_g == 1960.0 and stock.best_by == date(2027, 6, 1)
