@@ -6,8 +6,9 @@ makes a restart safe — the scheduler recomputes from the database rather
 than holding anything in memory.
 
 One table for both kinds, because the lifecycle is the same and so is the
-banner: fire, then acknowledge or snooze. Exactly one of `jar_id` and
-`stage_log_id` is set, and which one it is says what the alert is about.
+banner: fire, then acknowledge or snooze. Exactly one of `jar_id`,
+`stage_log_id` and `ingredient_id` is set, and which one it is says what the
+alert is about. The third is a supply running low (`services/supplies.py`).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from app.models.types import UtcDateTime
 
 if TYPE_CHECKING:
     from app.models.bake import BakeStageLog
+    from app.models.ingredient import Ingredient
     from app.models.jar import Jar
 
 
@@ -52,6 +54,9 @@ class Alert(Base):
     stage_log_id: Mapped[int | None] = mapped_column(
         ForeignKey("bake_stage_log.id", ondelete="CASCADE"), index=True
     )
+    #: Set on a supply running low. A plain integer added in place, like
+    #: every new pointer; there is one such alert per low spell.
+    ingredient_id: Mapped[int | None] = mapped_column(Integer, index=True)
     kind: Mapped[AlertKind] = mapped_column(
         Enum(AlertKind, native_enum=False, validate_strings=True, length=16),
         nullable=False,
@@ -82,6 +87,9 @@ class Alert(Base):
     jar: Mapped[Jar | None] = relationship(back_populates="alerts")
     stage_log: Mapped[BakeStageLog | None] = relationship(
         back_populates="alerts"
+    )
+    ingredient: Mapped[Ingredient | None] = relationship(
+        primaryjoin="foreign(Alert.ingredient_id) == Ingredient.id", viewonly=True
     )
 
     @property
@@ -114,6 +122,10 @@ class Alert(Base):
         return self.stage_log_id is not None
 
     @property
+    def is_about_a_supply(self) -> bool:
+        return self.ingredient_id is not None
+
+    @property
     def subject(self) -> str:
         """What to call this alert in one short phrase.
 
@@ -133,6 +145,9 @@ class Alert(Base):
             return "Take the lid off"
         if self.stage_log is not None:
             return self.stage_log.name
+        if self.ingredient_id is not None:
+            what = self.ingredient.title if self.ingredient is not None else "A supply"
+            return f"{what} is running low"
         return self.jar.name if self.jar is not None else "something"
 
     @property
@@ -140,6 +155,8 @@ class Alert(Base):
         """Where tapping the alert should take you, to deal with it."""
         if self.stage_log is not None:
             return f"/bakes/{self.stage_log.bake_id}"
+        if self.ingredient_id is not None:
+            return f"/supplies/{self.ingredient_id}"
         return f"/jars/{self.jar_id}/feed"
 
     def __repr__(self) -> str:

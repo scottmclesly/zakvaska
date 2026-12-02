@@ -161,6 +161,12 @@ def reconcile(session: Session, now: datetime) -> ReconcileResult:
 
     _reconcile_stages(session, now, result)
 
+    # And the cupboard: a supply that has run low. Its own module, because
+    # what is on hand is a sum over feedings, bakes and purchases.
+    from app.services import supplies
+
+    supplies.reconcile_alerts(session, now, result)
+
     session.flush()
     return result
 
@@ -329,6 +335,7 @@ def showing(session: Session, now: datetime) -> list[Alert]:
             )
             .options(
                 selectinload(Alert.jar),
+                selectinload(Alert.ingredient),
                 selectinload(Alert.stage_log)
                 .selectinload(BakeStageLog.bake)
                 .selectinload(Bake.version)

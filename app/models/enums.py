@@ -118,6 +118,7 @@ class PhotoOwner(enum.StrEnum):
     FEEDING = "feeding"
     OBSERVATION = "observation"
     BAKE = "bake"
+    INGREDIENT = "ingredient"
 
     @property
     def label(self) -> str:
@@ -144,6 +145,8 @@ class AlertKind(enum.StrEnum):
     FOLD_DUE = "fold_due"
     #: The lid comes off the pot, part-way through the bake.
     LID_OFF_DUE = "lid_off_due"
+    #: A supply is running low. About an ingredient, not a jar or a step.
+    REORDER = "reorder"
 
     @property
     def label(self) -> str:
@@ -153,11 +156,16 @@ class AlertKind(enum.StrEnum):
             AlertKind.PREHEAT_DUE: "Preheat due",
             AlertKind.FOLD_DUE: "Fold due",
             AlertKind.LID_OFF_DUE: "Lid off",
+            AlertKind.REORDER: "Running low",
         }[self]
 
     @property
     def is_about_a_bake(self) -> bool:
-        return self is not AlertKind.FEED_DUE
+        return self not in (AlertKind.FEED_DUE, AlertKind.REORDER)
+
+    @property
+    def is_reorder(self) -> bool:
+        return self is AlertKind.REORDER
 
     @property
     def is_preheat(self) -> bool:

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{#- "What did you use?": the step after a bake is written down. Each line of
+    the scaled recipe against the supply it came out of, so the cupboard
+    runs down without anyone keeping a second log (services/supplies.py). -#}
+{% block page_class %}page--read{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>What did you use?</h1>
+  <p class="sub">For <a href="/bakes/{{ bake.id }}">{{ bake.label }}</a>. Lines whose name is a supply's are
+    filled in. Leave a line at "not tracked" and nothing is counted for it.</p>
+</section>
+
+<form class="form" method="post" action="/bakes/{{ bake.id }}/supplies">
+  <div class="card form">
+    {%- for line in lines %}
+    <label class="use-line">
+      <span>{{ line.name }} <em>{{ line.grams | weigh(weight_unit, line.name, line.role) }}</em></span>
+      <select name="line_{{ line.line }}">
+        <option value="0">not tracked</option>
+        {%- for supply in supplies %}
+        <option value="{{ supply.id }}"{% if supply.id == line.ingredient_id %} selected{% endif %}>{{ supply.title }}</option>
+        {%- endfor %}
+      </select>
+    </label>
+    {%- endfor %}
+  </div>
+  <div class="form-actions">
+    <button class="btn" type="submit">Save</button>
+    <a class="btn btn-secondary" href="/bakes/{{ bake.id }}">Skip</a>
+  </div>
+</form>
+{% endblock %}

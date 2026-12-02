@@ -5,18 +5,21 @@
    controls are identical for both — only the words and where "deal with
    it" leads differ.
 #}
-{%- set feeds = alerts | rejectattr("is_about_a_bake") | list -%}
+{%- set low = alerts | selectattr("is_about_a_supply") | list -%}
+{%- set feeds = alerts | rejectattr("is_about_a_bake") | rejectattr("is_about_a_supply") | list -%}
 {%- set steps = alerts | selectattr("is_about_a_bake") | list -%}
 {%- set preheats = steps | selectattr("kind.is_preheat") | list -%}
 <aside class="alert-banner" role="alert" aria-label="Alerts">
   <div class="alert-banner-inner">
     <p class="alert-banner-head">
       <span class="alert-count">{{ alerts | length }}</span>
-      {%- if not steps %}
+      {%- if low and not steps and not feeds %}
+      suppl{{ "y" if low | length == 1 else "ies" }} running low
+      {%- elif not steps and not low %}
       jar{{ "" if feeds | length == 1 else "s" }} need{{ "s" if feeds | length == 1 else "" }} feeding
-      {%- elif not feeds and preheats | length == steps | length %}
+      {%- elif not feeds and not low and preheats | length == steps | length %}
       oven{{ "" if steps | length == 1 else "s" }} to turn on
-      {%- elif not feeds %}
+      {%- elif not feeds and not low %}
       bake step{{ "" if steps | length == 1 else "s" }} due
       {%- else %}
       thing{{ "" if alerts | length == 1 else "s" }} need{{ "s" if alerts | length == 1 else "" }} you
@@ -48,6 +51,8 @@
         <div class="alert-actions">
           {% if alert.is_about_a_bake %}
           <a class="btn btn-small" href="{{ alert.url }}">Open the bake</a>
+          {% elif alert.is_about_a_supply %}
+          <a class="btn btn-small" href="{{ alert.url }}#purchase">Bought more</a>
           {% else %}
           <a class="btn btn-small" href="/jars/{{ alert.jar_id }}/feed">Fed it</a>
           {% endif %}

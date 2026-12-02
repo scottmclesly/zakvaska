@@ -47,7 +47,9 @@ from app.services import (
     learning,
     plan as plan_service,
 )
+from app.services import ingredients as ingredient_service
 from app.services import photos as photo_service
+from app.services import supplies
 from app.services import settings_store
 from app.services.units import temp_to_celsius
 from app.templates_env import render
@@ -506,6 +508,8 @@ def _feed_context(
             factor=made.factor,
         )
     return {
+        "waters": supplies.waters(ctx.session),
+        "water_pick": getattr(supplies.water_for(ctx.session, jar.id), "id", None),
         "plan": made,
         "advice": advice,
         "late": plan_service.feed_against_plan(
@@ -631,10 +635,20 @@ async def log_feeding(
     notes: Annotated[str, Form()] = "",
     schedule_choice: Annotated[str, Form()] = "keep",
     idempotency_key: Annotated[str, Form()] = "",
+    water_ingredient_id: Annotated[str, Form()] = "",
     photo: Annotated[UploadFile | None, File()] = None,
 ):
     jar = _load(ctx, jar_id)
     errors: list[str] = []
+    # Which water: the one picked; "0" for none of them; and for a form
+    # that did not ask, what this jar had last time.
+    if water_ingredient_id.strip():
+        picked = ingredient_service.get(
+            ctx.session, int(water_ingredient_id) if water_ingredient_id.strip().isdigit() else None
+        )
+        water_id = picked.id if picked is not None and picked.role == "water" else None
+    else:
+        water_id = getattr(supplies.water_for(ctx.session, jar.id), "id", None)
     # Read before anything can fail, so the error page still has the form.
     shot = await photo.read() if photo is not None and photo.filename else None
     # Blank for a page served before the form carried one, and for a script:
@@ -775,6 +789,7 @@ async def log_feeding(
         water_temp_c=water_temp_c,
         ambient_temp_c=ambient_temp_c,
         notes=f.opt_str(notes),
+        water_ingredient_id=water_id,
     )
     if key is not None:
         # Only sent when there is one, so a keyless feed is written exactly

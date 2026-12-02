@@ -46,6 +46,10 @@ class Feeding(Base):
 
     notes: Mapped[str | None] = mapped_column(Text)
 
+    # Which water went in (`ingredient.id`), so a supply of it runs down.
+    # A plain integer added in place: this table is never rebuilt.
+    water_ingredient_id: Mapped[int | None] = mapped_column(Integer)
+
     # Where the numbers came from: typed into the form ("manual") or weighed
     # at the feeding station ("scale").
     source: Mapped[str] = mapped_column(
