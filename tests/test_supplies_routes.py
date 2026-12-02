@@ -207,3 +207,28 @@ class TestItsPicture:
         assert rye.photo_id is not None
         page = client.get(f"/supplies/{rye.id}").text
         assert f"/photos/{rye.photo_id}/thumb" in page
+
+
+class TestTheRowLightsWhenItsTagIsRead:
+    """Drawn by station.js from the live tag state; here, that the page gives
+    it something to light and that the state names the product."""
+
+    def test_rows_and_the_tag_card_carry_the_product_s_id(self, client, pantry):
+        rye = pantry["Whole rye flour"]
+        assert f'class="supply-row" data-ingredient="{rye.id}"' in client.get("/supplies").text
+        assert f'id="tag" data-ingredient="{rye.id}"' in client.get(f"/supplies/{rye.id}").text
+
+    def test_the_live_state_says_which_product_is_on_the_reader(self, client, session, pantry):
+        rye = pantry["Whole rye flour"]
+        jar_ident.assign_ingredient(session, rye, FOB)
+        session.commit()
+        client.post("/api/sensors/tag", json={"uid": FOB})
+        tags = client.get("/api/station/state").json()["tags"]
+        assert [t["ingredient_id"] for t in tags] == [rye.id]
+
+    def test_the_script_lights_any_element_that_stands_for_it(self):
+        from pathlib import Path
+
+        script = (Path(__file__).parents[1] / "app/static/js/station.js").read_text()
+        assert 'querySelectorAll("[data-ingredient]")' in script
+        assert 'querySelectorAll("tr[data-ingredient]")' not in script

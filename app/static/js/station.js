@@ -205,9 +205,14 @@
       else if (tag.kind === "ingredient") el.textContent = "On the reader: the " + tag.ingredient + " tag.";
       else el.textContent = "On the reader: a tag that marks nothing yet.";
     });
-    document.querySelectorAll("tr[data-ingredient]").forEach(function (row) {
+    // Whatever stands for an ingredient on this page (a row of the supplies
+    // list, a product's tag card) lights while its tag is on the reader, and
+    // a row that has just lit is brought into view: the list is long.
+    document.querySelectorAll("[data-ingredient]").forEach(function (row) {
       var here = (payloadTags || []).some(function (t) { return String(t.ingredient_id) === row.dataset.ingredient; });
+      var was = row.dataset.here === "1";
       if (here) row.dataset.here = "1"; else delete row.dataset.here;
+      if (here && !was && row.scrollIntoView) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
     document.querySelectorAll("[data-tag-text]").forEach(function (el) {
       var mine = tag && String(tag.jar_id) === el.dataset.jar;
