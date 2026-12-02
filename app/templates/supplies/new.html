@@ -10,7 +10,7 @@
   <div class="card errors" role="alert"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
   {% endif %}
   {% if looked_up is defined and looked_up %}
-  <p class="muted">Found by its barcode. Check it over: nothing is saved until you say.</p>
+  <p class="muted">Found by its barcode in {{ looked_up.source }}. Check it over: nothing is saved until you say.</p>
   {% elif values.barcode %}
   <p class="muted">Nothing was found for that barcode, so the rest is yours to fill in.</p>
   {% endif %}
@@ -37,7 +37,6 @@
     {%- for key, value in (values.figures or {}).items() %}
     <input type="hidden" name="{{ key }}" value="{{ value }}">
     {%- endfor %}
-    {%- if values.lookup_key %}<input type="hidden" name="lookup_key" value="{{ values.lookup_key }}">{% endif %}
     {% if looked_up is defined and looked_up and looked_up.credit %}
     <p class="muted small">{{ looked_up.credit }}</p>
     {% endif %}

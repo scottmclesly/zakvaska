@@ -23,6 +23,7 @@ from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.routes.station import snapshot
 from app.services import alerts as alert_service
+from app.services import barcode_image, barcode_lookup
 from app.services import ingredients as ingredient_service
 from app.services import jar_ident, settings_store, supplies
 from app.services import photos as photo_service
@@ -83,6 +84,7 @@ def _list_page(request: Request, ctx: ViewContext, errors=None, status_code: int
             "put_away": [i for i in everything if i.archived],
             "roles": ingredient_service.ROLES,
             "send_figures": ingredient_service.send_figures(ctx.session),
+            "lookups": barcode_lookup.enabled(ctx.session),
             "on_scale": ingredient_service.MAX_ON_SCALE,
             "count": len(live),
             "errors": errors or [],
@@ -102,7 +104,8 @@ def old_list():
     return _see_other("/supplies")
 
 
-def _new_page(request: Request, ctx: ViewContext, values: dict, errors=None, status_code=200):
+def _new_page(request: Request, ctx: ViewContext, values: dict, errors=None, status_code=200,
+              looked_up=None):
     return render(
         request=request,
         ctx=ctx,
@@ -110,6 +113,7 @@ def _new_page(request: Request, ctx: ViewContext, values: dict, errors=None, sta
         context={
             "title": "New supply",
             "values": values,
+            "looked_up": looked_up,
             "roles": ingredient_service.ROLES,
             "errors": errors or [],
             **_common(ctx),
@@ -118,36 +122,104 @@ def _new_page(request: Request, ctx: ViewContext, values: dict, errors=None, sta
     )
 
 
+@router.post("/supplies/scan")
+async def scan(
+    request: Request,
+    ctx: Ctx,
+    code: Annotated[str, Form()] = "",
+    photo: Annotated[UploadFile | None, File()] = None,
+):
+    """Where every barcode ends up: typed, from a USB scanner (which types
+    it and presses Enter), or read out of a photograph.
+
+    A barcode the notebook knows is a restock: straight to that product's
+    "Log purchase". One it does not know opens "New supply", filled in from
+    a lookup if one answers. Nothing is saved here either way."""
+    data = await photo.read() if photo is not None and photo.filename else None
+    try:
+        if data and not code.strip():
+            code = barcode_image.decode(data) or ""
+            if not code:
+                raise supplies.SupplyError(
+                    "No barcode could be read from that picture. Try closer and square on, "
+                    "or type the digits."
+                )
+        wanted = supplies.normalise_barcode(code)
+        if wanted is None:
+            raise supplies.SupplyError("Scan or type a barcode first.")
+    except (ValueError, barcode_image.NoDecoder) as exc:
+        return _list_page(request, ctx, errors=[str(exc)], status_code=400)
+    known = supplies.with_barcode(ctx.session, wanted)
+    if known is not None:
+        return _see_other(f"/supplies/{known.id}#purchase")
+    found = barcode_lookup.lookup(ctx.session, wanted)
+    values = {"barcode": wanted, "role": "other"}
+    if found is not None:
+        values.update(
+            name=found.scale_name, product_name=found.product_name, brand=found.brand,
+            package=f"{found.package_g:g} g" if found.package_g else "",
+            figures=found.figures,
+        )
+    return _new_page(request, ctx, values, looked_up=found)
+
+
+@router.post("/supplies/lookups")
+def set_lookups(ctx: Ctx, on: Annotated[str | None, Form()] = None):
+    """Whether an unknown barcode is looked up online."""
+    settings_store.set_setting(
+        ctx.session, barcode_lookup.LOOKUP_KEY, "1" if f.checkbox(on) else "0"
+    )
+    ctx.session.commit()
+    return _see_other("/supplies")
+
+
 @router.get("/supplies/new", response_class=HTMLResponse)
 def new_supply_form(request: Request, ctx: Ctx, barcode: str = ""):
     return _new_page(request, ctx, {"barcode": barcode, "role": "other"})
 
 
 @router.post("/supplies")
-def create_supply(
-    request: Request,
-    ctx: Ctx,
-    name: Annotated[str, Form()] = "",
-    role: Annotated[str, Form()] = "other",
-    product_name: Annotated[str, Form()] = "",
-    brand: Annotated[str, Form()] = "",
-    barcode: Annotated[str, Form()] = "",
-    package: Annotated[str, Form()] = "",
-):
-    values = {"name": name, "role": role, "product_name": product_name, "brand": brand,
-              "barcode": barcode, "package": package}
+async def create_supply(request: Request, ctx: Ctx):
+    form = await request.form()
+    values = {key: str(form.get(key, "")) for key in
+              ("name", "role", "product_name", "brand", "barcode", "package")}
+    values["role"] = values["role"] or "other"
+    name, role = values["name"], values["role"]
+    found = None
     try:
-        package_g = f.opt_weight(package, ctx.weight_unit, field="One package", name=name, role=role)
-        made = ingredient_service.create(ctx.session, name=name, role=role)
-        supplies.update_details(
-            ctx.session, made, product_name=product_name, brand=brand, barcode=barcode,
-            package_g=package_g,
+        figures = {
+            key: f.opt_float(str(form.get(key)), field=key) or 0.0
+            for key in ingredient_service.FIGURES if key in form
+        }
+        values["figures"] = figures
+        package_g = f.opt_weight(
+            values["package"], ctx.weight_unit, field="One package", name=name, role=role
         )
+        made = ingredient_service.create(ctx.session, name=name, role=role)
+        if figures:
+            ingredient_service.update(ctx.session, made, figures=figures)
+        supplies.update_details(
+            ctx.session, made, product_name=values["product_name"], brand=values["brand"],
+            barcode=values["barcode"], package_g=package_g,
+        )
+        # If this barcode was looked up on the way here, the answer is kept
+        # on the product exactly as it came.
+        found = barcode_lookup.remembered(made.barcode)
+        if found is not None:
+            made.lookup_source, made.lookup_json = found.source, found.raw
     except ValueError as exc:  # IngredientError and SupplyError are both
         ctx.session.rollback()
-        return _new_page(request, ctx, values, errors=[str(exc)], status_code=400)
+        return _new_page(request, ctx, values, errors=[str(exc)], status_code=400,
+                         looked_up=barcode_lookup.remembered(_quiet_code(values["barcode"])))
     ctx.session.commit()
     return _see_other(f"/supplies/{made.id}")
+
+
+def _quiet_code(raw: str) -> str | None:
+    try:
+        return supplies.normalise_barcode(raw)
+    except supplies.SupplyError:
+        return None
 
 
 # --- one product ---------------------------------------------------------------------

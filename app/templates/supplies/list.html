@@ -27,6 +27,13 @@
                pattern="[0-9 \-]{8,20}" placeholder="0 36000 29145 2"></label>
       <button class="btn btn-secondary" type="submit">Look up</button>
     </form>
+    {#- The phone's way: a phone on plain HTTP cannot open a live camera,
+        but it can take a picture. The server reads the barcode out of it. -#}
+    <form method="post" action="/supplies/scan" enctype="multipart/form-data" class="scan-form scan-photo">
+      <label class="field field--text"><span>or a photo of it</span>
+        <input type="file" name="photo" accept="image/*" capture="environment" required></label>
+      <button class="btn btn-secondary" type="submit">Read it</button>
+    </form>
     <a class="btn" href="/supplies/new">Add a supply</a>
   </div>
 
@@ -68,6 +75,16 @@
       Send each product's nutrition figures to the scale</label>
     <p class="muted small">Off, the scale is sent zeros and its nutrition table stays still while you weigh.
       On, it works out calories and the rest for what is on it.</p>
+    <div><button class="btn btn-secondary" type="submit">Save</button></div>
+  </form>
+
+  <form method="post" action="/supplies/lookups" class="card stack">
+    <h2>Barcode lookups</h2>
+    <label><input type="checkbox" name="on" value="on"{% if lookups %} checked{% endif %}>
+      Look up a barcode I have not scanned before</label>
+    <p class="muted small">On, an unknown barcode (and nothing else) is sent to Open Food Facts, then
+      UPCitemdb, to fill in the name and package size for you to check. Off, or offline, you get a blank
+      form with the barcode in it. A barcode you have saved is never looked up again.</p>
     <div><button class="btn btn-secondary" type="submit">Save</button></div>
   </form>
 

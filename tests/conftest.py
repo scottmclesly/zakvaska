@@ -68,6 +68,20 @@ def _no_mdns_tools(monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _no_barcode_lookups(monkeypatch):
+    """No test asks a barcode service anything: the network is a stand-in
+    that says so. tests/test_barcodes.py puts its own in its place."""
+    from app.services import barcode_lookup
+
+    def unreachable(url, headers, timeout):
+        raise OSError("the suite does not reach the network")
+
+    monkeypatch.setattr(barcode_lookup, "http_get", unreachable)
+    barcode_lookup.forget()
+    yield
+
+
 @pytest.fixture
 def data_dir() -> Path:
     return _TMP_DATA_DIR
