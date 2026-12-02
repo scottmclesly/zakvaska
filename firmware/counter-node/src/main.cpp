@@ -2,33 +2,36 @@
 // reader (src/nfc.cpp), as JSON lines.
 //
 // Scans for the scale, does the VSV3 handshake (lib/vsv3, docs/cosori-protocol.md),
-// and prints one line per settled weight and per tare on USB serial:
+// and says one line per settled weight and per tare:
 //
 //   {"type":"weight","g":518.0,"stable":true,"ts":123456}
 //   {"type":"tare","ts":123999}
 //   {"type":"live","g":431.0,"stable":false,"ts":124180}     about five a second
 //   {"type":"status","state":"scanning","ts":130000}
 //
-// `ts` is milliseconds since boot: there is no clock without Wi-Fi. The bridge
-// on the Mac stamps the real time. The scale switches itself off after two idle
+// `ts` is milliseconds since boot: the node has no clock. Whoever receives
+// the line stamps the real time. The scale switches itself off after two idle
 // minutes and stops advertising; this goes back to scanning and picks it up the
 // moment someone wakes it.
+//
+// The lines go out on USB serial, or, once the node has been given a network
+// and a server (docs/node-protocol.md), to Zakvaska over Wi-Fi: src/out.cpp
+// decides which, src/net.cpp does the Wi-Fi in a task of its own, and
+// src/ota.cpp takes new firmware. This file is the scale, the USB port and
+// the BOOT button; it never waits on the network.
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <esp_random.h>
 
 #include "config.h"
 #include "hostline.h"
+#include "net.h"
 #include "nfc.h"
+#include "nodecmd.h"
+#include "ota.h"
+#include "out.h"
 #include "pins.h"
 #include "vsv3.h"
-
-#if USE_WIFI
-#include <HTTPClient.h>
-#include <WiFi.h>
-
-#include "secrets.h"
-#endif
 
 #ifndef BUILD_EPOCH
 #define BUILD_EPOCH 1796083200UL
@@ -63,7 +66,13 @@ vsv3::WeightFilter filter;
 uint32_t state_since = 0, last_frame_ms = 0, last_heartbeat = 0, last_unit_nag = 0, last_live_ms = 0;
 bool last_live_stable = false;
 uint16_t last_unit = vsv3::UNIT_GRAMS;
-String serial_line;
+// A command line may be 8 kB (a piece of new firmware). One over, to tell a
+// line that fits from one that was cut.
+char serial_line[nodecmd::MAX_LINE + 2];
+size_t serial_len = 0;
+bool serial_cut = false;
+uint32_t boot_down_since = 0;
+bool boot_fired = false;
 
 // ------------------------------------------------------------------ output
 void set_led(bool on) {
@@ -74,26 +83,12 @@ void set_led(bool on) {
 #endif
 }
 
-void emit(const char* json) {
-    Serial.println(json);
-#if USE_WIFI
-    if (WiFi.status() == WL_CONNECTED) {
-        HTTPClient http;
-        http.setConnectTimeout(1500);
-        http.setTimeout(1500);
-        if (http.begin(ZAKVASKA_URL "/api/sensors/scale")) {
-            http.addHeader("Content-Type", "application/json");
-            http.POST(String(json));
-            http.end();
-        }
-    }
-#endif
-}
+// An event line: on USB, or queued for the server, never both (src/out.h).
+// Nothing here waits on the network.
+void emit(const char* json) { out::event(json); }
 
 void emit_status(const char* what) {
-    char line[96];
-    snprintf(line, sizeof line, "{\"type\":\"status\",\"state\":\"%s\",\"ts\":%lu}", what, (unsigned long)millis());
-    Serial.println(line);  // status is for whoever is watching the port, not for Zakvaska
+    out::status(what);
     last_heartbeat = millis();
 }
 
@@ -107,7 +102,7 @@ void emit_weight(int32_t decigrams) {
 
 // The weight as it moves, for someone pouring: every reading would be eleven
 // lines a second, so this sends about every other one, and at once when the
-// scale's stable flag turns. USB serial only: it is not posted over Wi-Fi.
+// scale's stable flag turns.
 void emit_live(const vsv3::Measurement& m) {
     const uint32_t now = millis();
     if (now - last_live_ms < LIVE_EVERY_MS && m.stable == last_live_stable) return;
@@ -118,7 +113,7 @@ void emit_live(const vsv3::Measurement& m) {
     snprintf(line, sizeof line, "{\"type\":\"live\",\"g\":%s%ld.%ld,\"stable\":%s,\"ts\":%lu}",
              dg < 0 ? "-" : "", (long)(abs(dg) / 10), (long)(abs(dg) % 10), m.stable ? "true" : "false",
              (unsigned long)now);
-    Serial.println(line);
+    emit(line);
 }
 
 void emit_tare() {
@@ -238,8 +233,8 @@ void connect_to_scale() {
 bool may_send(uint16_t op) { return hostline::may_send(op); }
 
 void emit_ack(uint16_t op, bool ok, const char* why = "") {
-    Serial.printf("{\"type\":\"ack\",\"op\":\"%04x\",\"ok\":%s%s%s%s,\"ts\":%lu}\n", op, ok ? "true" : "false",
-                  *why ? ",\"why\":\"" : "", why, *why ? "\"" : "", (unsigned long)millis());
+    out::eventf("{\"type\":\"ack\",\"op\":\"%04x\",\"ok\":%s%s%s%s,\"ts\":%lu}", op, ok ? "true" : "false",
+                *why ? ",\"why\":\"" : "", why, *why ? "\"" : "", (unsigned long)millis());
 }
 
 // A food confirmed on the scale itself, with its SET key: say which.
@@ -251,7 +246,7 @@ void emit_food(const Bytes& payload) {
         if (c == '"' || c == '\\') name += '\\';
         if ((uint8_t)c >= 0x20) name += c;  // UTF-8 goes through as it is
     }
-    Serial.printf("{\"type\":\"food\",\"name\":\"%s\",\"ts\":%lu}\n", name.c_str(), (unsigned long)millis());
+    out::eventf("{\"type\":\"food\",\"name\":\"%s\",\"ts\":%lu}", name.c_str(), (unsigned long)millis());
 }
 
 void on_payload(const vsv3::Frame& frame, const Bytes& payload) {
@@ -326,33 +321,127 @@ void pump_notifications() {
 // may be passed, and what counts as a sound line, is hostline's to say
 // (lib/hostline, tested on the host): two opcodes, and a checksum that must
 // add up, so half a food menu never reaches the scale.
-void send_line(const String& line) {
-    const hostline::Parsed parsed = hostline::parse_send(std::string(line.c_str()), SERIAL_LINE_MAX);
+void send_line(const std::string& line) {
+    const hostline::Parsed parsed = hostline::parse_send(line, SERIAL_LINE_MAX);
     if (parsed.verdict == hostline::Verdict::NotOurs) return;  // not ours to pass on: say nothing
     if (parsed.verdict == hostline::Verdict::Bad) return emit_ack(parsed.opcode, false, "bad_line");
     if (state != State::Ready) return emit_ack(parsed.opcode, false, "not_connected");
     if (!write_frame(session.command(parsed.opcode, parsed.payload))) emit_ack(parsed.opcode, false, "write_failed");
 }
 
-// "tare" on the serial port zeroes the scale; "send ..." is above. Anything
-// else is ignored.
+// A plain host line, from USB or from the server's answer to a post: the one
+// way in for both, so both meet the same guard. "tare" zeroes the scale;
+// "send ..." is above. Anything else is ignored. A JSON command is not a
+// host line: the server cannot provision, forget or flash through this.
+void host_line(const std::string& line) {
+    if (line == "tare") {
+        if (state == State::Ready) write_frame(session.command(vsv3::CMD_TARE));
+    } else if (line.compare(0, 5, "send ") == 0) {
+        send_line(line);
+    }
+}
+
+// {"cmd":...} on USB: exactly one reply line each. Those that need the radio
+// are handed to the Wi-Fi task, which replies when it is done.
+void command(const nodecmd::Command& cmd) {
+    using nodecmd::Kind;
+    switch (cmd.kind) {
+        case Kind::NotACommand:
+            return;
+        case Kind::Unknown:
+            return out::reply(nodecmd::reply_error(cmd.name, "unknown"));
+        case Kind::Hello: {
+            nodecmd::Hello hello;
+            hello.fw = FW_VERSION;
+            hello.chip = BOARD_NAME;
+            hello.slot = ota::slot();
+            hello.pending = ota::pending();
+            hello.flash_mb = ota::flash_mb();
+            net::fill(hello);
+            out::reply(nodecmd::hello_reply(hello));
+            ota::hello_answered(net::networks_stored());
+            return;
+        }
+        case Kind::Scan:
+            if (!net::scan()) out::reply(nodecmd::reply_error("scan", "busy"));
+            return;
+        case Kind::Provision:
+            // The command is never echoed, whole or in part: it holds a password.
+            if (cmd.bad) out::reply(nodecmd::reply_error("provision", "bad_request"));
+            else if (!net::provision(cmd)) out::reply(nodecmd::reply_error("provision", "busy"));
+            return;
+        case Kind::Forget:
+            if (!net::forget(false)) out::reply(nodecmd::reply_error("forget", "busy"));
+            return;
+        case Kind::OtaBegin: {
+            const std::string reply = ota::usb_begin(cmd, millis());
+            if (!reply.empty()) out::reply(reply);  // empty: said when the slot has been erased
+            return;
+        }
+        case Kind::OtaChunk:
+            return out::reply(ota::usb_chunk(cmd, millis()));
+        case Kind::OtaEnd: {
+            bool restart = false;
+            out::reply(ota::usb_end(restart));
+            if (restart) {
+                delay(400);  // the reply leaves first
+                ESP.restart();
+            }
+            return;
+        }
+    }
+}
+
+// During an update the pieces arrive back to back, several to a buffer. One
+// is taken per pass: writing it to flash holds this task for a moment, and
+// the scale, the reader and the button are served before the next.
 void read_serial() {
-    while (Serial.available()) {
+    int waiting = Serial.available();  // asked once: each ask is a lock, and a piece is 5 kB
+    while (waiting-- > 0) {
         const char ch = Serial.read();
         if (ch != '\n' && ch != '\r') {
-            if (serial_line.length() < SERIAL_LINE_MAX) serial_line += ch;
+            if (serial_len <= nodecmd::MAX_LINE) serial_line[serial_len++] = ch;
+            else serial_cut = true;
             continue;
         }
-        if (serial_line == "tare" && state == State::Ready) write_frame(session.command(vsv3::CMD_TARE));
-        else if (serial_line.startsWith("send ")) send_line(serial_line);
-        serial_line = "";
+        const bool cut = serial_cut || serial_len > nodecmd::MAX_LINE;
+        const size_t len = serial_len;
+        serial_len = 0;
+        serial_cut = false;
+        if (len == 0) continue;
+        if (serial_line[0] == '{') {
+            if (cut) continue;  // a cut command is no command
+            command(nodecmd::parse(serial_line, len));
+            if (ota::receiving()) return;
+        } else {
+            // A send line that was cut is longer than hostline believes, and
+            // is refused there, out loud.
+            host_line(std::string(serial_line, len));
+        }
+    }
+}
+
+// BOOT held for five seconds: forget the networks, the server and the token.
+void watch_boot_button(uint32_t now) {
+    if (digitalRead(PIN_BOOT) != LOW) {
+        boot_down_since = 0;
+        boot_fired = false;
+        return;
+    }
+    if (!boot_down_since) boot_down_since = now | 1;
+    else if (!boot_fired && now - boot_down_since >= BOOT_HOLD_MS) {
+        boot_fired = true;
+        net::forget(true);
     }
 }
 
 }  // namespace
 
 void setup() {
-    Serial.setRxBufferSize(4096);  // a page of the scale's food menu is a 1 kB line
+    // A piece of new firmware is a line of 5.5 kB and a host sends several
+    // back to back. How many is worked out from what was really given here.
+    ota::set_rx_buffer(Serial.setRxBufferSize(USB_RX_BUFFER));
+    Serial.setTxBufferSize(4096);   // a scan's reply is the longest thing said: about 1.5 kB
     Serial.begin(115200);
 #if ARDUINO_USB_CDC_ON_BOOT
     Serial.setTxTimeoutMs(0);  // never stall the BLE work because nobody is listening on USB
@@ -360,21 +449,22 @@ void setup() {
 #if PIN_LED >= 0
     pinMode(PIN_LED, OUTPUT);
 #endif
+    pinMode(PIN_BOOT, INPUT_PULLUP);
     set_led(false);
+    out::begin();
+    ota::begin();
     delay(300);
     const bool crypto_ok = vsv3::self_test();
-    Serial.printf("{\"type\":\"hello\",\"node\":\"counter-node\",\"fw\":\"" FW_VERSION "\",\"board\":\"" BOARD_NAME
-                  "\",\"selftest\":\"%s\"}\n", crypto_ok ? "ok" : "failed");
+    out::usb_only(crypto_ok ? "{\"type\":\"hello\",\"node\":\"counter-node\",\"fw\":\"" FW_VERSION "\",\"board\":\"" BOARD_NAME
+                              "\",\"selftest\":\"ok\"}"
+                            : "{\"type\":\"hello\",\"node\":\"counter-node\",\"fw\":\"" FW_VERSION "\",\"board\":\"" BOARD_NAME
+                              "\",\"selftest\":\"failed\"}");
     while (!crypto_ok) {  // never talk to the scale with crypto that gets known answers wrong
         delay(HEARTBEAT_MS);
-        Serial.println("{\"type\":\"status\",\"state\":\"selftest_failed\"}");
+        out::usb_only("{\"type\":\"status\",\"state\":\"selftest_failed\"}");
     }
 
-#if USE_WIFI
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);  // carries on without it; reconnects by itself
-#endif
-
+    net::begin();  // its own task from here on: joining, posting and updating never hold this one up
     nfc::begin();
 
     rx_queue = xQueueCreate(24, sizeof(Chunk));
@@ -382,16 +472,20 @@ void setup() {
     NimBLEScan* scan = NimBLEDevice::getScan();
     scan->setScanCallbacks(&scan_callbacks, false);
     scan->setActiveScan(true);  // the name is in the scan response
-    scan->setInterval(100);
-    scan->setWindow(60);
+    scan->setInterval(BLE_SCAN_INTERVAL_MS);  // shared with Wi-Fi: see config.h
+    scan->setWindow(BLE_SCAN_WINDOW_MS);
     scan->setMaxResults(0);     // report, don't collect
     start_scan();
 }
 
 void loop() {
     read_serial();
+    std::string from_server;
+    while (net::next_host_line(from_server)) host_line(from_server);
     const uint32_t now = millis();
     nfc::loop(now);
+    watch_boot_button(now);
+    ota::tick(now);
 
     switch (state) {
         case State::Scanning:
@@ -422,5 +516,5 @@ void loop() {
 
     if (millis() - last_heartbeat > HEARTBEAT_MS)
         emit_status(state == State::Ready ? "ready" : state == State::Scanning ? "scanning" : "connecting");
-    delay(5);
+    delay(ota::receiving() ? 1 : 5);  // an update has a piece waiting; still a pause, so every task runs
 }

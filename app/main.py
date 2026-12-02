@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app import __version__, migrate
+from app import __version__, lan, migrate
 from app.config import get_settings
 from app.logging_config import setup_logging
 from app.routes import (
@@ -26,6 +26,8 @@ from app.routes import (
     hints,
     home,
     jars,
+    node_bridge,
+    nodes,
     photos,
     plan,
     recipes,
@@ -52,9 +54,12 @@ async def lifespan(app: FastAPI):
     # Alert state is rebuilt from the database here, so nothing is lost
     # across a restart.
     scheduler.start()
+    # The second listener, for the network, if the notebook asks for one.
+    await lan.startup(app)
     try:
         yield
     finally:
+        await lan.shutdown()
         scheduler.shutdown()
 
 
@@ -87,6 +92,8 @@ def create_app() -> FastAPI:
     app.include_router(station.router)
     app.include_router(box.router)
     app.include_router(heater.router)
+    app.include_router(node_bridge.router)
+    app.include_router(nodes.router)
 
     # Served from the root so the service worker's scope covers the whole app.
     @app.api_route("/sw.js", methods=["GET", "HEAD"], include_in_schema=False)

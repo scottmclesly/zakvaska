@@ -1,0 +1,67 @@
+{#- Bridges: the program that carries a node's lines over a USB cable
+    (tools/counter-bridge). Paired like a node, with a token made here.
+    Expects `node` (services/nodes.panel). `bridge_made` is a bridge paired
+    a moment ago, with its token: this is the one page that token is ever
+    on, and nothing here can show it again. `bridge_error` is why a pairing
+    was not made. -#}
+<div id="node-bridges" class="stack">
+  <h3>Bridges</h3>
+  <p class="muted small">
+    A bridge carries a node's readings over a USB cable
+    (<code>tools/counter-bridge</code>). Once anything is paired, a bridge
+    has to be paired too, the one on this computer as much as any other:
+    nothing is trusted for being close by.
+  </p>
+
+  {% if bridge_made %}
+  <div class="notice stack" role="status">
+    <p>
+      <strong>Bridge {{ bridge_made.name }} is paired.</strong>
+      This is its token. It is shown this once, and Zakvaska keeps no copy.
+    </p>
+    <p><code>{{ bridge_made.token }}</code></p>
+    <p class="small">
+      On the computer the bridge runs on, in <code>tools/counter-bridge</code>,
+      run <code>./install_agent.sh</code> and paste the token when it asks.
+      Or keep it yourself: save it as
+      <code>~/.config/zakvaska/bridge-token</code>, make the file yours alone
+      (<code>chmod 600</code>), and start the bridge again. Never put it on
+      a command line.
+    </p>
+  </div>
+  {% endif %}
+
+  {% for bridge in node.bridges %}
+  <form method="post" action="/settings/node/bridges/{{ bridge.id }}/unpair"
+        hx-post="/settings/node/bridges/{{ bridge.id }}/unpair" hx-target="#node-card" hx-swap="outerHTML">
+    <div class="row-actions">
+      <span>
+        <strong>{{ bridge.name }}</strong>
+        <span class="muted small">
+          {%- if bridge.fresh %}Heard from just now{% if bridge.ip %}, at {{ bridge.ip }}{% endif %}.
+          {%- elif bridge.seen %}Last heard {{ bridge.seen | local_dt('%a %d %b, %H:%M') }}.
+          {%- else %}Not heard from since Zakvaska started.{% endif -%}
+        </span>
+      </span>
+      <button class="btn btn-secondary" type="submit">Unpair</button>
+    </div>
+  </form>
+  {% endfor %}
+
+  <form class="form" method="post" action="/settings/node/bridges"
+        hx-post="/settings/node/bridges" hx-target="#node-card" hx-swap="outerHTML">
+    {% if bridge_error %}
+    <p class="small" role="alert"><strong>Not paired:</strong> {{ bridge_error }}</p>
+    {% endif %}
+    <label>
+      <span>Name</span>
+      <input name="name" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+             maxlength="10" pattern="[A-Za-z0-9 _\-]{1,10}" placeholder="bridge">
+      <em class="muted small">To tell one from another: up to ten letters, digits and hyphens.</em>
+    </label>
+    <div class="row-actions">
+      <button class="btn btn-secondary" type="submit">Pair a bridge</button>
+      <span class="muted small">Makes a token for it, shown once. Unpair stops a bridge's token working.</span>
+    </div>
+  </form>
+</div>

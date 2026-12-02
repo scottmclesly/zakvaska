@@ -11,6 +11,7 @@ from app import __version__
 from app.config import get_settings
 from app.routes.deps import ViewContext, get_view_context
 from app.services import backup as backup_service
+from app.services import notices as notices_service
 from app.templates_env import render
 
 router = APIRouter(prefix="/about")
@@ -56,5 +57,20 @@ def index(request: Request, ctx: Ctx) -> HTMLResponse:
             "revision": backup_service.alembic_revision(ctx.session),
             "data_dir": settings.data_dir,
             "tz_name": settings.tz_name,
+        },
+    )
+
+
+@router.get("/notices", response_class=HTMLResponse)
+def notices(request: Request, ctx: Ctx) -> HTMLResponse:
+    """Other people's work in this install, and where esptool's source is."""
+    return render(
+        request=request,
+        ctx=ctx,
+        name="about/notices.html",
+        context={
+            "title": "Other people's work",
+            "notices": notices_service.text(),
+            "esptool_folder": notices_service.esptool_folder(),
         },
     )

@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{#- Settings, the Connections tab: everything Zakvaska talks to that is not
+    this computer. The phone, the network door for nodes, the counter node. -#}
+
+{% block head %}
+<script src="{{ url_for('static', path='/js/node_web.js') }}?v={{ asset_version }}" defer></script>
+{% endblock %}
+
+{% block content %}
+{% with tab = "connections" %}{% include "partials/settings_tabs.html" %}{% endwith %}
+<p class="tab-sub muted">
+  What Zakvaska talks to beyond this computer: your phone, and the nodes on
+  the counter. Each is off until you switch it on.
+</p>
+
+{% if errors %}
+<div class="card errors" role="alert">
+  <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="settings-grid">
+{# --- Phone notifications ---------------------------------------------
+   The access token is never put on this page: the box is always empty and
+   the words beside it say whether one is saved. #}
+<section class="card settings-wide" id="phone">
+  <h2 class="section-title">{{ icon("bell") }}Phone notifications</h2>
+  <p class="muted small">
+    Feeds and bake steps can also be sent to your phone, through
+    <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a>: install
+    the ntfy app, subscribe it to the topic below, and switch this on. Off
+    until you do. Snoozing and dismissing still happen here.
+  </p>
+
+  <div class="push-layout">
+  <form class="form" method="post" action="/settings/push">
+    <label class="check">
+      <input type="checkbox" name="enabled" value="1" {% if push.enabled %}checked{% endif %}>
+      <span>Send alerts to my phone</span>
+    </label>
+
+    <div class="field-row">
+      <label>
+        <span>ntfy server</span>
+        <input name="server" type="url" inputmode="url" autocomplete="off"
+               value="{{ push.server }}" placeholder="https://ntfy.sh">
+        <em class="muted small">The public one, or your own.</em>
+      </label>
+      <label>
+        <span>Topic</span>
+        <input name="topic" autocomplete="off" autocapitalize="off" spellcheck="false"
+               pattern="[-_A-Za-z0-9]{1,64}"
+               value="{{ push.topic or push.suggested_topic }}">
+        <em class="muted small">
+          {% if not push.topic %}A random one, made up for you; it is not saved yet. {% endif -%}
+          Anyone who knows the topic can read what is sent to it, so keep it secret.
+        </em>
+      </label>
+    </div>
+
+    <div class="field-row">
+      <label>
+        <span>Access token <em>(optional)</em></span>
+        <input name="token" type="password" autocomplete="off" value=""
+               placeholder="{{ 'Saved. Leave blank to keep it' if push.has_token else 'Only for a protected server' }}">
+        <em class="muted small">For your own server, or a reserved topic.</em>
+      </label>
+      <label>
+        <span>This app's address <em>(optional)</em></span>
+        <input name="base_url" type="url" inputmode="url" autocomplete="off"
+               value="{{ push.base_url }}" placeholder="http://192.168.1.20:8420">
+        <em class="muted small">As your phone reaches it. Tapping a notification then opens the right page.</em>
+      </label>
+    </div>
+
+    {% if push.has_token %}
+    <label class="check">
+      <input type="checkbox" name="clear_token" value="1">
+      <span>Remove the saved access token</span>
+    </label>
+    {% endif %}
+
+    <div class="row-actions">
+      <button class="btn" type="submit">Save phone notifications</button>
+    </div>
+  </form>
+
+  {% if push.topic %}
+  <div class="push-subscribe">
+    {% if push.qr_path %}
+    <svg class="qr" viewBox="0 0 {{ push.qr_side }} {{ push.qr_side }}" role="img"
+         aria-label="QR code for this topic's address"
+         shape-rendering="crispEdges">
+      <rect class="qr-paper" width="{{ push.qr_side }}" height="{{ push.qr_side }}"/>
+      <path class="qr-ink" d="{{ push.qr_path }}"/>
+    </svg>
+    {% endif %}
+    <div class="push-links">
+      <p class="small">
+        In the ntfy app, tap <strong>+</strong> and type or paste the topic
+        name, just the name:
+      </p>
+      <p class="push-topic"><code>{{ push.topic }}</code></p>
+      {% if push.own_server %}
+      <p class="small">
+        Turn on <strong>Use another server</strong> there and give it
+        <code>{{ push.server }}</code>.
+      </p>
+      {% endif %}
+      <p class="small muted">
+        The QR code opens the topic's page on the phone, to copy the name
+        from or to read notifications in the browser:
+        <a href="{{ push.web_link }}" target="_blank" rel="noopener"><code>{{ push.web_link }}</code></a>
+      </p>
+      <p class="small muted">
+        On Android the app also opens straight from
+        <a href="{{ push.app_link }}"><code>{{ push.app_link }}</code></a>
+      </p>
+      <form method="post" action="/settings/push/test"
+            hx-post="/settings/push/test" hx-target="#push-test" hx-swap="innerHTML">
+        <button class="btn btn-secondary" type="submit">Send test</button>
+      </form>
+      <div id="push-test" aria-live="polite">
+        {%- include "settings/push_test.html" -%}
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted small push-subscribe">
+    Save a topic and how to subscribe the phone appears here, with a button
+    to send a test.
+  </p>
+  {% endif %}
+  </div>
+
+  {% if push.failure %}
+  <p class="notice small push-failure" role="status">
+    Last push failed ({{ push.failure.at | local_dt('%a %d %b, %H:%M') }}):
+    {{ push.failure.error }}
+  </p>
+  {% endif %}
+</section>
+
+{# --- The network ------------------------------------------------------
+   A second listener, for paired nodes only, opened and closed as this is
+   switched (app/lan.py). #}
+<section class="card settings-wide" id="network">
+  <h2 class="section-title">{{ icon("swap") }}Nodes on your network</h2>
+  {% if lan.main %}
+  <p class="small" role="status">
+    <strong>Zakvaska is answering the network</strong> on port {{ lan.port }}:
+    it was started that way, so there is nothing to switch here. A node
+    reaches it on that port.
+  </p>
+  <p class="notice small">
+    Started like this, the whole notebook is on the network, and it has no
+    login. Anyone on your network can open it and change it.
+  </p>
+  {% else %}
+  <p class="muted small">
+    Zakvaska answers only the computer it runs on. A counter node on Wi-Fi
+    needs to be answered too. With this on, paired nodes are answered on
+    their own port and nothing else is: the notebook's pages are not served
+    on the network.
+  </p>
+  <form class="form" method="post" action="/settings/lan">
+    <label class="check">
+      <input type="checkbox" name="enabled" value="1" {% if lan.wanted %}checked{% endif %}>
+      <span>Let paired nodes reach Zakvaska over this network</span>
+    </label>
+    <p class="small" role="status">
+      {% if lan.up -%}
+      <strong>Answering paired nodes</strong> on port {{ lan.port }}.
+      {%- if not lan.advertised %} This computer cannot announce it, so a node goes by the address it was given.{% endif %}
+      {%- elif lan.error -%}
+      <strong>Not answering nodes:</strong> {{ lan.error }}
+      {%- else -%}
+      Answering this computer only.
+      {%- endif %}
+      Saving takes effect at once.
+    </p>
+    <div class="row-actions">
+      <button class="btn" type="submit">Save</button>
+    </div>
+  </form>
+  {% endif %}
+</section>
+
+{# --- The counter node ------------------------------------------------
+   Asked for once the page is here (routes/nodes.py): looking for a board
+   on USB is not something drawing this page should wait for. #}
+<div class="settings-wide" hx-get="/settings/node" hx-trigger="load" hx-swap="outerHTML">
+  <section class="card" id="node">
+    <h2 class="section-title">{{ icon("scale") }}Counter node</h2>
+    <p class="muted small">Looking for the board…</p>
+  </section>
+</div>
+
+</div>
+{% endblock %}

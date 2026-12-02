@@ -28,3 +28,23 @@ pillow-heif==1.8.1
 # container, and zoneinfo falls back to this package when the system has
 # none. Data only, no code path of ours changes.
 tzdata==2026.6
+
+# Nodes on a USB cable (pairing, updates, a first flash). pyserial talks to
+# the port and is imported lazily: a container with no USB starts and runs
+# without touching it.
+#
+# esptool writes firmware to a blank board. It is GPL-2.0-or-later and
+# Zakvaska is MIT, so it is NOT a library of this app: nothing in app/ ever
+# imports it (tests/test_release.py), it is only started as a separate
+# program (app/services/node_flash.py). It is listed here all the same,
+# because from source and in Docker `python -m esptool` out of this same
+# Python is that separate program, and there is no other to start. Leave it
+# out and everything works but the full flash of a blank board, which says
+# it cannot be done on this install. The desktop build freezes it into an
+# executable of its own (desktop/esptool-tool.spec), never into the server.
+# It brings its own dependencies (cryptography, PyYAML, click, rich and
+# others). To change the version, change scripts/esptool_notices.py too:
+# the source that ships beside it is pinned there by hash.
+# See THIRD-PARTY-NOTICES.md.
+pyserial==3.5
+esptool==5.7.0

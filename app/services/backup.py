@@ -42,6 +42,8 @@ from app import __version__, migrate
 from app.config import get_settings
 from app.models import Base
 from app.models.base import utcnow
+from app.models.node import SECRET_COLUMNS as NODE_SECRETS
+from app.models.node import Node
 from app.models.setting import SECRET_SETTINGS, Setting
 from app.models.types import UtcDateTime
 
@@ -144,6 +146,12 @@ def rows_for(session: Session, table: Table) -> list[dict[str, Any]]:
         # An export gets handed about, attached to a bug report, left in a
         # downloads folder. A secret has no business going with it.
         rows = [row for row in rows if row.get("key") not in SECRET_SETTINGS]
+    if table.name == Node.__tablename__:
+        # The same for a paired node: who it is goes, what proves it stays.
+        rows = [
+            {name: None if name in NODE_SECRETS else value for name, value in row.items()}
+            for row in rows
+        ]
     return rows
 
 
@@ -601,6 +609,26 @@ def wipe(session: Session) -> None:
         session.execute(delete(table))
 
 
+def _keep_pairings(session: Session, paired: list[dict[str, Any]]) -> None:
+    """Put back what an export never carries about the nodes paired here.
+
+    A node the archive knows gets its hash back, by address. One it does
+    not know is kept as it was: it is this machine's node, not the
+    notebook's, and without its row it would be turned away."""
+    nodes = Node.__table__
+    restored = set(session.scalars(select(nodes.c.mac)))
+    for row in paired:
+        secrets_only = {name: row[name] for name in NODE_SECRETS}
+        if row["mac"] in restored:
+            session.execute(
+                nodes.update()
+                .where(nodes.c.mac == row["mac"], nodes.c.token_sha256.is_(None))
+                .values(**secrets_only, paired_at=row["paired_at"])
+            )
+        else:
+            session.execute(nodes.insert(), {k: v for k, v in row.items() if k != "id"})
+
+
 def restore(
     session: Session,
     path: Path,
@@ -631,12 +659,23 @@ def restore(
         )
     ]
 
+    # The pairings likewise: an export has each node without its token's
+    # hash, and a node that is paired with this machine should stay so.
+    nodes = Node.__table__
+    paired = [
+        dict(row)
+        for row in session.execute(
+            select(nodes).where(nodes.c.token_sha256.is_not(None))
+        ).mappings()
+    ]
+
     try:
         wipe(session)
         for table in tables():
             rows = checked.rows.get(table.name, [])
             if rows:
                 session.execute(table.insert(), rows)
+        _keep_pairings(session, paired)
         restored = set(
             session.scalars(
                 select(settings.c.key).where(settings.c.key.in_(SECRET_SETTINGS))

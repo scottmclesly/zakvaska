@@ -2,8 +2,11 @@
 Needs nothing but pytest: no board, no pyserial, no network."""
 from __future__ import annotations
 
+import base64
+import io
 import json
 import sys
+import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,6 +14,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 import pytest  # noqa: E402
 
 import bridge  # noqa: E402
+
+#: Made up, like every token in these tests. No Zakvaska ever issued it.
+TOKEN = "made-up-bridge-token-0123456789"
 
 
 def port(device, vid=0x303A, pid=0x1001):
@@ -345,3 +351,478 @@ class TestTheBoxNode:
         assembler = bridge.ImageAssembler(log=lambda m: None)
         assert assembler.feed('{"type":"image","id":1,"bytes":999999999,"chunks":4}') is None
         assert assembler.id is None
+
+
+class Clock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+class TestReleaseSeconds:
+    def test_the_number_asked_for(self):
+        assert bridge.release_seconds({"release": 30}) == 30.0
+        assert bridge.release_seconds({"release": 2.5}) == 2.5
+
+    @pytest.mark.parametrize("answer", [
+        {}, None, [], "release", {"release": None}, {"release": "30"}, {"release": True},
+        {"release": 0}, {"release": -5}, {"release": float("nan")}, {"release": float("inf")},
+        {"release": bridge.MAX_RELEASE_S + 1},
+    ])
+    def test_anything_else_is_no_release(self, answer):
+        assert bridge.release_seconds(answer) == 0.0
+
+
+class TestHeartbeat:
+    def make(self, answers):
+        clock, sent, said = Clock(), [], []
+
+        def send(payload):
+            sent.append(payload)
+            answer = answers.pop(0) if answers else {}
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        return bridge.Heartbeat(send, "counter-node", clock=clock, log=said.append), clock, sent, said
+
+    def test_says_where_it_is(self):
+        heart, _, sent, _ = self.make([])
+        heart.beat("/dev/cu.usbmodem1", True)
+        assert sent == [{"port": "/dev/cu.usbmodem1", "node": "counter-node", "open": True}]
+        assert not heart.released()
+
+    def test_every_two_seconds_not_every_tick(self):
+        heart, clock, sent, _ = self.make([])
+        for _ in range(10):
+            heart.beat("/dev/cu.usbmodem1", True)
+            clock.now += 0.3
+        assert len(sent) == 2
+
+    def test_a_change_is_said_at_once(self):
+        heart, clock, sent, _ = self.make([])
+        heart.beat("/dev/cu.usbmodem1", True)
+        clock.now += 0.1
+        heart.beat("/dev/cu.usbmodem1", False)
+        assert [p["open"] for p in sent] == [True, False]
+
+    def test_lets_go_when_asked_and_takes_it_back_when_not(self):
+        heart, clock, sent, said = self.make([{"release": 30}, {"release": 28}, {}])
+        heart.beat("/dev/cu.usbmodem1", True)
+        assert heart.released()
+        clock.now += 0.1
+        heart.beat("/dev/cu.usbmodem1", False)      # closed: said at once
+        assert heart.released()
+        clock.now += 2.0
+        heart.beat("/dev/cu.usbmodem1", False)      # Zakvaska is done early
+        assert not heart.released()
+        assert len(sent) == 3
+        assert "let go" in said[0] and "ours again" in said[-1]
+
+    def test_a_release_runs_out_when_zakvaska_goes_quiet(self):
+        heart, clock, _, _ = self.make([{"release": 10}] + [OSError("refused")] * 20)
+        heart.beat("/dev/cu.usbmodem1", True)
+        clock.now += 9.0
+        heart.beat("/dev/cu.usbmodem1", False)
+        assert heart.released()
+        clock.now += 1.5
+        heart.beat("/dev/cu.usbmodem1", False)
+        assert not heart.released()
+
+    def test_an_older_zakvaska_is_asked_once_a_minute(self):
+        heart, clock, sent, _ = self.make([ValueError("HTTP 404")] * 5)
+        for _ in range(50):
+            heart.beat("/dev/cu.usbmodem1", True)
+            heart.beat("/dev/cu.usbmodem1", False)
+            clock.now += 1.0
+        assert len(sent) == 1
+        assert not heart.released()
+        clock.now += 15.0
+        heart.beat("/dev/cu.usbmodem1", True)
+        assert len(sent) == 2
+
+    def test_no_board_is_said_too(self):
+        heart, _, sent, _ = self.make([])
+        heart.beat(None, False)
+        assert sent == [{"port": None, "node": "counter-node", "open": False}]
+
+
+class TestRedact:
+    @pytest.mark.parametrize("line", [
+        '{"type":"debug","psk":"SENTINEL-psk","ssid":"ExampleNet"}',
+        '{"cmd":"provision","ssid":"ExampleNet","psk":"SENTINEL-psk","token":"SENTINEL-token"}',
+        '{"type":"debug", "token" : "SENTINEL-token", "ssid":"ExampleNet"}',
+        '{"ssid":"ExampleNet","psk":"SENTINEL-psk cut off',
+        '{"ssid":"ExampleNet","psk":"SENTINEL \\" , } psk"}',
+    ])
+    def test_a_password_or_token_is_never_logged(self, line):
+        out = bridge.redact(line)
+        assert "SENTINEL" not in out and "***" in out
+        assert "ExampleNet" in out
+
+    def test_other_lines_are_untouched(self):
+        line = '{"type":"status","state":"wifi_up","ip":"192.0.2.7","ts":5}'
+        assert bridge.redact(line) == line
+        assert bridge.redact(line, TOKEN) == line
+
+    @pytest.mark.parametrize("line", [
+        "X-Node-Token: SENTINEL-token-0123456789",
+        "x-node-token: SENTINEL-token-0123456789, ExampleNet",
+        "headers={'Content-Type': 'application/json', 'X-Node-Token': 'SENTINEL-token-0123456789'} ExampleNet",
+        '{"X-Node-Token": "SENTINEL-token-0123456789", "ssid": "ExampleNet"}',
+        "X-Node-Token=SENTINEL-token-0123456789 ExampleNet",
+        "X-Node-Token: 'SENTINEL-token cut off",
+    ])
+    def test_the_header_is_never_logged(self, line):
+        out = bridge.redact(line)
+        assert "SENTINEL" not in out and "***" in out
+        assert "Content-Type" not in line or "application/json" in out
+
+    @pytest.mark.parametrize("line", [
+        f"refused, dropped: {{'type': 'tare'}} (HTTP 400: b'{TOKEN}')",
+        f"lost /dev/cu.usbmodem1: {TOKEN}",
+        f"{TOKEN}{TOKEN}",
+        f"board: {{\"type\":\"debug\",\"said\":\"{TOKEN}\"}}",
+    ])
+    def test_this_bridges_own_token_is_never_logged_wherever_it_turns_up(self, line):
+        out = bridge.redact(line, TOKEN)
+        assert TOKEN not in out and "***" in out
+
+
+def token_at(tmp_path, text=TOKEN + "\n", mode=0o600):
+    path = tmp_path / "bridge-token"
+    path.write_text(text)
+    path.chmod(mode)
+    return str(path)
+
+
+class TestTheTokenFile:
+    def test_it_is_read_and_the_line_end_dropped(self, tmp_path):
+        assert bridge.read_token(token_at(tmp_path)) == TOKEN
+        assert bridge.read_token(token_at(tmp_path, f"  {TOKEN}  \r\n", 0o400)) == TOKEN
+
+    @pytest.mark.parametrize("mode", [0o640, 0o604, 0o644, 0o660, 0o606, 0o666, 0o620, 0o602, 0o610, 0o601, 0o777])
+    def test_one_that_others_can_get_at_is_refused_in_plain_words(self, tmp_path, mode):
+        path = token_at(tmp_path, mode=mode)
+
+        with pytest.raises(bridge.TokenFileError) as said:
+            bridge.read_token(path)
+
+        message = str(said.value)
+        assert "can be read by other users" in message and f"chmod 600 {path}" in message
+        assert f"{mode:04o}" in message
+        assert TOKEN not in message
+
+    @pytest.mark.parametrize("text", [
+        "", "\n", "short", "two words-0123456789abcdef", TOKEN + "\n" + TOKEN + "\n",
+        "x" * 65, '{"token": "' + TOKEN + '"}',
+    ])
+    def test_one_that_does_not_hold_a_token_is_refused_without_quoting_it(self, tmp_path, text):
+        with pytest.raises(bridge.TokenFileError) as said:
+            bridge.read_token(token_at(tmp_path, text))
+
+        assert "does not hold a token" in str(said.value)
+        assert TOKEN not in str(said.value) and "short" not in str(said.value)
+
+    def test_one_that_is_not_there_is_said(self, tmp_path):
+        with pytest.raises(bridge.TokenFileError, match="could not be read"):
+            bridge.read_token(str(tmp_path / "nothing-here"))
+
+    def test_a_directory_is_not_a_token(self, tmp_path):
+        with pytest.raises(bridge.TokenFileError):
+            bridge.read_token(str(tmp_path))
+
+    def test_which_file_the_option_then_the_environment_then_the_usual_place(self, tmp_path):
+        env = {bridge.TOKEN_ENV: "/somewhere/from-env"}
+        usual = bridge.os.path.expanduser(bridge.TOKEN_FILE)
+
+        assert bridge.token_file("/given", env, exists=lambda p: True) == "/given"
+        assert bridge.token_file(None, env, exists=lambda p: True) == "/somewhere/from-env"
+        assert bridge.token_file(None, {}, exists=lambda p: p == usual) == usual
+        # Nothing said and nothing there: a bridge with no token, which is not an error.
+        assert bridge.token_file(None, {}, exists=lambda p: False) is None
+        # A file that was named is never quietly skipped for not being there.
+        assert bridge.token_file(None, env, exists=lambda p: False) == "/somewhere/from-env"
+
+    def test_the_bridge_will_not_start_on_a_file_others_can_read(self, tmp_path, monkeypatch, capsys):
+        path = token_at(tmp_path, mode=0o644)
+        monkeypatch.setattr(sys, "argv", ["bridge.py", "--token-file", path])
+        monkeypatch.setattr(bridge, "find_port", lambda **_: pytest.fail("it went on to look for a board"))
+
+        with pytest.raises(SystemExit) as stopped:
+            bridge.main()
+
+        assert "can be read by other users" in str(stopped.value.code)
+        assert TOKEN not in str(stopped.value.code) + "".join(capsys.readouterr())
+
+    def test_nor_on_a_named_file_that_is_missing(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(sys, "argv", ["bridge.py"])
+        monkeypatch.setenv(bridge.TOKEN_ENV, str(tmp_path / "nothing-here"))
+        monkeypatch.setattr(bridge, "find_port", lambda **_: pytest.fail("it went on to look for a board"))
+
+        with pytest.raises(SystemExit, match="could not be read"):
+            bridge.main()
+
+    @pytest.mark.parametrize("argv", [["--token", TOKEN], ["--token=" + TOKEN], ["--tok", TOKEN]])
+    def test_there_is_no_way_to_give_the_token_on_the_command_line(self, argv, capsys):
+        with pytest.raises(SystemExit) as stopped:
+            bridge.arguments().parse_args(argv)
+
+        assert stopped.value.code == 2
+        assert "--token " not in bridge.arguments().format_help().replace("--token-file", "")
+
+
+class Wire:
+    """What `urllib.request.urlopen` was handed, and an answer for it."""
+
+    def __init__(self, monkeypatch, status=200, body=b"{}"):
+        self.requests, self.status, self.body = [], status, body
+        monkeypatch.setattr(bridge.urllib.request, "urlopen", self.open)
+
+    def open(self, request, timeout=None):
+        self.requests.append(request)
+        if self.status >= 400:
+            raise bridge.urllib.error.HTTPError(request.full_url, self.status, "no", {}, io.BytesIO(self.body))
+        return io.BytesIO(self.body)
+
+    def tokens(self):
+        return [request.get_header("X-node-token") for request in self.requests]
+
+
+class TestTheTokenOnEveryPost:
+    def test_a_post_carries_it(self, monkeypatch):
+        wire = Wire(monkeypatch)
+        bridge.post("http://zakvaska.test/api/sensors/scale", {"type": "tare"}, token=TOKEN)
+        assert wire.tokens() == [TOKEN]
+
+    def test_a_photograph_carries_it(self, monkeypatch):
+        wire = Wire(monkeypatch)
+        bridge.post_image("http://zakvaska.test/api/sensors/box/image", b"jpeg", "box-node", token=TOKEN)
+        assert wire.tokens() == [TOKEN]
+        assert wire.requests[0].get_header("X-device") == "box-node"
+
+    def test_a_bridge_with_no_token_sends_no_header(self, monkeypatch):
+        wire = Wire(monkeypatch)
+        bridge.post("http://zakvaska.test/api/sensors/scale", {"type": "tare"})
+        bridge.post_image("http://zakvaska.test/api/sensors/box/image", b"jpeg", "box-node")
+        assert wire.tokens() == [None, None]
+
+    def test_a_401_is_not_paired_and_any_other_refusal_is_not(self, monkeypatch):
+        Wire(monkeypatch, status=401, body=b'{"detail":"no"}')
+        with pytest.raises(bridge.NotPaired):
+            bridge.post("http://zakvaska.test/api/sensors/scale", {"type": "tare"}, token=TOKEN)
+        with pytest.raises(bridge.NotPaired):
+            bridge.post_image("http://zakvaska.test/api/sensors/box/image", b"jpeg", "box-node")
+
+        Wire(monkeypatch, status=422)
+        with pytest.raises(ValueError) as refused:
+            bridge.post("http://zakvaska.test/api/sensors/scale", {"type": "tare"}, token=TOKEN)
+        assert not isinstance(refused.value, bridge.NotPaired)
+
+    def test_what_went_wrong_never_names_the_token(self, monkeypatch):
+        for status in (401, 403, 422, 500):
+            Wire(monkeypatch, status=status)
+            with pytest.raises((ValueError, OSError)) as failed:
+                bridge.post("http://zakvaska.test/api/sensors/scale", {"type": "tare"}, token=TOKEN)
+            assert TOKEN not in str(failed.value) + repr(failed.value)
+
+    def test_every_endpoint_the_bridge_posts_to_gets_it(self, tmp_path, monkeypatch, capsys):
+        """The bridge itself, start to finish, against a board that says one
+        of everything and a Zakvaska that is a list."""
+        wire = Wire(monkeypatch, body=b'{"commands": []}')
+        photo = b"\xff\xd8 a photograph \xff\xd9"
+        lines = [
+            '{"type":"weight","g":518.0,"stable":true,"ts":1}',
+            '{"type":"live","g":12.0,"stable":false}',
+            '{"type":"tag","uid":"04a1b2c3d4e5f6"}',
+            '{"type":"box","air_c":27.5,"rh":70}',
+            json.dumps({"type": "image", "id": 1, "bytes": len(photo), "chunks": 1}, separators=(",", ":")),
+            json.dumps({"type": "chunk", "id": 1, "i": 0, "b64": base64.b64encode(photo).decode()},
+                       separators=(",", ":")),
+            json.dumps({"type": "image_end", "id": 1, "crc": f"{zlib.crc32(photo):08x}"},
+                       separators=(",", ":")),
+        ]
+
+        def read_board(port, on_line, baud=115200, keep=lambda: True):
+            on_line(None, None)
+            for line in lines:
+                on_line(line, None)
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(bridge, "read_board", read_board)
+        monkeypatch.setattr(sys, "argv", ["bridge.py", "--port", "/dev/cu.usbmodem-fake1", "--verbose",
+                                          "--url", "http://zakvaska.test", "--token-file", token_at(tmp_path)])
+
+        bridge.main()
+
+        posted = {request.full_url.removeprefix("http://zakvaska.test") for request in wire.requests}
+        assert posted == {
+            "/api/nodes/bridge", "/api/sensors/scale", "/api/sensors/scale/live",
+            "/api/sensors/tag", "/api/sensors/box", "/api/sensors/box/image",
+        }
+        assert set(wire.tokens()) == {TOKEN}
+        assert TOKEN not in "".join(capsys.readouterr())
+
+    def test_a_dry_run_reads_no_token_file(self, tmp_path, monkeypatch):
+        wire = Wire(monkeypatch)
+        monkeypatch.setattr(bridge, "read_board", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt))
+        monkeypatch.setattr(bridge, "read_token", lambda path: pytest.fail("a dry run read the token"))
+        monkeypatch.setattr(sys, "argv", ["bridge.py", "--port", "/dev/cu.usbmodem-fake1", "--dry-run",
+                                          "--token-file", token_at(tmp_path)])
+        bridge.main()
+        assert wire.requests == []
+
+
+class TestPairing:
+    """A Zakvaska that says 401: said once, asked again once a minute."""
+
+    def make(self, has_token=False):
+        clock, said = Clock(), []
+        return bridge.Pairing(has_token, clock=clock, log=said.append), clock, said
+
+    @staticmethod
+    def answering(answers, sent):
+        def do():
+            sent.append(1)
+            answer = answers.pop(0) if answers else {}
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        return do
+
+    def test_an_answer_is_passed_straight_back(self):
+        pairing, _, said = self.make()
+        assert pairing.send(lambda: {"commands": ["tare"]}) == {"commands": ["tare"]}
+        assert said == [] and not pairing.refused
+
+    def test_a_401_is_said_once_and_asked_again_once_a_minute(self):
+        pairing, clock, said = self.make()
+        sent = []
+        do = self.answering([bridge.NotPaired("HTTP 401")] * 10, sent)
+
+        for _ in range(60 * 5 * 3):         # three minutes of live readings
+            with pytest.raises(bridge.NotPaired):
+                pairing.send(do)
+            clock.now += 0.2
+
+        assert len(sent) == 3
+        assert len(said) == 1 and "Pair a bridge" in said[0] and "has no token" in said[0]
+        assert bridge.TOKEN_FILE in said[0]
+
+    def test_with_a_token_it_says_the_token_is_not_known(self):
+        pairing, _, said = self.make(has_token=True)
+        with pytest.raises(bridge.NotPaired):
+            pairing.send(self.answering([bridge.NotPaired("HTTP 401")], []))
+        assert "does not know this bridge's token" in said[0] and "Pair it again" in said[0]
+
+    def test_once_it_is_let_in_that_is_said_once_and_posts_flow_again(self):
+        pairing, clock, said = self.make()
+        sent = []
+        do = self.answering([bridge.NotPaired("HTTP 401"), {"ok": True}], sent)
+        with pytest.raises(bridge.NotPaired):
+            pairing.send(do)
+        clock.now += 61
+
+        assert pairing.send(do) == {"ok": True}
+        for _ in range(5):
+            pairing.send(do)
+
+        assert len(sent) == 7
+        assert len(said) == 2 and "getting through again" in said[1]
+
+    def test_turned_away_again_later_is_said_again(self):
+        pairing, clock, said = self.make(has_token=True)
+        do = self.answering([bridge.NotPaired("HTTP 401"), {}, bridge.NotPaired("HTTP 401")], [])
+        with pytest.raises(bridge.NotPaired):
+            pairing.send(do)
+        clock.now += 61
+        pairing.send(do)
+        with pytest.raises(bridge.NotPaired):
+            pairing.send(do)
+        assert [("does not know" in m) for m in said] == [True, False, True]
+
+    def test_a_zakvaska_that_is_down_is_not_a_refusal(self):
+        pairing, _, said = self.make()
+        sent = []
+        do = self.answering([OSError("refused")] * 3, sent)
+        for _ in range(3):
+            with pytest.raises(OSError):
+                pairing.send(do)
+        assert len(sent) == 3 and said == [] and not pairing.refused
+
+    def test_down_in_the_middle_of_it_changes_nothing(self):
+        pairing, clock, said = self.make()
+        do = self.answering([bridge.NotPaired("HTTP 401"), OSError("refused")], [])
+        with pytest.raises(bridge.NotPaired):
+            pairing.send(do)
+        clock.now += 61
+        with pytest.raises(OSError):
+            pairing.send(do)
+        assert pairing.refused and len(said) == 1
+
+    def test_a_refusal_of_what_was_sent_means_the_pairing_held(self):
+        pairing, clock, said = self.make()
+        do = self.answering([bridge.NotPaired("HTTP 401"), ValueError("HTTP 422")], [])
+        with pytest.raises(bridge.NotPaired):
+            pairing.send(do)
+        clock.now += 61
+        with pytest.raises(ValueError):
+            pairing.send(do)
+        assert not pairing.refused and "getting through again" in said[-1]
+
+    def test_settled_weights_wait_for_the_pairing_and_are_not_dropped(self):
+        pairing, clock, said = self.make()
+        delivered, refusing = [], [True]
+
+        def post(event):
+            if refusing[0]:
+                raise bridge.NotPaired("HTTP 401")
+            delivered.append(event)
+
+        logs = []
+        box = bridge.Outbox(lambda e: pairing.send(lambda: post(e)), clock=clock, log=logs.append)
+        box.add({"n": 1})
+        box.add({"n": 2})
+        assert [e["n"] for e in box.queue] == [1, 2] and logs == []
+
+        refusing[0] = False
+        box.flush()                          # still the quiet minute
+        assert delivered == []
+        clock.now += 61
+        box.flush()
+        assert delivered == [{"n": 1}, {"n": 2}] and not box.queue
+        assert len(said) == 2
+
+    def test_the_live_links_and_the_heartbeat_say_nothing_of_their_own(self):
+        pairing, clock, said = self.make()
+        sent, logs = [], []
+        do = self.answering([bridge.NotPaired("HTTP 401")] * 9, sent)
+        live = bridge.LiveLink(lambda p: pairing.send(do), clock=clock, log=logs.append)
+        heart = bridge.Heartbeat(lambda p: pairing.send(do), "counter-node", clock=clock, log=logs.append)
+
+        for _ in range(100):
+            assert live.push({"g": 1.0, "stable": True}) == []
+            heart.beat("/dev/cu.usbmodem1", True)
+            clock.now += 0.5
+
+        assert len(sent) == 1 and len(said) == 1 and logs == []
+        assert not heart.released()
+        # Paired: the very next minute's post gets through and so does the rest.
+        clock.now += 11
+        live = bridge.LiveLink(lambda p: pairing.send(lambda: {"commands": ["tare"]}), clock=clock,
+                               log=logs.append)
+        assert live.push({"g": 1.0, "stable": True}) == ["tare"]
+
+    def test_a_release_in_hand_still_runs_out_while_turned_away(self):
+        pairing, clock, _ = self.make()
+        do = self.answering([{"release": 10}] + [bridge.NotPaired("HTTP 401")] * 5, [])
+        heart = bridge.Heartbeat(lambda p: pairing.send(do), "counter-node", clock=clock, log=lambda m: None)
+        heart.beat("/dev/cu.usbmodem1", True)
+        assert heart.released()
+        clock.now += 5
+        heart.beat("/dev/cu.usbmodem1", False)
+        assert heart.released()
+        clock.now += 6
+        assert not heart.released()

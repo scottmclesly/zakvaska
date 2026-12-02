@@ -19,8 +19,22 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+# esptool is GPL-2.0-or-later and Zakvaska is MIT. Here esptool is a package
+# in Python's own packages, run as `python -m esptool` and never imported by
+# app/. Its licence, its source for exactly the version just installed
+# (checked against the SHA-256 in the script) and its dependencies' licences
+# go in /app/third-party/esptool, fetched now and never when the image runs.
+COPY LICENSE THIRD-PARTY-NOTICES.md ./
+COPY scripts/esptool_notices.py ./scripts/
+COPY scripts/licenses ./scripts/licenses
+RUN python scripts/esptool_notices.py /app/third-party/esptool
+
 COPY alembic.ini ./
 COPY migrations ./migrations
+# app/ includes app/firmware_bundle/ (the nodes' firmware) when it was built
+# before this image: scripts/build_node_firmware.py on the machine doing the
+# build, never in here, because the toolchains are several GB and not for
+# arm64. Without it the image builds and runs and offers no node updates.
 COPY app ./app
 
 # Not root. /data is created and owned here so that a fresh named volume,

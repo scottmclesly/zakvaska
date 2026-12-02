@@ -1,0 +1,10 @@
+{# The counter node's card on a page of its own: where a button on the card
+   lands in a browser without scripting when its answer cannot be a
+   redirect. A bridge's token is one: it is on the page that made it and on
+   no other. #}
+{% extends "base.html" %}
+
+{% block content %}
+<p class="small"><a href="/settings/connections#node">Back to Settings</a></p>
+{% include "partials/node_card.html" %}
+{% endblock %}

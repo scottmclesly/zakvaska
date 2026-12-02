@@ -33,3 +33,7 @@ desktop/build/
 desktop/dist/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
+
+# The nodes' firmware as a release carries it: built by
+# scripts/build_node_firmware.py, never committed.
+/app/firmware_bundle/

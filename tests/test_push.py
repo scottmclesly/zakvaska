@@ -304,7 +304,7 @@ def test_the_token_is_never_logged(session, transport, caplog):
 def test_the_token_is_never_in_the_page(client, session):
     configure(session, push_token=TOKEN)
 
-    page = client.get("/settings")
+    page = client.get("/settings/connections")
 
     assert page.status_code == 200
     assert "Phone notifications" in page.text
@@ -335,7 +335,7 @@ def test_the_token_is_not_in_an_export_and_survives_a_restore(session, tmp_path)
 
 
 def test_the_page_offers_a_random_topic_without_saving_it(client, session):
-    page = client.get("/settings")
+    page = client.get("/settings/connections")
 
     assert 'value="zakvaska-' in page.text
     assert "keep it secret" in page.text
@@ -375,7 +375,7 @@ def test_saving_round_trips_and_shows_the_qr_and_links(client, session):
     assert cfg.token == TOKEN
     assert cfg.base_url == "http://192.168.1.20:8420"
 
-    page = client.get("/settings").text
+    page = client.get("/settings/connections").text
     assert 'class="qr"' in page
     # The bare name is what the ntfy app asks for, so it is shown on its own.
     assert f"<code>{TOPIC}</code>" in page
@@ -470,7 +470,7 @@ def test_the_last_failure_is_shown_in_settings(client, session, transport):
     transport.error = push.PushError("no answer within 5 seconds")
     scheduler.reconcile_now()
 
-    page = client.get("/settings").text
+    page = client.get("/settings/connections").text
 
     assert "Last push failed" in page
     assert "no answer within 5 seconds" in page
@@ -514,7 +514,7 @@ def test_too_long_for_a_qr_is_no_qr_and_the_page_still_opens(client, session):
     assert qr.matrix("x" * 213) is not None
 
     configure(session, push_server="https://" + "a" * 200 + ".example")
-    page = client.get("/settings")
+    page = client.get("/settings/connections")
 
     assert page.status_code == 200
     assert 'class="qr"' not in page.text
@@ -527,7 +527,7 @@ def test_the_qr_holds_the_https_address_not_the_app_link(client, session):
     cfg = push.config(session)
     path, _ = qr.svg_path(qr.matrix(cfg.publish_url))
 
-    page = client.get("/settings").text
+    page = client.get("/settings/connections").text
 
     assert cfg.publish_url.startswith("https://")
     assert f'd="{path}"' in page
@@ -536,4 +536,13 @@ def test_the_qr_holds_the_https_address_not_the_app_link(client, session):
 def test_the_public_server_needs_no_server_step(client, session):
     configure(session, push_server=push.DEFAULT_SERVER)
 
-    assert "Use another server" not in client.get("/settings").text
+    assert "Use another server" not in client.get("/settings/connections").text
+
+
+def test_connections_is_a_tab_of_its_own(client):
+    general = client.get("/settings").text
+    connections = client.get("/settings/connections").text
+    assert 'href="/settings/connections"' in general
+    for moved in ("Phone notifications", "Nodes on your network", "Counter node"):
+        assert moved in connections and moved not in general
+    assert "Feeding rhythm" in general and "Feeding rhythm" not in connections

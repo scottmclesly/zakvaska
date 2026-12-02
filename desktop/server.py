@@ -12,6 +12,11 @@ holds this process's standard input open and never writes to it; when the
 shell goes away, however it goes, the pipe closes, the read below returns,
 and the server shuts down. No process ids to track, and the same on macOS
 and Windows.
+
+This program is Zakvaska and nothing else. esptool, which writes firmware to
+a blank board, is GPL and is not in here: the desktop app carries it as a
+second program in its own folder (esptool-tool.spec), and
+`app/services/node_flash.py` starts that one.
 """
 
 from __future__ import annotations

@@ -25,6 +25,10 @@ image and publishes them; see `.github/workflows/release.yml`.
    - `CHANGELOG.md`: a new `## [x.y.z] - YYYY-MM-DD` section at the top.
      This section becomes the release notes, word for word.
 3. Run the tests: `.venv/bin/python -m pytest`
+   The nodes' firmware has a version of its own (`FW_VERSION` in
+   `firmware/counter-node/include/config.h`). It is not one of the three:
+   raise it when the firmware changed, and the release carries whatever it
+   says.
 4. Commit, and merge to `main`.
 5. Optional but wise: on GitHub, Actions → Release → **Run workflow** on
    `main`. It builds everything and publishes nothing; the installers are
@@ -41,6 +45,62 @@ image and publishes them; see `.github/workflows/release.yml`.
    Release with three installers and a checksum file, and
    `ghcr.io/scottmclesly/zakvaska` has the tags `1.0.0`, `1.0`, `1` and
    `latest`.
+
+## The nodes' firmware
+
+A release carries the firmware it can put on a node, in
+`app/firmware_bundle/` (`docs/node-protocol.md`, section 5). It is not in
+git. The workflow's **Node firmware** job builds it once with
+`scripts/build_node_firmware.py` and the desktop and Docker jobs both
+download it before they build, so every installer and the image hold the
+same files. If that job fails, nothing is published.
+
+To build a release by hand, build the firmware first:
+
+```bash
+python3 -m venv firmware/.venv && firmware/.venv/bin/pip install platformio==6.2.0 esptool==5.7.0
+.venv/bin/python scripts/build_node_firmware.py     # writes app/firmware_bundle/
+python desktop/build_server.py                      # the desktop server, with it inside, and esptool beside it
+docker compose -f docker-compose.yml -f docker-compose.build.yml build   # the image, likewise
+```
+
+Leave the first two lines out and both still build and run: the app then
+has no firmware to offer and says nothing about updates.
+
+## esptool, which is not ours
+
+Zakvaska is MIT. esptool (GPL-2.0-or-later) goes out with it, unmodified,
+as a separate program, and `THIRD-PARTY-NOTICES.md` is what a release says
+about that. What keeps it true:
+
+- **Desktop**: `build_server.py` freezes two programs,
+  `desktop/dist/zakvaska-server/` and `desktop/dist/esptool/`, and Tauri
+  puts them in the app as `server/` and `esptool/`. The build fails if any
+  of esptool is found inside the server.
+- **Docker**: esptool is a package in Python's packages, run as
+  `python -m esptool`.
+- **Both** carry esptool's `LICENSE`, its source and its dependencies'
+  licences in one folder (`esptool/` in the app, `/app/third-party/esptool`
+  in the image), laid out by `scripts/esptool_notices.py`. The source is the
+  sdist from PyPI for exactly the pinned version, fetched during the build
+  and refused unless its SHA-256 is the one in that script. So a build
+  needs the network; a running install never does.
+
+To move to a new esptool, change three things together:
+`esptool==` in `requirements.txt`, `VERSION` and `SDIST_SHA256` in
+`scripts/esptool_notices.py` (PyPI shows the hash under "Download files"),
+and the version, hash and package table in `THIRD-PARTY-NOTICES.md`.
+`tests/test_release.py` fails while they disagree.
+
+The first release that ships esptool should say so in its notes and point
+at `THIRD-PARTY-NOTICES.md`.
+
+After a build, before a tag, look once:
+
+```bash
+desktop/dist/esptool/esptool version        # says the pinned version; touches no port
+ls desktop/dist/esptool                     # LICENSE, esptool-<version>.tar.gz, licenses/, README.txt
+```
 
 ## If it goes wrong
 

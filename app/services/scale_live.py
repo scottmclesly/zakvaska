@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -36,6 +37,9 @@ MIN_INTERVAL_S = 0.05
 #: The weight has to hold this long to count as settled when the scale's own
 #: flag does not say so. Its flag is unreliable at an empty zero.
 SETTLE_S = 1.0
+#: Readings kept, in memory, to be looked back over (`Hub.trace`): half an
+#: hour at the node's rate. A diagnostic; gone with the process.
+TRACE_LEN = 10000
 #: How long "connecting" is believed after the node said so.
 CONNECTING_S = 12.0
 #: No word from the bridge at all for this long: it is not running.
@@ -84,6 +88,7 @@ class Hub:
         """Forget everything. For tests, and nothing else."""
         with self._lock:
             self._reading: Reading | None = None
+            self._trace: deque[tuple[float, float, bool]] = deque(maxlen=TRACE_LEN)
             self._node_state: str | None = None
             self._node_state_at = 0.0
             self._bridge_seen: float | None = None
@@ -93,12 +98,22 @@ class Hub:
             self._ack_listeners: list[Callable[[str, bool], None]] = []
 
     # --- in ------------------------------------------------------------
-    def publish(self, g: float, stable: bool) -> Reading | None:
-        """One live reading from the scale. Returns it, or None if dropped."""
+    def publish(self, g: float, stable: bool, ago: float = 0.0) -> Reading | None:
+        """One live reading from the scale. Returns it, or None if dropped.
+
+        `ago` is how long before now it was taken. A node on Wi-Fi posts
+        several readings at once, a fraction of a second apart by its own
+        clock; taken as all arriving this instant, every one but the first
+        was dropped as a flood, and a tap on the scale between two posts
+        was never seen.
+        """
         with self._lock:
             now = self._clock()
             self._bridge_seen = now
             last = self._reading
+            now -= min(max(ago, 0.0), STALE_S)
+            if last is not None and now < last.at:
+                now = last.at  # never backwards; too close is dropped below
             if last is not None and now - last.at < MIN_INTERVAL_S:
                 return None
             if last is None or now - last.at > STALE_S:
@@ -111,6 +126,7 @@ class Hub:
             held = last.held_since if fresh and last.g == g else now
             reading = Reading(g, bool(stable), now, held, self._link_epoch)
             self._reading = reading
+            self._trace.append((now, g, bool(stable)))
             listeners = list(self._listeners)
         for listener in listeners:
             listener(reading)
@@ -134,6 +150,12 @@ class Hub:
         for listener in listeners:
             listener(op, ok)
 
+    def seen(self) -> None:
+        """Whoever carries the scale's readings is there, with nothing to
+        say: a node's heartbeat over Wi-Fi."""
+        with self._lock:
+            self._bridge_seen = self._clock()
+
     def on_ack(self, listener: Callable[[str, bool], None]) -> None:
         with self._lock:
             if listener not in self._ack_listeners:
@@ -156,6 +178,13 @@ class Hub:
     # --- out -----------------------------------------------------------
     def now(self) -> float:
         return self._clock()
+
+    def trace(self, seconds: float) -> list[list[float | bool]]:
+        """The readings of the last `seconds`, oldest first, each as
+        [seconds ago, grams, the scale's stable flag]."""
+        with self._lock:
+            now = self._clock()
+            return [[round(now - at, 2), g, stable] for at, g, stable in self._trace if now - at <= seconds]
 
     def live(self) -> Live:
         with self._lock:

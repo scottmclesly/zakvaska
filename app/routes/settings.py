@@ -32,6 +32,7 @@ from app.models.setting import (
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.services import busy as busy_service
+from app import lan as lan_service
 from app.services import measures
 from app.services import push as push_service
 from app.services import qr
@@ -82,6 +83,8 @@ def _page_context(ctx: ViewContext, errors: list[str] | None = None) -> dict:
     return {
         "push": _push_context(ctx),
         "push_test": None,
+        # Whether the app answers the network, and on which port.
+        "lan": lan_service.status(session),
         "title": "Settings",
         "errors": errors or [],
         "feeds_per_day": settings_store.feeds_per_day(session),
@@ -119,6 +122,15 @@ def _page_context(ctx: ViewContext, errors: list[str] | None = None) -> dict:
 def settings_page(request: Request, ctx: Ctx) -> HTMLResponse:
     return render(
         request=request, ctx=ctx, name="settings/index.html",
+        context=_page_context(ctx),
+    )
+
+
+@router.get("/connections", response_class=HTMLResponse)
+def connections_page(request: Request, ctx: Ctx) -> HTMLResponse:
+    """The phone, the network door and the counter node: its own tab."""
+    return render(
+        request=request, ctx=ctx, name="settings/connections.html",
         context=_page_context(ctx),
     )
 
@@ -373,7 +385,7 @@ def save_push(
 
     if errors:
         return render(
-            request=request, ctx=ctx, name="settings/index.html",
+            request=request, ctx=ctx, name="settings/connections.html",
             context=_page_context(ctx, errors), status_code=400,
         )
 
@@ -385,7 +397,7 @@ def save_push(
     for key, value in cleaned.items():
         settings_store.set_setting(ctx.session, key, value)
     ctx.session.commit()
-    return _see_other("/settings#phone")
+    return _see_other("/settings/connections#phone")
 
 
 @router.post("/push/test", response_class=HTMLResponse)
@@ -412,7 +424,7 @@ def test_push(request: Request, ctx: Ctx) -> HTMLResponse:
     context = _page_context(ctx)
     context["push_test"] = outcome
     return render(
-        request=request, ctx=ctx, name="settings/index.html", context=context,
+        request=request, ctx=ctx, name="settings/connections.html", context=context,
     )
 
 

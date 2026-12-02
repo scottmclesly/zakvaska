@@ -31,6 +31,9 @@ Ctx = Annotated[ViewContext, Depends(get_view_context)]
 
 #: The setting that silences the chime. Absent means it sounds.
 CHIME_KEY = "station_chime"
+#: The setting that turns on the tone while something is going in. Absent
+#: means it is off: a page that beeps is something to ask for.
+TONE_KEY = "station_tone"
 #: Flours a jar's usual feed can list. Three is already an unusual jar.
 FLOUR_ROWS = 3
 #: The page is sent a fresh picture at most this often, and no less than
@@ -97,6 +100,10 @@ def _chime_on(ctx: ViewContext) -> bool:
     return settings_store.get_setting(ctx.session, CHIME_KEY) != "0"
 
 
+def _tone_on(ctx: ViewContext) -> bool:
+    return settings_store.get_setting(ctx.session, TONE_KEY) == "1"
+
+
 def _plan_text(plan: station.Plan) -> str:
     flours = " + ".join(flour.name for flour in plan.flours)
     return f"{station.ratio_text(plan.keep_g, plan.flour_g, plan.water_g)} · {flours}"
@@ -147,7 +154,9 @@ def start(
         return _see_other(f"/jars/{jar.id}/station?weigh=1")
     on_reader = jar_ident.reader.jar()
     by_tag = on_reader is not None and on_reader.jar_id == jar.id
-    station.start(ctx.session, jar, mode=mode, identified_by="tag" if by_tag else "hand")
+    feed = station.start(ctx.session, jar, mode=mode, identified_by="tag" if by_tag else "hand")
+    # Picked one jar with another on the reader, or just off it.
+    feed.see_jar(on_reader or jar_ident.reader.recent_tap(station.JAR_TAP_S))
     return _see_other("/station/feed")
 
 
@@ -164,9 +173,10 @@ def feed(request: Request, ctx: Ctx):
             "title": f"Feeding {session.jar_name}",
             "initial": snapshot(ctx.weight_unit),
             "chime": _chime_on(ctx),
+            "tone": _tone_on(ctx),
             "steps": [step.value for step in session.order],
             # Every card either way of feeding can show.
-            "arts": ["clear", "jar_on", "discard", "starter", "water", "mix", "flour", "summary"],
+            "arts": ["clear", "jar_on", "discard", "starter", "water", "mix", "flour", "stir", "summary"],
             "mix_hints": ctx_hints(ctx, "station.mix"),
             "flour_hints": ctx_hints(ctx, "station.flour"),
         },
@@ -196,7 +206,8 @@ def press(ctx: Ctx, action: Annotated[str, Form()]):
 
 @router.post("/station/cancel")
 def cancel():
-    """Stop, and save nothing. Also how a finished feed is left."""
+    """Stop, and save nothing. Also how a saved feed is left: the page goes
+    here by itself as soon as it sees the feed is saved."""
     session = station.current()
     back = "/station"
     if session is not None and session.feeding_id is not None:
@@ -212,6 +223,13 @@ def chime(ctx: Ctx, on: Annotated[str, Form()] = "1"):
     return JSONResponse({"chime": on == "1"})
 
 
+@router.post("/station/tone")
+def tone(ctx: Ctx, on: Annotated[str, Form()] = "1"):
+    settings_store.set_setting(ctx.session, TONE_KEY, "1" if on == "1" else "0")
+    ctx.session.commit()
+    return JSONResponse({"tone": on == "1"})
+
+
 # --- the live channel ---------------------------------------------------------
 
 
@@ -219,6 +237,24 @@ def chime(ctx: Ctx, on: Annotated[str, Form()] = "1"):
 def state(ctx: Ctx):
     """The same picture the stream sends, once. For tools and tests."""
     return JSONResponse(snapshot(ctx.weight_unit))
+
+
+@router.get("/api/station/trace")
+def trace(seconds: float = 120.0):
+    """The last live readings, from memory: `[seconds ago, grams, stable]`,
+    oldest first. For working out what the scale really says when it is
+    pressed; nothing reads it but a person."""
+    return JSONResponse({"readings": scale_live.hub.trace(seconds)})
+
+
+@router.get("/api/station/tap")
+def tap():
+    """The last jar whose tag was tapped with no feed under way. Every page
+    but the station's own asks this while it is on screen and goes to that
+    jar when `seq` moves. `quiet` is no counter node at all: ask rarely."""
+    seq, jar_id = jar_ident.reader.tapped()
+    quiet = scale_live.hub.live().link == scale_live.OFFLINE and not jar_ident.reader.all()
+    return JSONResponse({"seq": seq, "jar_id": jar_id, "quiet": quiet})
 
 
 @router.get("/station/stream")

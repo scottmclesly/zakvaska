@@ -730,3 +730,30 @@ document.addEventListener("input", (event) => {
   button.addEventListener("click", check);
   if (/[?&]check-updates=1/.test(window.location.search)) check();
 })();
+
+// --- A jar's tag on the reader opens that jar -------------------------------
+// The counter node reads the tag on a jar's base. Tapped while nothing is
+// being fed, it is a jar being asked after, so the page on screen goes to
+// it. The feeding station's own pages do not: there a tag marks the jar to
+// feed, or is being given to something. Asked once a second, of memory
+// only, and only while the page is showing; with no counter node at all,
+// twice a minute.
+(function () {
+  if (document.getElementById("station") || !window.fetch) return;
+  var seen = null;
+  function ask() {
+    if (document.visibilityState !== "visible") { setTimeout(ask, 1000); return; }
+    fetch("/api/station/tap", { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (tap) {
+        if (!tap) { setTimeout(ask, 5000); return; }
+        var moved = seen !== null && tap.seq !== seen;
+        seen = tap.seq;
+        var to = "/jars/" + tap.jar_id;
+        if (moved && tap.jar_id && window.location.pathname !== to) { window.location.assign(to); return; }
+        setTimeout(ask, tap.quiet ? 30000 : 1000);
+      })
+      .catch(function () { setTimeout(ask, 5000); });
+  }
+  ask();
+})();

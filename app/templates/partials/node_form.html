@@ -1,0 +1,150 @@
+{#- What can be done to the counter node: connect it, connect it again,
+    update it. Apart from the status line because that asks again every few
+    seconds, and a password half typed must not be swept away under the
+    person typing it. Expects `node` (services/nodes.panel); `oob` when it
+    is riding along with the status line.
+
+    The password box is here only when the board has to be told one by
+    hand. It is never filled in by the server. -#}
+<div id="node-form" class="stack"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if not node.job.running %}
+  {% if node.usb and node.job.consent is not none %}
+  {#- Connect was pressed and the app answers this computer only. The
+      question, and what was chosen carried through it. Never a password. -#}
+  <form class="form" method="post" action="/settings/node/connect"
+        hx-post="/settings/node/connect" hx-target="#node-card" hx-swap="outerHTML">
+    <input type="hidden" name="ssid" value="{{ node.job.consent.ssid }}">
+    <input type="hidden" name="server_url" value="{{ node.job.consent.server_url }}">
+    {% if node.job.consent.choose %}<input type="hidden" name="choose" value="1">{% endif %}
+    <p role="status">
+      <strong>Let paired nodes reach Zakvaska over your home network?</strong>
+    </p>
+    <p class="small">
+      The node sends its readings over Wi-Fi, so Zakvaska has to answer it
+      there. Only nodes you have paired are answered. The notebook itself
+      is not served on the network: its pages stay on this computer. You
+      can switch this off again under <a href="#network">Nodes on your network</a>.
+    </p>
+    <div class="row-actions">
+      <button class="btn" type="submit" name="allow" value="yes">Yes, and connect</button>
+      <button class="btn btn-secondary" type="submit" name="allow" value="no">Not now</button>
+    </div>
+  </form>
+  {% elif node.usb %}
+  <form class="form" method="post" action="/settings/node/connect"
+        hx-post="/settings/node/connect" hx-target="#node-card" hx-swap="outerHTML">
+    {% if node.job.ask %}
+    <p role="status"><strong>{{ node.job.ask }}</strong></p>
+    {% endif %}
+    {% if node.job.networks %}
+    <div class="field-row">
+      <label>
+        <span>Network</span>
+        <select name="ssid" required>
+          {% if not node.job.chosen %}<option value="" selected disabled>Choose a network</option>{% endif %}
+          {% for seen in node.job.networks %}
+          <option value="{{ seen.ssid }}" {% if seen.ssid == node.job.chosen %}selected{% endif %}>
+            {{- seen.ssid }}{% if seen.known %} (known to this computer){% endif %}{% if not seen.secure %} (open){% endif -%}
+          </option>
+          {% endfor %}
+        </select>
+        <em class="muted small">The networks the board can see, strongest first.</em>
+      </label>
+      {% if node.job.ask %}
+      <label>
+        <span>Password</span>
+        <input name="psk" type="password" autocomplete="off" autocapitalize="off"
+               spellcheck="false" maxlength="63" value="">
+        <em class="muted small">Blank uses the one this computer has saved, if it has one. It is sent to the board and not kept.</em>
+      </label>
+      {% endif %}
+    </div>
+    {% else %}
+    <label class="check">
+      <input type="checkbox" name="choose" value="1">
+      <span>Let me choose the network</span>
+    </label>
+    {% endif %}
+
+    <details class="disclosure">
+      <summary class="small">Where the node finds Zakvaska</summary>
+      <label>
+        <span>This app's address</span>
+        <input name="server_url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+               maxlength="120" value="{{ node.server_url or '' }}">
+        <em class="muted small">
+          Where the node looks if it cannot find Zakvaska by itself.
+          {%- if node.server_url_by_number %} If the name does not work on your network, use
+          <code>{{ node.server_url_by_number }}</code>.{% endif %}
+        </em>
+      </label>
+    </details>
+
+    <div class="row-actions">
+      <button class="btn" type="submit">
+        {%- if node.job.networks %}Join this network
+        {%- elif node.paired %}Connect again
+        {%- else %}Connect{% endif -%}
+      </button>
+      {% if node.paired and not node.job.networks %}
+      <span class="muted small">Connecting again gives the node a new pairing. The old one stops working.</span>
+      {% endif %}
+    </div>
+  </form>
+  {% endif %}
+
+  {% if node.newer and (node.live or node.usb) %}
+  <form method="post" action="/settings/node/update"
+        hx-post="/settings/node/update" hx-target="#node-card" hx-swap="outerHTML">
+    <div class="row-actions">
+      <button class="btn btn-secondary" type="submit"{% if node.feeding or (node.offer and node.offer.state in ("asked", "started")) %} disabled{% endif %}>
+        Update firmware to {{ node.newer }}
+      </button>
+      <span class="muted small">
+        {%- if node.feeding %}Not while a feed is being weighed out.
+        {%- else %}It is on {{ node.fw }}. The node restarts, and the scale's readings stop for a moment.{% endif -%}
+      </span>
+    </div>
+  </form>
+  {% endif %}
+
+  {% if not node.usb %}
+  {#- The server sees no board. In Chrome or Edge the browser can hold the
+      cable instead (static/js/node_web.js shows this when it can). -#}
+  <div id="node-web" class="stack" hidden>
+    <p class="small">
+      {% if node.usb is none %}This Zakvaska cannot see USB devices.{% else %}If the board is plugged into the computer you are sitting at and not the one Zakvaska runs on,{% endif %}
+      this browser can talk to the board instead. It cannot put firmware on a new one.
+    </p>
+    <div class="row-actions">
+      <button class="btn btn-secondary" type="button" data-node-web="start">Connect from this browser</button>
+    </div>
+    <form class="form" data-node-web="form" hidden>
+      <div class="field-row">
+        <label>
+          <span>Network</span>
+          <select name="ssid" required></select>
+          <em class="muted small">The networks the board can see, strongest first.</em>
+        </label>
+        <label>
+          <span>Password</span>
+          <input name="psk" type="password" autocomplete="off" autocapitalize="off"
+                 spellcheck="false" maxlength="63" value="">
+          <em class="muted small">Sent to the board from this browser. Zakvaska never sees it.</em>
+        </label>
+      </div>
+      <label>
+        <span>This app's address</span>
+        <input name="server_url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+               maxlength="120" value="{{ node.server_url or '' }}">
+        <em class="muted small">Where the node looks if it cannot find Zakvaska by itself.</em>
+      </label>
+      <div class="row-actions">
+        <button class="btn" type="submit">Join this network</button>
+      </div>
+    </form>
+    <p class="small" data-node-web="status" role="status" aria-live="polite"></p>
+  </div>
+  {% endif %}
+  {% endif %}
+</div>

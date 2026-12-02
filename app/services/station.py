@@ -1,8 +1,8 @@
 """The feeding station: a feed, walked through on the live scale.
 
-Jar on, discard to what is kept, water, mix, flour, saved: each step watches
-the scale and moves on by itself when the weight is right and still. Nothing
-is typed. What is saved is what was weighed.
+Jar on, discard to what is kept, water, mix, flour, stir, saved: each step
+watches the scale and moves on by itself when the weight is right and still.
+Nothing is typed. What is saved is what was weighed.
 
 How the weights are worked out:
 
@@ -21,8 +21,17 @@ How the weights are worked out:
   scale's screen. The wrong one stops the step until the right one is tapped
   or "Use it anyway" is pressed, which is written down. No tap at all still
   works, and the feed is marked unverified.
+- **Which jar** is checked the same way, the whole feed long: another jar's
+  tag tapped, during the feed or in the minute before it was started, stops
+  everything, loudly. A tap is a moment, so the stop stays after the tag
+  has gone: until the right jar's tag is tapped, or "It is this jar" is
+  pressed, which is written down (`see_jar`).
 - **What was added** in a pouring step is the reading less the reading the
   step began at.
+- **Hands full of flour** press the scale instead of the screen: two short
+  presses on it, from rest and back to rest, are the button on the card at
+  the steps that only wait for one (the two mixes and the save). See
+  `_knocked`.
 - The scale *is* zeroed once, at the start, if it is sitting empty and not
   reading zero. That is the only command this sends it.
 
@@ -81,6 +90,26 @@ HEAVY_MARGIN_G = 25.0
 #: Lighter than this is not a jar at all.
 MIN_JAR_G = 20.0
 
+#: Tapping the scale twice is the button on the card. A tap is the weight
+#: going at least this far over what was resting there (on the real scale a
+#: firm tap on a jar read 70 to 110 g over, a light one under 40)...
+PRESS_MIN_G = 40.0
+#: ...and coming back to within this of it...
+PRESS_BACK_G = 15.0
+#: ...in no longer than this. Longer is something put down, or leaned on.
+PRESS_MAX_S = 1.5
+#: The second press has to end within this of the first.
+PRESS_GAP_S = 2.5
+#: A mix nobody is doing is called for again this often: the card chimes
+#: when it comes up, and then every so long while the jar just sits there.
+CALL_EVERY_S = 20.0
+#: Set against one evening's readings from the real scale, taken at less
+#: than half the rate they now arrive at: to be looked at again.
+
+#: A jar tapped this long before a feed for another jar was started is
+#: still the jar in the baker's hand.
+JAR_TAP_S = 60.0
+
 #: The two ways to feed. SAME: discard from the jar until what is kept is
 #: left. CLEAN: spoon what is kept into a fresh jar.
 SAME, CLEAN = "same", "clean"
@@ -97,15 +126,19 @@ class Step(StrEnum):
     WATER = "water"
     MIX = "mix"
     FLOUR = "flour"
+    STIR = "stir"
     SUMMARY = "summary"
     SAVED = "saved"
 
 
-#: The steps in order, for "3 of 7". The two ways differ in the third.
-ORDER = (Step.CLEAR, Step.JAR_ON, Step.DISCARD, Step.WATER, Step.MIX, Step.FLOUR, Step.SUMMARY)
-ORDER_CLEAN = (Step.CLEAR, Step.JAR_ON, Step.STARTER, Step.WATER, Step.MIX, Step.FLOUR, Step.SUMMARY)
+#: The steps in order, for "3 of 8". The two ways differ in the third.
+_TAIL = (Step.WATER, Step.MIX, Step.FLOUR, Step.STIR, Step.SUMMARY)
+ORDER = (Step.CLEAR, Step.JAR_ON, Step.DISCARD, *_TAIL)
+ORDER_CLEAN = (Step.CLEAR, Step.JAR_ON, Step.STARTER, *_TAIL)
 #: Steps during which the jar is expected to be sitting on the scale.
-_JAR_STEPS = (Step.DISCARD, Step.STARTER, Step.WATER, Step.MIX, Step.FLOUR)
+_JAR_STEPS = (Step.DISCARD, Step.STARTER, Step.WATER, Step.MIX, Step.FLOUR, Step.STIR)
+#: Steps that wait only for a button, where pressing the scale twice is it.
+_KNOCK_STEPS = (Step.MIX, Step.STIR, Step.SUMMARY)
 
 
 # --- the plan ----------------------------------------------------------------
@@ -265,6 +298,11 @@ class Session:
         self.wrong: dict[str, Any] | None = None
         self.display_refused = False
         self._showing = False
+        # Another jar's tag on the reader: {"id", "name", "uid"}. Nothing
+        # moves while it is there. `_jar_ok` holds tags said to be this jar
+        # after all.
+        self.other_jar: dict[str, Any] | None = None
+        self._jar_ok: set[str] = set()
         #: One entry per thing weighed in, with what it was checked against.
         self.components: list[dict[str, Any]] = []
         self._hub = hub
@@ -274,6 +312,18 @@ class Session:
         self.flour_index = 0
         self.chime = 0  # counts targets hit; the page chimes when it rises
         self.feeding_id: int | None = None
+        # Presses on the scale (`_knocked`): what was resting on it, the
+        # press in hand, and how many have been counted.
+        self.calls = 0  # counts calls to come and mix; the page sounds each
+        self._called_at = 0.0
+        self.knocks = 0  # counts buttons pressed this way; the page ticks
+        self.save_asked = False  # the save was pressed on the scale
+        self._rest: float | None = None
+        self._press_since: float | None = None
+        self._press_peak = 0.0
+        self._press_floor = 0.0
+        self._presses = 0
+        self._press_ended = 0.0
 
         # Readings, after `_offset`: see `_take`.
         self.g: float | None = None
@@ -307,10 +357,38 @@ class Session:
         with self._lock:
             self._take(reading)
 
+    def see_jar(self, tag: Any) -> None:
+        """A jar's tag was tapped (a `jar_ident.OnReader`; None is no tap
+        and changes nothing). Another jar's stops the feed and this jar's
+        own frees it; the tag going away again does neither."""
+        with self._lock:
+            if tag is None:
+                return
+            if tag.jar_id == self.jar_id or tag.uid in self._jar_ok:
+                self.other_jar = None
+            elif self.step is not Step.SAVED:
+                self.other_jar = {"id": tag.jar_id, "name": tag.jar_name, "uid": tag.uid}
+                self._held_since = None
+
     def _take(self, r: Reading) -> None:
-        if self.step in (Step.SUMMARY, Step.SAVED):
+        if self.step is Step.SAVED:
             return
         now = r.at
+        if self.other_jar is not None:
+            # The wrong jar is on the counter: nothing is weighed, nothing
+            # moves on, and the scale is no button.
+            self.g, self.settled = r.g + self._offset, r.settled(now)
+            self._held_since = None
+            self._rest = None
+            return
+        if self.step is Step.SUMMARY:
+            # Nothing is weighed any more; the scale is only a button. The
+            # save itself needs the notebook, so it is asked for here and
+            # done by whoever brought the reading (`save_if_asked`).
+            if self._knocked(r.g, r.settled(now), now):
+                self._knock_done("save")
+                self.save_asked = True
+            return
         # A new connection means the scale was off. A scale zeroes itself as
         # it switches on, jar and all, so the first still reading after it is
         # taken to be the weight that was there before, and the difference
@@ -343,6 +421,7 @@ class Session:
             Step.WATER: self._fill,
             Step.MIX: self._mix,
             Step.FLOUR: self._fill,
+            Step.STIR: self._mix,
         }[self.step]
         handler(g, settled, now)
         if settled and not self.paused and self.step in _JAR_STEPS:
@@ -362,6 +441,73 @@ class Session:
         self._held_since = None
         self.paused = False
         self.note = None
+        if step in (Step.MIX, Step.STIR):
+            self.calls += 1
+            self._called_at = self._hub.now()
+        # A press belongs to the card it was made at.
+        self._rest, self._press_since, self._presses = None, None, 0
+
+    def _knocked(self, g: float, settled: bool, now: float) -> bool:
+        """True when the scale has just been tapped twice with a hand.
+
+        A tap starts from a weight at rest, goes at least `PRESS_MIN_G`
+        over it and comes back within `PRESS_MAX_S`. Two quick ones run
+        together on the scale, which is slow to let go: the weight only
+        dips between them. So a tap is over when the weight has fallen to
+        half its height, and the next may start from there, as long as it
+        climbs again and is not just the first one dying away.
+
+        Anything else is not a tap and voids the count: a spoon left in the
+        jar (too long), a nudge (too light), a jar lifted (the wrong way),
+        something put down (it stays). The scale has to be left alone for a
+        moment first, which is what makes two taps deliberate.
+        """
+        if self._presses and self._press_since is None and now - self._press_ended > PRESS_GAP_S:
+            self._presses = 0
+        rest = self._rest
+        if rest is None:
+            self._press_since, self._presses = None, 0
+            if settled:
+                self._rest = g
+            return False
+        if g < rest - PRESS_BACK_G:
+            self._rest = None  # lifted, or something taken off
+            return False
+        if self._press_since is None:
+            if g > rest + PRESS_BACK_G:
+                self._press_since, self._press_peak, self._press_floor = now, g, rest
+            elif settled:
+                self._rest = g
+            return False
+        self._press_peak = max(self._press_peak, g)
+        if now - self._press_since > PRESS_MAX_S:
+            self._rest = None  # it stayed: put down, not tapped
+            return False
+        height = self._press_peak - rest
+        if g > rest + max(PRESS_BACK_G, height / 2):
+            return False  # still down
+        fresh = self._press_floor == rest
+        climbed = self._press_peak - self._press_floor
+        tall = height >= PRESS_MIN_G and climbed >= (PRESS_MIN_G if fresh else PRESS_MIN_G / 2)
+        if g > rest + PRESS_BACK_G:
+            # Not back at rest: whatever comes next starts from here.
+            self._press_since, self._press_peak, self._press_floor = now, g, g
+        else:
+            self._press_since = None
+        if not tall:
+            if fresh:
+                self._presses = 0  # a nudge, or a spoon
+            return False
+        self._presses += 1
+        self._press_ended = now
+        if self._presses < 2:
+            return False
+        self._presses = 0
+        return True
+
+    def _knock_done(self, action: str) -> None:
+        self.knocks += 1
+        self.log.setdefault("knocks", []).append(action)
 
     def _lifted(self, g: float) -> bool:
         self.paused = g < (self.empty_g or 0.0) - LIFT_MARGIN_G
@@ -566,16 +712,37 @@ class Session:
             self._base = g
             self._go(Step.FLOUR)
         else:
-            self._go(Step.SUMMARY)
+            self._go(Step.STIR)
 
     def _mix(self, g: float, settled: bool, now: float) -> None:
         # Stirring moves the weight about and may lift the jar: none of it
-        # means anything until Done.
+        # means anything until Done, or the scale pressed twice for it.
         self.paused = False
+        # A jar that is being stirred, or is off the scale in a hand, needs
+        # no telling. One sitting still is called for again.
+        if not settled or g < (self.empty_g or 0.0) - LIFT_MARGIN_G:
+            self._called_at = now
+        elif now - self._called_at >= CALL_EVERY_S:
+            self.calls += 1
+            self._called_at = now
+        if self._knocked(g, settled, now):
+            self._knock_done("done")
+            self._done()
+
+    def _done(self) -> None:
+        """Done, at either mix: on to the flour, or to what went in."""
+        if self.step is Step.STIR:
+            self._go(Step.SUMMARY)
+            return
+        self._base = None
+        self.flour_index = 0
+        self._go(Step.FLOUR)
 
     # --- buttons -----------------------------------------------------------
     def actions(self) -> list[str]:
         with self._lock:
+            if self.other_jar is not None:
+                return ["this_jar"]
             if self.step is Step.CLEAR and self.note == "clear_it":
                 # A jar that announced itself by its tag is already on the
                 # scale. If the scale was at zero before it went on, there is
@@ -587,7 +754,7 @@ class Session:
                 return ["accept_jar"]
             if self.step is Step.STARTER and self.note == "over" and self.settled:
                 return ["accept"]
-            if self.step is Step.MIX:
+            if self.step in (Step.MIX, Step.STIR):
                 return ["done"]
             if self.step in (Step.WATER, Step.FLOUR) and self.wrong is not None:
                 return ["use_anyway"]
@@ -602,7 +769,14 @@ class Session:
         with self._lock:
             if action not in self.actions() or action == "save":
                 raise StationError(f"Not now: {action}")
-            if action == "skip_clear":
+            if action == "this_jar":
+                other = self.other_jar or {}
+                self.log.setdefault("overrides", []).append(
+                    {"step": self.step.value, "expected": self.jar_name, "used": other.get("name")}
+                )
+                self._jar_ok.add(other.get("uid", ""))
+                self.other_jar = None
+            elif action == "skip_clear":
                 self.log["skipped_clear"] = True
                 self._go(Step.JAR_ON)
             elif action == "accept":
@@ -622,9 +796,7 @@ class Session:
             elif action == "accept_jar":
                 self._take_clean_jar(self.g or 0.0)
             elif action == "done":
-                self._base = None
-                self.flour_index = 0
-                self._go(Step.FLOUR)
+                self._done()
             elif action == "scale_flour":
                 self.flours = scale_flours(
                     self.plan.flours,
@@ -768,6 +940,10 @@ class Session:
                 "prompt": prompt,
             }
 
+        if self.other_jar is not None:
+            note = words.NOTES["wrong_jar"].format(got=self.other_jar["name"], jar=self.jar_name)
+            big, big_label, sub, gauge, check = "\u2014", None, None, None, None
+
         buttons = []
         for action in self.actions():
             label = words.ACTIONS[action]
@@ -777,6 +953,8 @@ class Session:
                 label = label.format(have=weigh(g or 0.0))
             elif action == "use_anyway":
                 label = label.format(got=(self.wrong or {}).get("name", ""))
+            elif action == "this_jar":
+                label = label.format(jar=self.jar_name)
             elif action == "scale_flour":
                 scaled = scale_flours(
                     self.plan.flours,
@@ -795,7 +973,7 @@ class Session:
             "mode": self.mode,
             "steps": [each.value for each in self.order],
             "check": check,
-            "blocked": self.wrong is not None,
+            "blocked": self.wrong is not None or self.other_jar is not None,
             "jar": self.jar_name,
             "jar_id": self.jar_id,
             "name": name,
@@ -809,6 +987,10 @@ class Session:
             "settled": self.settled,
             "buttons": buttons,
             "chime": self.chime,
+            # The button the scale is standing in for, said under it.
+            "knock": words.KNOCK.get(self.actions()[0]) if step in _KNOCK_STEPS else None,
+            "knocks": self.knocks,
+            "calls": self.calls,
             # Grams, for anything that reads this instead of a person.
             "target_g": target,
             "empty_g": self.empty_g,
@@ -919,6 +1101,19 @@ def cancel() -> None:
         _drop()
 
 
+def save_if_asked(db: DbSession, *, now: datetime) -> Feeding | None:
+    """Save the feed if the scale was pressed for it. Called with each live
+    reading, by the one who has the notebook open; nearly always does nothing."""
+    session = current()
+    if session is None or not session.save_asked:
+        return None
+    session.save_asked = False
+    try:
+        return save(db, session, now=now)
+    except StationError:
+        return None
+
+
 def save(db: DbSession, session: Session, *, now: datetime) -> Feeding:
     """Write the feed down, once. A second call returns the same feeding."""
     with session._lock:
@@ -926,6 +1121,8 @@ def save(db: DbSession, session: Session, *, now: datetime) -> Feeding:
             return db.get(Feeding, session.feeding_id)
         if session.step is not Step.SUMMARY:
             raise StationError("There is nothing to save yet.")
+        if session.other_jar is not None:
+            raise StationError("Another jar is on the counter.")
         jar = jar_service.get_jar(db, session.jar_id)
         if jar is None:
             raise StationError("That jar is gone.")

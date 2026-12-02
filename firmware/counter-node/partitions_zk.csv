@@ -1,0 +1,10 @@
+# The node's partition table (docs/node-protocol.md, section 5). FROZEN: an
+# OTA cannot change it, so changing it means a cable and a full flash for
+# every unit. 8 MB flash, both chips. nvs_ext and spare are unused headroom.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xe000,   0x2000,
+ota_0,    app,  ota_0,   0x10000,  0x300000,
+ota_1,    app,  ota_1,   0x310000, 0x300000,
+nvs_ext,  data, nvs,     0x610000, 0x10000,
+spare,    data, spiffs,  0x620000, 0x1D0000,

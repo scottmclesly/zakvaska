@@ -22,6 +22,7 @@ STEPS: dict[str, tuple[str, str]] = {
     "water": ("Water", "Pour in {target} of water."),
     "mix": ("Mix", "Dissolve the starter into the water."),
     "flour": ("Flour", "Sift in {target} of {flour}."),
+    "stir": ("Stir", "Mix the flour in until none of it is dry."),
     "summary": ("Fed", "Here is what went in."),
     "saved": ("Saved", "{jar} is fed. The clock has started again."),
 }
@@ -40,6 +41,7 @@ NOTES: dict[str, str] = {
     "zeroing": "Zeroing the scale…",
     "clear_it": "Something is still on it.",
     "wrong": "That is {got}. {jar} takes {want}.",
+    "wrong_jar": "Wrong jar. That is {got}. This feed is for {jar}.",
     "unverified": "Not every ingredient was checked by its tag.",
     "heavy_jar": "{jar} weighs about {usual} empty. Is this one empty?",
     "too_light": "That is lighter than {jar} weighs empty. Is it the right jar?",
@@ -56,11 +58,18 @@ ACTIONS: dict[str, str] = {
     "accept": "Carry on with {have}",
     "accept_jar": "It is empty: {have}",
     "skip_clear": "The scale was at zero: carry on",
+    "this_jar": "It is {jar}: carry on",
     "use_anyway": "Use {got} anyway",
     "done": "Done",
     "scale_flour": "Scale flour to {target}",
     "keep_flour": "Keep {target}",
     "save": "Save this feed",
+}
+
+#: Under a button the scale can stand in for, by its action.
+KNOCK: dict[str, str] = {
+    "done": "Hands full? Press the scale twice.",
+    "save": "Or press the scale twice.",
 }
 
 #: What the page says when the scale is not sending anything.

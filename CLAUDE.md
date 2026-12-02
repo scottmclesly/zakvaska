@@ -267,18 +267,69 @@ back; there are no commands for it. Things to hold to:
   `bridge.py --node box-node`. With two boards plugged in each bridge asks
   the boards their names (`find_port(node=...)`) and never guesses.
 
-**Never aim a destructive command at real hardware.** Not the scale, not
-the counter node, not any board: no factory reset, firmware update or OTA,
-calibration, pairing or binding opcode is ever sent toward a real device,
-**and not to test that a guard refuses it either**. A guard is proven in
-unit tests and in the simulator, where a failure costs nothing; on real
-hardware only send what is safe if every guard fails. The guards and their
-tests: `firmware/counter-node/lib/hostline/` (which host lines the node
+**Nodes on Wi-Fi** (`docs/node-protocol.md` is the contract; firmware and
+app are both written to it). The counter node is given Wi-Fi over USB, is
+paired with a token, and then posts its own lines without a bridge. Things
+to hold to:
+- **The Wi-Fi password is only passed through**: Keychain / nmcli / the form
+  to the serial line. Never stored, logged, rendered back, or carried in an
+  exception. Serial traces write `psk` and `token` as `***`
+  (`node_serial.redact`); `TestThePasswordIsOnlyPassedThrough` hunts for it.
+- **The network listener is for nodes only** (`app/lan.py`): a second
+  listener on 8421 serving three token-checked routes through `lan.door`,
+  404 for everything else. The notebook stays on 127.0.0.1. It starts at
+  Connect, with consent, and is advertised as `_zakvaska._tcp` with the
+  notebook's `server_id`; the node finds its server by that id, not by a
+  stored address. Never send a node a URL that means this machine.
+- **Opening a node's port must not restart it** (`node_serial._open_serial`:
+  both control lines raised, RTS lowered first on close). A restart throws
+  away a new image that has not yet proved itself, and anything written to
+  a chip that is still starting leaves its USB receiver deaf until the next
+  flash. `Link.restart()` is the one deliberate restart, used only to hear
+  who a silent board is. Both were found on the real board.
+- **A board that named itself as another node is never flashed.** Only a
+  board that says nothing at all, or an old counter node, gets the first
+  flash; the box node is the same chip with the same USB id.
+- **The partition table is frozen** (`firmware/counter-node/partitions_zk.csv`,
+  8 MB, two 3 MB slots, spare room). An OTA cannot change it.
+- **A new image proves itself or is rolled back**: Wi-Fi joined and one
+  post answered (or, with no network stored, one `hello` over USB) within
+  five minutes. `esp32s3_badimage` is the test image that never does.
+- **Zakvaska stays MIT, so esptool (GPL) stays apart.** It is only ever
+  run as a separate program (`node_flash.run_esptool`, two commands
+  allowed), never imported: `TestEsptoolStaysApart` greps for an import.
+  In the desktop build it is its own executable in its own folder
+  (`desktop/esptool-tool.spec`, `Resources/esptool/`) with its LICENSE and
+  the pinned source beside it; the server's spec excludes it and
+  `build_server.py` refuses a server that holds any of it.
+  `THIRD-PARTY-NOTICES.md` says what is carried and what is not yet listed.
+- **A bridge is paired like a node** (`app/services/bridges.py`): once
+  anything is paired, the older sensor endpoints want a bridge's token from
+  everyone, this machine included. The token lives in a 0600 file
+  (`--token-file`), never on a command line.
+- **A USB update is windowed and falls back** (`node_flash.ota_usb`): the
+  node says its window, the host keeps it full, and any stall drops to the
+  slow, proven one-piece-at-a-time pacing for the rest of the update.
+- The firmware bundle (`app/firmware_bundle/`, built by
+  `scripts/build_node_firmware.py`, not in git) rides in each release.
+
+**Never aim a destructive command at real hardware.** Not at the scale,
+not at a Shelly plug, not at any device that is not ours: no factory reset,
+firmware update or OTA, calibration, pairing or binding opcode is ever sent
+toward one, **and not to test that a guard refuses it either**. A guard is
+proven in unit tests and in the simulator, where a failure costs nothing; on
+real hardware only send what is safe if every guard fails. The guards and
+their tests: `firmware/counter-node/lib/hostline/` (which host lines the node
 passes to the scale; `test/test_native/test_hostline.h` has the destructive
 opcodes as cases that must be refused) and `allowed()` in
 `tools/counter-bridge/bridge.py` (`test_bridge.py`). This rule exists
 because a reset opcode was once written to the real node "to check the
 allow-list". It held. That was luck, not a test.
+**Zakvaska's own nodes are the one exception** (Scott, 2026-12-01): our own
+firmware may be flashed and updated onto our own ESP32 nodes, a bad image
+included when the point is to prove rollback, because a node is always
+recoverable over USB. Chip-id first, name the port, never let an upload
+choose: the counter node and the box node have the same USB id.
 
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with

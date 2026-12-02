@@ -239,7 +239,8 @@ class TestAFeed:
         rig.run(1.5)                              # hold still: the new baseline
         rig.scale.wobble_g = 0.0
         rig.scale.add(99.0, over=4.0)
-        rig.until(session, Step.SUMMARY)
+        rig.until(session, Step.STIR)
+        session.press("done")
         assert session.flour_g == [99.0]
         assert session.chime == 3
 
@@ -392,7 +393,8 @@ class TestPouring:
         session.press("scale_flour")
         assert session.view(grams)["big_label"] == "of 112 g"
         rig.scale.add(112.0, over=3.0)
-        rig.until(session, Step.SUMMARY)
+        rig.until(session, Step.STIR)
+        session.press("done")
         summary = session.view(grams)["summary"]
         assert summary["actual_ratio"] == "30 : 112 : 112" and summary["scaled"]
 
@@ -407,7 +409,8 @@ class TestPouring:
         session.press("keep_flour")
         assert session.actions() == []
         rig.scale.add(100.0, over=3.0)
-        rig.until(session, Step.SUMMARY)
+        rig.until(session, Step.STIR)
+        session.press("done")
         assert session.flour_g == [100.0]
 
     def test_more_than_one_flour_goes_in_one_after_another(self):
@@ -428,7 +431,8 @@ class TestPouring:
         assert view["name"] == "Flour 2 of 2" and "bread flour" in view["lead"]
         assert view["big"] == "0 g"
         rig.scale.add(31.0, over=2.0)
-        rig.until(session, Step.SUMMARY)
+        rig.until(session, Step.STIR)
+        session.press("done")
         assert session.flour_g == [70.0, 31.0]
         assert session.flour_names() == "whole rye + bread flour"
         assert session.view(grams)["summary"]["actual_ratio"] == "30 : 101 : 100"
@@ -577,3 +581,223 @@ def test_the_feeding_station_migration_loses_no_feeding_either_way(tmp_path):
 
     alembic("downgrade", "e52b8d1f03a7")
     assert feedings() == 2
+
+
+# --- the scale as a button ------------------------------------------------------
+
+
+def press_scale(rig: Rig, grams: float = 300.0, *, down: float = 0.4, gap: float = 0.6) -> None:
+    """One press of a hand on the scale: down, and off again."""
+    rig.scale.add(grams, over=0.1)
+    rig.run(down)
+    rig.scale.add(-grams, over=0.1)
+    rig.run(gap)
+
+
+def feed_up_to_mix(rig: Rig, session: station.Session) -> None:
+    feed_up_to_water(rig, session)
+    rig.scale.add(100.0, over=2.0)
+    rig.until(session, Step.MIX)
+    rig.run(1.4)  # left alone for a moment: the weight at rest
+
+
+def feed_up_to_stir(rig: Rig, session: station.Session) -> None:
+    feed_up_to_mix(rig, session)
+    session.press("done")
+    rig.run(1.5)
+    rig.scale.add(100.0, over=2.0)
+    rig.until(session, Step.STIR)
+    rig.run(1.4)
+
+
+class TestPressingTheScaleTwice:
+    def test_it_is_done_at_the_mix(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        assert session.view(grams)["knock"] == "Hands full? Press the scale twice."
+        press_scale(rig)
+        assert session.step is Step.MIX            # one press is not it
+        press_scale(rig)
+        assert session.step is Step.FLOUR
+        assert session.view(grams)["knocks"] == 1
+        assert session.view(grams)["knock"] is None  # nothing to press at a pour
+
+    def test_the_flour_is_stirred_in_before_the_feed_is_done(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_stir(rig, session)
+        view = session.view(grams)
+        assert (view["name"], view["number"], view["of"]) == ("Stir", 7, 8)
+        assert session.actions() == ["done"]
+        press_scale(rig)
+        press_scale(rig)
+        assert session.step is Step.SUMMARY and not session.save_asked
+
+    def test_twice_more_asks_for_the_save_and_it_is_written_down(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_stir(rig, session)
+        session.press("done")
+        rig.run(1.4)
+        press_scale(rig)
+        press_scale(rig)
+        assert session.step is Step.SUMMARY and session.save_asked
+        assert json.loads(session.scale_log())["knocks"] == ["save"]
+
+    def test_four_presses_in_a_row_do_not_run_on_into_the_save(self):
+        # The second pair lands before the scale has come to rest at the new
+        # card, so it counts for nothing: each card wants its own pause.
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_stir(rig, session)
+        for _ in range(4):
+            press_scale(rig, gap=0.4)
+        assert session.step is Step.SUMMARY and not session.save_asked
+
+    def test_a_spoon_at_work_is_not_a_press(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        rig.scale.wobble_g = 6.0
+        for _ in range(3):                          # in, stirred, out, three times
+            rig.scale.add(25.0, over=0.3)
+            rig.run(3.0)
+            rig.scale.add(-25.0, over=0.3)
+            rig.run(1.0)
+        assert session.step is Step.MIX and session.knocks == 0
+
+    def test_two_light_nudges_are_not_presses(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        press_scale(rig, 30.0)
+        press_scale(rig, 30.0)
+        assert session.step is Step.MIX
+
+    def test_leaning_on_it_is_not_a_press(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        press_scale(rig, down=2.5)
+        press_scale(rig, down=2.5)
+        assert session.step is Step.MIX
+
+    def test_two_presses_far_apart_are_not_a_pair(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        press_scale(rig, gap=4.0)
+        press_scale(rig, gap=4.0)
+        assert session.step is Step.MIX
+
+    def test_lifting_the_jar_and_putting_it_back_is_not_a_press(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        for _ in range(2):
+            load = rig.scale.load
+            rig.scale.lift()
+            rig.run(0.6)
+            rig.scale.put(load, over=0.1)
+            rig.run(0.6)
+        assert session.step is Step.MIX
+
+    def test_a_press_during_a_pour_presses_nothing(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.run(1.4)
+        press_scale(rig)
+        press_scale(rig)
+        assert session.step is Step.WATER and session.knocks == 0
+
+
+class TestTheCallToMix:
+    def test_each_mix_calls_once_as_it_comes_up(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        assert session.view(grams)["calls"] == 1
+        session.press("done")
+        rig.run(1.5)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.STIR)
+        assert session.calls == 2
+
+    def test_a_jar_left_sitting_is_called_for_again(self):
+        rig = Rig(auto_off_s=0)
+        session = rig.session()
+        feed_up_to_stir(rig, session)
+        rig.run(station.CALL_EVERY_S * 2 + 2)
+        assert session.step is Step.STIR and session.calls == 4
+
+    def test_a_jar_being_stirred_or_lifted_is_not(self):
+        rig = Rig(auto_off_s=0)
+        session = rig.session()
+        feed_up_to_stir(rig, session)
+        rig.scale.wobble_g = 6.0
+        for _ in range(12):                         # a spoon in and out for 48 s
+            rig.scale.add(25.0, over=1.9)
+            rig.run(2.0)
+            rig.scale.add(-25.0, over=1.9)
+            rig.run(2.0)
+        assert session.calls == 2
+        rig.scale.lift()                            # ...and stirred in the hand
+        rig.run(station.CALL_EVERY_S + 5)
+        assert session.calls == 2
+
+
+def readings(rig: Rig, over: list[float], *, every: float = 0.18) -> None:
+    """Readings straight into the hub, `over` what is resting on the scale:
+    what the real one sends, which the simulator is too tidy to."""
+    base = rig.scale.read()[0]
+    for extra in over:
+        rig.t += every
+        rig.hub.publish(base + extra, False)
+
+
+class TestQuickTaps:
+    def test_two_taps_as_fast_as_a_hand_does_them(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [95, 0, 105, 0])
+        assert session.step is Step.FLOUR
+
+    def test_two_that_run_together_on_a_scale_slow_to_let_go(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [20, 100, 45, 110, 30, 0])
+        assert session.step is Step.FLOUR
+
+    def test_one_tap_dying_away_is_one_tap(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [100, 45, 20, 8, 0, 0, 0])
+        assert session.step is Step.MIX
+
+    def test_the_taps_the_real_scale_showed(self):
+        # 845 g at rest; from the trace of 2026-12-01.
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [80, 0, 69, 0], every=0.4)
+        assert session.step is Step.FLOUR
+
+
+class TestReadingsThatArriveTogether:
+    def test_each_is_kept_at_the_moment_it_was_taken(self):
+        hub = Hub(clock=lambda: 50.0)
+        assert hub.publish(800.0, False, ago=0.36) is not None
+        assert hub.publish(895.0, False, ago=0.18) is not None    # the tap, mid-post
+        assert hub.publish(801.0, False, ago=0.0) is not None
+        assert [r[1] for r in hub.trace(5)] == [800.0, 895.0, 801.0]
+        assert [r[0] for r in hub.trace(5)] == [0.36, 0.18, 0.0]
+
+    def test_a_flood_is_still_dropped(self):
+        hub = Hub(clock=lambda: 50.0)
+        hub.publish(800.0, False)
+        assert hub.publish(801.0, False) is None
