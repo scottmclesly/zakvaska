@@ -33,12 +33,18 @@ The cupboard keeps count of itself, and a phone can be let in.
 - **The tag stays with the product.** A fob can be given a label ("red
   fob") and shows as a coloured chip. Buying a new bag never touches it;
   moving a fob that already belongs to a jar or another product asks first.
+- **You can see the reader working.** Hold a fob to the counter's reader and
+  its row on the Supplies list lights up. A product's page draws the reader
+  waiting, or reading, and says whose tag it has found.
 - **Use it from your phone, paired.** Settings → Devices can let phones in
   over Wi-Fi. It is off until you switch it on, and a phone gets in only
   after scanning a pairing code shown at the notebook (good once, for five
   minutes). A paired phone gets the notebook but not Settings, backups or
   the nodes, and can be revoked from the list. The notebook is given the
   name `zakvaska.local` while this is on.
+- **The phone is the barcode scanner.** On a paired phone the header leads
+  to Supplies, and the first thing there is "Scan a barcode": it opens the
+  camera, and the picture is read as soon as it is taken.
 - More than one water can be kept ("Spring water", "Tap, filtered"); the
   feed form and the feeding station record which one went in.
 
