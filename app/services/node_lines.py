@@ -14,8 +14,8 @@ It also holds the two things about a node that are not rows:
 
 - **who it is.** A token made at provisioning, of which the `node` row keeps
   only the SHA-256. `authenticate` is the one check, used by the lines
-  endpoint, the firmware download and (once any node is paired) the older
-  sensor endpoints for anything that does not come from this machine.
+  endpoint and the firmware download. The older sensor endpoints are a
+  bridge's, and who may post to those is `services/bridges.py`.
 - **how it is right now** (`registry`): when it was last heard and from
   where, its firmware and slot, its route, and an update on offer. In
   memory, like the live weight, and gone at a restart.
@@ -40,7 +40,6 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import lan
 from app.models.base import utcnow
 from app.models.node import Node
 from app.services import ingredients as ingredient_service
@@ -64,7 +63,7 @@ ASKED, STARTED, DONE, FAILED = "asked", "started", "done", "failed"
 SCALE_STATES = frozenset({"scanning", "connecting", "ready", "scale_off", "disconnected"})
 
 _MAC = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
-_TOKEN = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+TOKEN = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
 
 class LineError(ValueError):
@@ -87,6 +86,7 @@ def clean_mac(raw: object) -> str | None:
 
 
 def any_paired(session: Session) -> bool:
+    """Whether anything holds a token: a node, or a bridge."""
     return (
         session.scalars(select(Node.id).where(Node.token_sha256.is_not(None)).limit(1)).first()
         is not None
@@ -136,7 +136,7 @@ def authenticate(session: Session, token: object, mac: object) -> Node | None:
     hear that provisioning worked, and turning it away then would cost it a
     minute of silence."""
     address = clean_mac(mac)
-    if address is None or not isinstance(token, str) or not _TOKEN.match(token):
+    if address is None or not isinstance(token, str) or not TOKEN.match(token):
         return None
     given = hash_token(token)
     node = by_mac(session, address)
@@ -149,25 +149,6 @@ def authenticate(session: Session, token: object, mac: object) -> Node | None:
             kind=waiting.kind, fw=waiting.fw, chip=waiting.chip, server_url=waiting.server_url,
         )
     return None
-
-
-def holds_a_token(session: Session, token: object) -> bool:
-    """Whether `token` is any paired node's. For the older endpoints, which
-    are not told an address."""
-    if not isinstance(token, str) or not _TOKEN.match(token):
-        return False
-    given = hash_token(token)
-    return session.scalars(select(Node.id).where(Node.token_sha256 == given)).first() is not None
-
-
-def may_post_readings(session: Session, client_host: str | None, token: object) -> bool:
-    """The rule for the older sensor endpoints (section 4): as open as they
-    ever were until a node is paired; after that, this machine or a token."""
-    if lan.is_loopback(client_host):
-        return True
-    if not any_paired(session):
-        return True
-    return holds_a_token(session, token)
 
 
 def feeding_in_progress() -> bool:
@@ -212,6 +193,11 @@ class LiveNode:
     route: str | None = None
     #: The last thing it said about itself (`wifi_up`, `idle`, `rollback`...).
     state: str | None = None
+    #: What it last said of its tag reader (`ready`, `absent`), and when a
+    #: tag was last on it: without these, a reader that has come unplugged
+    #: and a tag that is simply not there look the same from here.
+    reader: str | None = None
+    tag_at: datetime | None = None
     seen: float = 0.0
     seen_at: datetime | None = None
     posts: int = 0
@@ -289,6 +275,18 @@ class Registry:
                 live = replace(live, offer=offer)
             self._nodes[node.mac] = live
             return live
+
+    def reader_said(self, mac: str, state: str | None = None, tag: bool = False) -> None:
+        """The node's word on its tag reader, or a tag seen on it."""
+        with self._lock:
+            live = self._nodes.get(mac)
+            if live is None:
+                return
+            if state is not None:
+                live = replace(live, reader=state)
+            if tag:
+                live = replace(live, reader="ready", tag_at=utcnow())
+            self._nodes[mac] = live
 
     def said(self, mac: str, state: str, obj: dict[str, Any]) -> None:
         """A `status` line about the node itself."""
@@ -419,9 +417,12 @@ def _take(session: Session, node: Node, obj: dict[str, Any], hub: scale_live.Hub
         elif kind == "food" and isinstance(obj.get("name"), str):
             take_live(session, {"food": obj["name"]}, hub)
         elif kind in ("tag", "tag_gone") and isinstance(obj.get("uid"), str):
+            registry.reader_said(node.mac, tag=kind == "tag")
             take_tag(session, {"uid": obj["uid"], "present": kind == "tag"})
-        elif kind == "nfc" and obj.get("state") == "absent":
-            take_tag(session, {"present": False})
+        elif kind == "nfc" and isinstance(obj.get("state"), str):
+            registry.reader_said(node.mac, state=obj["state"][:16])
+            if obj["state"] == "absent":
+                take_tag(session, {"present": False})
         elif kind in ("weight", "tare"):
             event = {"type": kind, "device": node.kind}
             if kind == "weight":

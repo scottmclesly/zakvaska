@@ -1,10 +1,17 @@
-# The image is requirements.txt, alembic.ini, migrations/ and app/ — nothing
-# else is copied in, and nothing from a working notebook may ever be.
+# The image is requirements.txt, alembic.ini, migrations/, app/ and the
+# licence files named below. Nothing else is copied in, and nothing from a
+# working notebook may ever be.
 *
 !requirements.txt
 !alembic.ini
 !migrations/
 !app/
+# Other people's work: the notices, and what lays esptool's licence and
+# source out in the image (see THIRD-PARTY-NOTICES.md).
+!LICENSE
+!THIRD-PARTY-NOTICES.md
+!scripts/esptool_notices.py
+!scripts/licenses/
 **/__pycache__/
 **/*.pyc
 **/.DS_Store

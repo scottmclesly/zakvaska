@@ -42,7 +42,11 @@ const char* finish(uint32_t size, const std::string& sha256_hex);
 void abandon();
 
 // The USB commands. Each returns the one reply line. `restart` is set when
-// the reply should be followed by a restart into the new image.
+// the reply should be followed by a restart into the new image. usb_begin
+// returns nothing when the slot has to be erased first: tick() says the
+// reply when that is done.
+void set_rx_buffer(uint32_t bytes);  // the USB receive buffer, which the window must fit
+bool receiving();                    // an update over USB is under way
 std::string usb_begin(const nodecmd::Command& cmd, uint32_t now_ms);
 std::string usb_chunk(const nodecmd::Command& cmd, uint32_t now_ms);
 std::string usb_end(bool& restart);

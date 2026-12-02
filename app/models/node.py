@@ -1,6 +1,9 @@
 """A node that has been paired with this notebook: the counter node first.
 
-One row per board, known by its Wi-Fi address (`mac`). Pairing is a token
+One row per board, known by its Wi-Fi address (`mac`). A bridge is paired
+too and has a row of its own, of kind `bridge`: it has no Wi-Fi address, so
+its `mac` is `bridge:` and its name (`services/bridges.py`), which no
+address can ever be. Pairing is a token
 the app makes up and sends the board once, over USB; only the token's
 SHA-256 is kept here, so the notebook cannot say the token back and a copy
 of the database is not a way onto the node's endpoints. A row with no hash
@@ -22,6 +25,10 @@ from app.models.base import Base, created_at_column
 from app.models.types import UtcDateTime
 
 COUNTER_NODE = "counter-node"
+#: A serial bridge's row, and what its `mac` starts with. With the prefix a
+#: name has ten characters of the column's seventeen.
+BRIDGE = "bridge"
+BRIDGE_KEY = "bridge:"
 
 #: Columns that never leave this machine in an export, as `SECRET_SETTINGS`
 #: is for the settings table.
@@ -32,9 +39,10 @@ class Node(Base):
     __tablename__ = "node"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    #: What the board says it is: "counter-node".
+    #: What the board says it is: "counter-node". Or "bridge".
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     #: The Wi-Fi station address, lower case with colons. The node's identity.
+    #: For a bridge, "bridge:" and its name.
     mac: Mapped[str] = mapped_column(String(17), nullable=False, unique=True)
     #: SHA-256 of the token, in hex. Never exported; null is "not paired".
     token_sha256: Mapped[str | None] = mapped_column(String(64), index=True)

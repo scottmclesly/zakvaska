@@ -25,7 +25,8 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../dist/zakvaska-server/": "server/"
+      "../dist/zakvaska-server/": "server/",
+      "../dist/esptool/": "esptool/"
     },
     "macOS": {
       "minimumSystemVersion": "11.0",

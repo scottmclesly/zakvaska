@@ -37,6 +37,19 @@ port it is on (POST /api/nodes/bridge), and when the answer is
 {"release": seconds} it closes the port for that long, so Zakvaska can talk
 to the node itself (pairing, an update), then opens it again. A node that
 delivers over Wi-Fi stops printing its events here, so nothing arrives twice.
+
+Once anything is paired with a Zakvaska, this bridge has to be paired with it
+too, even on the same computer: Settings, Counter node, "Pair a bridge" makes
+a token, shown once. The bridge reads it from a file only its user can read
+and sends it with every post:
+
+    python bridge.py --token-file ~/.config/zakvaska/bridge-token
+
+That path is where it looks anyway ($ZAKVASKA_BRIDGE_TOKEN_FILE names
+another). There is no way to give the token on the command line, where any
+program on the computer could read it, and it is never written to the log.
+A Zakvaska that turns the bridge away (401) is said once and asked again
+once a minute; settled weights wait meanwhile, as they do when it is down.
 """
 from __future__ import annotations
 
@@ -44,7 +57,9 @@ import argparse
 import base64
 import collections
 import json
+import os
 import re
+import stat
 import sys
 import time
 import urllib.error
@@ -245,13 +260,17 @@ class ImageAssembler:
         return None
 
 
-def post_image(url: str, data: bytes, device: str, timeout: float = 20.0) -> None:
-    req = urllib.request.Request(url, data=data, method="POST",
-                                 headers={"Content-Type": "image/jpeg", "X-Device": device})
+def post_image(url: str, data: bytes, device: str, timeout: float = 20.0,
+               token: str | None = None) -> None:
+    req = urllib.request.Request(
+        url, data=data, method="POST",
+        headers=with_token({"Content-Type": "image/jpeg", "X-Device": device}, token))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             resp.read()
     except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise NotPaired("HTTP 401") from e
         raise ValueError(f"HTTP {e.code}") from e
     except urllib.error.URLError as e:
         raise OSError(str(e.reason)) from e
@@ -322,6 +341,8 @@ class LiveLink:
             return []
         try:
             answer = self.send(payload)
+        except NotPaired:            # said once, and timed, by the Pairing
+            return []
         except ValueError as e:      # the server answered, and said no
             self._fail(f"live readings refused ({e})", self.missing_retry_s)
             return []
@@ -342,13 +363,128 @@ class LiveLink:
 
 #: A node is told a Wi-Fi password and a token over this same port, by
 #: Zakvaska, and may one day say something back that names them. Neither is
-#: ever written to the log, whoever said it.
+#: ever written to the log, whoever said it. Nor is this bridge's own token,
+#: as a header or anywhere else.
 _SECRET = re.compile(r'("(?:psk|token)"\s*:\s*)("(?:[^"\\]|\\.)*"?|[^,}\s]+)')
+_HEADER = re.compile(r'(x-node-token["\']?\s*[:=]\s*)(b?"[^"]*"?|b?\'[^\']*\'?|[^\s,;}\]\)]+)', re.I)
 
 
-def redact(line: str) -> str:
-    """A line as it may be logged: `"psk"` and `"token"` values are `***`."""
-    return _SECRET.sub(r'\1"***"', line)
+def redact(line: str, token: str | None = None) -> str:
+    """A line as it may be logged: `"psk"` and `"token"` values and an
+    `X-Node-Token` header are `***`, and so is `token`, this bridge's own,
+    wherever in the line it turns up."""
+    line = _HEADER.sub(r"\1***", _SECRET.sub(r'\1"***"', line))
+    return line.replace(token, "***") if token else line
+
+
+# --- this bridge's own pairing -------------------------------------------------
+
+#: Where the token is looked for when nothing says otherwise.
+TOKEN_FILE = "~/.config/zakvaska/bridge-token"
+TOKEN_ENV = "ZAKVASKA_BRIDGE_TOKEN_FILE"
+_TOKEN = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+
+
+class TokenFileError(Exception):
+    """The token file will not do, in words for whoever started the bridge.
+    Never holds anything that was in the file."""
+
+
+class NotPaired(ValueError):
+    """Zakvaska answered 401: it wants a paired bridge's token, and this
+    bridge has none, or one it does not know."""
+
+
+def token_file(given: str | None, environ=None, exists=os.path.exists) -> str | None:
+    """Which file the token is read from: `--token-file`, else
+    $ZAKVASKA_BRIDGE_TOKEN_FILE, else the usual place if there is a file
+    there. None is a bridge with no token, which is fine until something is
+    paired."""
+    environ = os.environ if environ is None else environ
+    named = given or environ.get(TOKEN_ENV)
+    if named:
+        return os.path.expanduser(named)
+    usual = os.path.expanduser(TOKEN_FILE)
+    return usual if exists(usual) else None
+
+
+def read_token(path: str) -> str:
+    """The token in `path`. Raises TokenFileError for a file that is not
+    there, that anyone but its owner can read, or that does not hold one."""
+    try:
+        with open(path, "rb") as f:
+            mode = os.fstat(f.fileno()).st_mode
+            raw = f.read(4096)
+    except OSError as e:
+        raise TokenFileError(f"the token file {path} could not be read ({e.strerror or 'error'})") from None
+    if not stat.S_ISREG(mode):
+        raise TokenFileError(f"the token file {path} is not a plain file")
+    # Windows has no such bits: every file there reads as open to all.
+    if os.name != "nt" and mode & 0o077:
+        raise TokenFileError(
+            f"the token file {path} can be read by other users of this computer "
+            f"(mode {stat.S_IMODE(mode):04o}). Make it yours alone: chmod 600 {path}"
+        )
+    token = raw.decode("ascii", "replace").strip()
+    if not _TOKEN.match(token):
+        raise TokenFileError(
+            f"the token file {path} does not hold a token. It is the one line "
+            "Zakvaska showed when the bridge was paired, and nothing else."
+        )
+    return token
+
+
+def with_token(headers: dict, token: str | None) -> dict:
+    return {**headers, "X-Node-Token": token} if token else headers
+
+
+class Pairing:
+    """What to do about a Zakvaska that says 401.
+
+    Every post that needs the pairing goes through `send`. The first 401 is
+    said, once, and after it nothing is sent at all until a minute is up:
+    then the next post is let through to ask again. A post that is answered
+    ends it, and that is said once too. While it lasts `send` raises
+    NotPaired without touching the network, which the outbox takes as
+    "hold this" and the live links as "not now"."""
+
+    def __init__(self, has_token: bool, clock=time.monotonic, retry_s: float = 60.0, log=print):
+        self.has_token, self.clock, self.retry_s, self.log = has_token, clock, retry_s, log
+        self.refused = False
+        self.quiet_until = 0.0
+
+    def send(self, do):
+        """Run `do()`, a post, unless this is the quiet minute."""
+        if self.refused and self.clock() < self.quiet_until:
+            raise NotPaired("waiting to ask again")
+        try:
+            answer = do()
+        except NotPaired:
+            if not self.refused:
+                self.log(self.why())
+            self.refused, self.quiet_until = True, self.clock() + self.retry_s
+            raise
+        except ValueError:
+            # Refused for what was sent, not for who sent it: the pairing held.
+            self._accepted()
+            raise
+        self._accepted()
+        return answer
+
+    def _accepted(self) -> None:
+        if self.refused:
+            self.log("Zakvaska has taken this bridge's token; readings are getting through again")
+            self.refused = False
+
+    def why(self) -> str:
+        again = f"Nothing is delivered until then; asking again every {self.retry_s:g} s."
+        if self.has_token:
+            return ("Zakvaska does not know this bridge's token (401): it was unpaired, or paired "
+                    "with another notebook. Pair it again in Settings, Counter node, "
+                    "\"Pair a bridge\", and put the new token in the token file. " + again)
+        return ("Zakvaska wants this bridge paired (401), and it has no token. In Settings, "
+                "Counter node, press \"Pair a bridge\" and save the token it shows as "
+                f"{TOKEN_FILE} (chmod 600). " + again)
 
 
 def status_key(line: str) -> str:
@@ -364,11 +500,12 @@ def status_key(line: str) -> str:
     return line.strip()
 
 
-def post(url: str, event: dict, timeout: float = 5.0) -> dict:
+def post(url: str, event: dict, timeout: float = 5.0, token: str | None = None) -> dict:
     """POST one event and return the JSON answer. Raises OSError if the
-    server could not be reached and ValueError if it answered but refused."""
+    server could not be reached and ValueError if it answered but refused:
+    NotPaired, which is one, when what it refused was this bridge (401)."""
     req = urllib.request.Request(url, data=json.dumps(event).encode(), method="POST",
-                                 headers={"Content-Type": "application/json"})
+                                 headers=with_token({"Content-Type": "application/json"}, token))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = resp.read()
@@ -378,6 +515,8 @@ def post(url: str, event: dict, timeout: float = 5.0) -> dict:
             return {}
         return answer if isinstance(answer, dict) else {}
     except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise NotPaired("HTTP 401") from e
         if 400 <= e.code < 500:
             raise ValueError(f"HTTP {e.code}: {e.read()[:200]!r}") from e
         raise OSError(f"HTTP {e.code}") from e
@@ -404,6 +543,8 @@ class Outbox:
         while self.queue:
             try:
                 self.send(self.queue[0])
+            except NotPaired:        # not this event's fault: it waits for the pairing
+                return
             except ValueError as e:  # the server said no: retrying will not change its mind
                 self.log(f"refused, dropped: {self.queue.popleft()} ({e})")
                 continue
@@ -462,6 +603,8 @@ class Heartbeat:
         self.next_at, self.last_said = now + self.every_s, saying
         try:
             answer = self.send({"port": port, "node": self.node, "open": is_open})
+        except NotPaired:    # turned away: the Pairing says so, and when to ask again
+            return
         except ValueError:   # an older Zakvaska: nobody there to ask for the port
             self.next_at, self.last_said = now + self.missing_retry_s, None
             return
@@ -507,37 +650,64 @@ def read_board(port: str, on_line, baud: int = 115200, keep=lambda: True) -> Non
         ser.close()
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def arguments() -> argparse.ArgumentParser:
+    # No abbreviations: "--token <the token>" must be an error, not a short
+    # way to write --token-file. A token on a command line is in `ps`.
+    ap = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default="http://127.0.0.1:8420", help="where Zakvaska is listening")
     ap.add_argument("--port", help="serial port (default: the attached Espressif board)")
     ap.add_argument("--node", default="counter-node", choices=["counter-node", "box-node"],
                     help="which board this bridge is for, when more than one is plugged in")
     ap.add_argument("--device", default=None, help="name stored with each event (default: the node's)")
+    ap.add_argument("--token-file", metavar="PATH", default=None,
+                    help=f"the file holding this bridge's pairing token, readable by you alone "
+                         f"(default: ${TOKEN_ENV}, else {TOKEN_FILE} if it is there)")
     ap.add_argument("--dry-run", action="store_true", help="print events instead of posting them")
     ap.add_argument("--verbose", action="store_true", help="also print the board's status lines")
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> None:
+    args = arguments().parse_args()
     args.device = args.device or args.node
     endpoint = args.url.rstrip("/") + "/api/sensors/scale"
     box_url = args.url.rstrip("/") + "/api/sensors/box"
 
+    token = None
+    if not args.dry_run:  # a dry run posts nothing, so it has nobody to prove itself to
+        path = token_file(args.token_file)
+        if path is not None:
+            try:
+                token = read_token(path)
+            except TokenFileError as e:
+                sys.exit(f"bridge: {e}")
+
     def log(msg: str) -> None:
-        print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
+        # Everything this bridge says goes through here, and the token never does.
+        print(f"{time.strftime('%H:%M:%S')} {redact(msg, token)}", flush=True)
 
-    send = (lambda e: None) if args.dry_run else (lambda e: post(endpoint, e))
-    outbox = Outbox(send, log=log)
-    live_send = (lambda p: {}) if args.dry_run else (lambda p: post(endpoint + "/live", p, timeout=1.0))
-    live = LiveLink(live_send, log=log)
-    tag_send = (lambda p: {}) if args.dry_run else (
-        lambda p: post(args.url.rstrip("/") + "/api/sensors/tag", p, timeout=2.0))
-    tags = LiveLink(tag_send, log=lambda m: log(m.replace("live readings", "tags")))
+    pairing = Pairing(has_token=token is not None, log=log)
 
-    box = LiveLink((lambda p: {}) if args.dry_run else (lambda p: post(box_url, p, timeout=3.0)),
+    def paired(url: str, timeout: float):
+        """A sender for one of the endpoints a bridge has to be paired for."""
+        if args.dry_run:
+            return lambda payload: {}
+        return lambda payload: pairing.send(lambda: post(url, payload, timeout=timeout, token=token))
+
+    outbox = Outbox(paired(endpoint, 5.0), log=log)
+    live = LiveLink(paired(endpoint + "/live", 1.0), log=log)
+    tags = LiveLink(paired(args.url.rstrip("/") + "/api/sensors/tag", 2.0),
+                    log=lambda m: log(m.replace("live readings", "tags")))
+
+    # The box's endpoints ask for no pairing yet. They are sent the token all
+    # the same, and are not held back by a 401 from the others.
+    box = LiveLink((lambda p: {}) if args.dry_run else (
+                       lambda p: post(box_url, p, timeout=3.0, token=token)),
                    log=lambda m: log(m.replace("live readings", "box readings")))
     images = ImageAssembler(log=log)
     last_status = [None]
-    beat_send = (lambda p: {}) if args.dry_run else (
-        lambda p: post(args.url.rstrip("/") + "/api/nodes/bridge", p, timeout=1.0))
+    beat_send = paired(args.url.rstrip("/") + "/api/nodes/bridge", 1.0)
     heart = Heartbeat(beat_send, args.node, log=log)
     open_port = [None]  # the port being read right now
 
@@ -562,7 +732,7 @@ def main() -> None:
             log(f"-> a photograph, {len(photograph)} bytes")
             if not args.dry_run:
                 try:
-                    post_image(box_url + "/image", photograph, args.device)
+                    post_image(box_url + "/image", photograph, args.device, token=token)
                 except (OSError, ValueError) as e:
                     log(f"photograph not delivered ({e})")
             return
@@ -580,7 +750,7 @@ def main() -> None:
                 # The board repeats its state every 10 s; say it when it changes.
                 said = status_key(line)
                 if said != last_status[0]:
-                    log(f"board: {redact(line.strip())}")
+                    log(f"board: {line.strip()}")
                 last_status[0] = said
             return
         log(f"-> {json.dumps(event)}")
@@ -607,7 +777,8 @@ def main() -> None:
             time.sleep(0.5)
             outbox.flush()
             continue
-        log(f"reading {port}, posting to {endpoint}" + (" (dry run)" if args.dry_run else ""))
+        log(f"reading {port}, posting to {endpoint}" + (" (dry run)" if args.dry_run else "")
+            + ("" if args.dry_run or token else ", with no pairing token"))
         open_port[0] = port
         try:
             read_board(port, on_line, keep=lambda: not heart.released())

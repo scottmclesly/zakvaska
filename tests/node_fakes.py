@@ -30,6 +30,8 @@ class FakePort:
         self.incoming = b""
         self.written = b""
         self.lines: list[str] = []
+        self.writes: list[int] = []              # how much each write carried
+        self.fail_writes: set[int] = set()       # these writes (counted from 0) fail, once each
         self.closed = False
         self._partial = b""
 
@@ -45,6 +47,12 @@ class FakePort:
         return out
 
     def write(self, data: bytes) -> int:
+        nth = len(self.writes)
+        self.writes.append(len(data))
+        if nth in self.fail_writes:
+            # Half of it left before the port stopped taking any.
+            self._partial += data[:len(data) // 2]
+            raise OSError("write timeout")
         self.written += data
         self._partial += data
         while b"\n" in self._partial:
@@ -60,10 +68,13 @@ class FakePort:
 
 
 class OtaNode:
-    """The firmware's side of an update over USB, as the contract has it."""
+    """The firmware's side of an update over USB, as the contract has it.
+    `window=None` is firmware 0.5.0, which says none and is sent one piece
+    at a time. It answers every piece in the order it came, and writes
+    nothing out of turn."""
 
-    def __init__(self, chunk: int = 3072, noise: bool = True) -> None:
-        self.chunk, self.noise = chunk, noise
+    def __init__(self, chunk: int = 3072, noise: bool = True, window: object = None) -> None:
+        self.chunk, self.noise, self.window = chunk, noise, window
         self.size = 0
         self.sha = ""
         self.got = b""
@@ -72,20 +83,34 @@ class OtaNode:
         self.refuse_begin: str | None = None
         self.drop_reply_to: set[int] = set()     # write the piece, say nothing, once
         self.corrupt: set[int] = set()           # write the piece wrongly
+        self.lose: set[int] = set()              # the piece never arrives, once: nothing is said
+        self.damage: set[int] = set()            # the piece arrives damaged, once: bad_request
         self.seen: list[int] = []
 
     def __call__(self, line: str) -> list[str]:
-        cmd = json.loads(line)
+        try:
+            cmd = json.loads(line)
+        except ValueError:
+            return []                            # half a line: not a command, nothing said
         out = ['{"type":"live","g":12.0,"stable":false,"ts":1}'] if self.noise else []
         name = cmd["cmd"]
         if name == "ota_begin":
             if self.refuse_begin:
                 return out + [json.dumps({"re": name, "ok": False, "error": self.refuse_begin})]
             self.size, self.sha, self.got, self.next = cmd["size"], cmd["sha256"], b"", 0
-            return out + [json.dumps({"re": name, "ok": True, "chunk": self.chunk})]
+            begun = {"re": name, "ok": True, "chunk": self.chunk}
+            if self.window is not None:
+                begun["window"] = self.window
+            return out + [json.dumps(begun)]
         if name == "ota_chunk":
             i = cmd["i"]
+            if i in self.lose:
+                self.lose.discard(i)
+                return out
             self.seen.append(i)
+            if i in self.damage:
+                self.damage.discard(i)
+                return out + [json.dumps({"re": name, "ok": False, "error": "bad_request"})]
             if i != self.next:
                 return out + [json.dumps({"re": name, "ok": False, "error": "order", "want": self.next})]
             data = base64.b64decode(cmd["b64"], validate=True)

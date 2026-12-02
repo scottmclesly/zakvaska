@@ -5,7 +5,9 @@ Two ways, both in `docs/node-protocol.md`, section 5:
 - `ota_usb` hands a running node the app image in pieces (`ota_begin`,
   `ota_chunk`, `ota_end`). The node writes its spare slot, checks the
   SHA-256 of what it wrote, and only then switches. Nothing here can leave a
-  node that does not start.
+  node that does not start. A node that says how many pieces it can have on
+  their way at once (`window`) is sent them back to back; one that does not,
+  or a fast update that has stumbled once, gets one piece at a time, slowly.
 - `flash_full` is for a blank or unknown board: esptool writes the four
   images at their offsets. It asks the chip what it is first and writes
   nothing to a chip the bundle was not built for.
@@ -25,17 +27,22 @@ Tests replace `run_esptool`; nothing in the suite runs it at a port.
 from __future__ import annotations
 
 import base64
+import importlib.util
+import logging
 import re
 import subprocess
 import sys
 import threading
 from collections.abc import Callable
+from pathlib import Path
 
 from app.services import node_firmware, node_serial
 from app.services.node_firmware import Bundle
 from app.services.node_serial import Link, NodeTimeout
 
 Progress = Callable[[float, str], None]
+
+log = logging.getLogger(__name__)
 
 #: What esptool may be asked to do, and with which options.
 COMMANDS = ("chip-id", "write-flash")
@@ -51,6 +58,12 @@ CHIP_ID_S, WRITE_S = 30.0, 300.0
 MIN_PIECE, MAX_PIECE = 256, 5000
 #: A piece is asked again this many times before the update is given up.
 PIECE_TRIES = 4
+#: The most pieces ever sent ahead of their answers, whatever a node says.
+MAX_WINDOW = 8
+#: How long a node has to begin (it erases its spare slot first), how long
+#: the pieces may go without one more being answered, and how long it is
+#: listened to for answers still on their way when the sending slows down.
+BEGIN_S, PIECE_S, QUIET_S = 60.0, 10.0, 1.0
 
 _CONNECTED = re.compile(r"Connected to (ESP[0-9A-Za-z-]+) on ")
 _CHIP_TYPE = re.compile(r"^Chip type:\s+(ESP[0-9A-Za-z-]+)", re.MULTILINE)
@@ -60,6 +73,12 @@ _FATAL = re.compile(r"A fatal error occurred: (.+)")
 
 class FlashError(Exception):
     """The firmware did not go on. The message is for the person watching."""
+
+
+#: Said when there is no esptool to run. A node that already runs Zakvaska's
+#: firmware does not need it: its updates go over its own line (`ota_usb`).
+NO_ESPTOOL = ("This install of Zakvaska cannot put firmware on a blank board: "
+              "esptool, the program that writes it, is not here.")
 
 
 def check_args(args: list[str]) -> None:
@@ -77,11 +96,33 @@ def check_args(args: list[str]) -> None:
         raise FlashError("esptool was asked for a command that is not allowed")
 
 
+def frozen_esptool() -> Path:
+    """Where the desktop app keeps esptool: a program of its own, in its own
+    folder beside the server's (`desktop/esptool-tool.spec`).
+
+        <resources>/server/zakvaska-server  ->  <resources>/esptool/esptool
+    """
+    name = "esptool.exe" if sys.platform == "win32" else "esptool"
+    return Path(sys.executable).resolve().parent.parent / "esptool" / name
+
+
 def esptool_command() -> list[str]:
-    """How to start esptool. The frozen desktop server has no Python to run
-    a module with, so it starts itself again as esptool (`desktop/server.py`)."""
+    """How to start esptool, which is always somebody else's program and
+    never part of this one (it is GPL; see THIRD-PARTY-NOTICES.md). The
+    frozen desktop server has it beside it as a separate executable; from
+    source and in Docker it is `python -m esptool` out of Python's packages.
+    Raises FlashError on an install that has neither."""
     if getattr(sys, "frozen", False):
-        return [sys.executable, "--esptool"]
+        tool = frozen_esptool()
+        if not tool.is_file():
+            raise FlashError(NO_ESPTOOL)
+        return [str(tool)]
+    try:
+        there = importlib.util.find_spec("esptool") is not None  # looks, does not load
+    except (ImportError, ValueError):
+        there = False
+    if not there:
+        raise FlashError(NO_ESPTOOL)
     return [sys.executable, "-m", "esptool"]
 
 
@@ -186,6 +227,7 @@ def flash_full(port: str, bundle: Bundle, progress: Progress) -> None:
                 return
             done += size
 
+    esptool_command()  # an install with no esptool says so, before the port is taken
     with node_serial.released(port, CHIP_ID_S + WRITE_S + 20.0):
         progress(0.0, "Asking the board what it is")
         chip = _detect(port)
@@ -235,8 +277,23 @@ def _refused(step: str, reply: dict) -> FlashError:
     return FlashError(f"The update stopped at {step}: {_WHY.get(error, error)}.")
 
 
+def _whole(value: object) -> int | None:
+    """A whole number as JSON has it, or None. `true` is not a number."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def ota_usb(link: Link, bundle: Bundle, progress: Progress) -> None:
-    """Send the bundle's app image to a running node, piece by piece."""
+    """Send the bundle's app image to a running node.
+
+    **Fast**, when the node gave a `window`: up to that many pieces are on
+    their way at once, each line written whole with no pauses, and the
+    answers are matched to the pieces by number. A piece the node did not
+    get shows as `order` with the piece it wants, and the sending goes back
+    to there. **Slow**, when it gave none (firmware 0.5.0), and for the rest
+    of the update after anything goes wrong on the fast way (ten seconds
+    with nothing answered, a write that fails, a damaged line): one piece at
+    a time, in 128-byte parts 10 ms apart, which is slow and known to work.
+    """
     try:
         image = bundle.app_path.read_bytes()
     except OSError as exc:
@@ -244,46 +301,118 @@ def ota_usb(link: Link, bundle: Bundle, progress: Progress) -> None:
     if len(image) != bundle.app_size:
         raise FlashError("the firmware bundle has changed on disk")
     progress(0.0, "Asking the node to take an update")
-    # Beginning erases the spare slot, which takes a few seconds.
+    # Beginning erases the spare slot, which takes a few seconds; a node
+    # answers when that is done.
     began = _ask(link, {"cmd": "ota_begin", "size": bundle.app_size,
-                        "sha256": bundle.app_sha256}, timeout=30.0, step="the start")
+                        "sha256": bundle.app_sha256}, timeout=BEGIN_S, step="the start")
     if began.get("ok") is not True:
         raise _refused("the start", began)
-    piece = began.get("chunk")
-    if isinstance(piece, bool) or not isinstance(piece, int) or not MIN_PIECE <= piece <= MAX_PIECE:
+    piece = _whole(began.get("chunk"))
+    if piece is None or not MIN_PIECE <= piece <= MAX_PIECE:
         raise FlashError("The node asked for pieces of a size that makes no sense.")
     count = (len(image) + piece - 1) // piece
+    # No window, or one that makes no sense: the slow way, which needs none.
+    window = _whole(began.get("window")) or 0
+    fast = 1 <= window <= MAX_WINDOW
 
-    i, tries = 0, 0
-    while i < count:
-        body = base64.b64encode(image[i * piece:(i + 1) * piece]).decode("ascii")
+    # `base` is the first piece not yet answered, `sent` the first not yet
+    # sent: what lies between is on its way. `stale` counts the answers
+    # still to come for pieces sent before the last going back.
+    base = sent = shown = tries = stale = 0
+    started = link.clock()
+    late = started + PIECE_S
+    log.info("update over USB: %d pieces of %d bytes, %s", count, piece,
+             f"{window} at a time" if fast else "one at a time (the node gave no window)")
+
+    def gone() -> FlashError:
+        return FlashError("The node's port went away in the middle of the update.")
+
+    def answered(upto: int) -> None:
+        """Every piece below `upto` is written: the node answers in order
+        and writes nothing out of turn, so one answer speaks for those
+        before it."""
+        nonlocal base, shown, tries, stale, late
+        base, tries, stale = upto, 0, 0
+        late = link.clock() + PIECE_S
+        if base > shown:
+            shown = base
+            progress(0.02 + 0.93 * base / count, "Sending the firmware")
+
+    def slow_down(why: str) -> None:
+        """From here on, one piece at a time. First end any line a failed
+        write left half said, and hear out the answers already on their way."""
+        nonlocal fast, sent, tries, stale, late
+        log.warning("update over USB: %s at piece %d of %d, going on one piece at a time",
+                    why, base + 1, count)
+        fast, tries, stale = False, 0, 0
         try:
-            reply = link.ask({"cmd": "ota_chunk", "i": i, "b64": body}, timeout=10.0)
+            link.end_line()
         except node_serial.PortBusy as exc:
-            raise FlashError("The node's port went away in the middle of the update.") from exc
-        except NodeTimeout as exc:
-            # The piece or its answer was lost. Send it again: if the node
-            # did write it, it says which one it wants instead.
+            raise gone() from exc
+        for _ in range(window + 2):
+            reply = link.hear("ota_chunk", QUIET_S)
+            if reply is None:
+                break
+            i = _whole(reply.get("i"))
+            if reply.get("ok") is True and i is not None and base <= i < sent:
+                answered(i + 1)
+        sent = base
+        late = link.clock() + PIECE_S
+
+    while base < count:
+        try:
+            while sent < count and sent - base < (window if fast else 1):
+                if sent == base:
+                    late = link.clock() + PIECE_S
+                body = base64.b64encode(image[sent * piece:(sent + 1) * piece]).decode("ascii")
+                link.send({"cmd": "ota_chunk", "i": sent, "b64": body}, fast=fast)
+                sent += 1
+        except node_serial.PortBusy as exc:
+            if not fast:
+                raise gone() from exc
+            slow_down("a write failed")
+            continue
+        reply = link.hear("ota_chunk", max(0.0, late - link.clock()))
+        if reply is None:
+            # A piece or its answer was lost and nothing came after it.
+            if fast:
+                slow_down("nothing was answered")
+                continue
             tries += 1
             if tries >= PIECE_TRIES:
-                raise FlashError("The node stopped answering in the middle of the update.") from exc
+                raise FlashError("The node stopped answering in the middle of the update.")
+            sent = base  # again: if the node did write it, it says which one it wants
             continue
-        if reply.get("ok") is True and reply.get("i") == i:
-            i, tries = i + 1, 0
-            progress(0.02 + 0.93 * i / count, "Sending the firmware")
-            continue
-        tries += 1
-        want = reply.get("want")
-        in_turn = (reply.get("error") == "order" and isinstance(want, int)
-                   and not isinstance(want, bool) and 0 <= want <= count)
-        if tries >= PIECE_TRIES:
-            raise _refused(f"piece {i + 1} of {count}", reply)
         if reply.get("ok") is True:
-            continue  # the answer to an earlier sending of another piece: ask again
-        if not in_turn:
-            raise _refused(f"piece {i + 1} of {count}", reply)
-        i = want
+            i = _whole(reply.get("i"))
+            if i is not None and base <= i < sent:
+                answered(i + 1)
+            continue  # or the answer to an earlier sending, which says nothing new
+        step = f"piece {base + 1} of {count}"
+        want = _whole(reply.get("want"))
+        if reply.get("error") == "order" and want is not None and 0 <= want <= count:
+            if stale and want == base:
+                stale -= 1  # a piece sent before the going back: already dealt with
+                continue
+            tries += 1
+            if tries >= PIECE_TRIES:
+                if not fast:
+                    raise _refused(step, reply)
+                slow_down("the pieces kept arriving out of turn")
+                continue
+            # The pieces sent after the lost one each say this once more;
+            # this answer was the first of them.
+            stale = max(0, sent - want - 2) if fast else 0
+            base = sent = want
+            late = link.clock() + PIECE_S
+            continue
+        if fast and reply.get("error") == "bad_request":
+            slow_down("a line arrived damaged")  # this port is not to be hurried
+            continue
+        raise _refused(step, reply)
 
+    log.info("update over USB: the pieces took %.1f s%s", link.clock() - started,
+             "" if fast else ", some or all of them one at a time")
     progress(0.96, "The node is checking what it wrote")
     ended = _ask(link, {"cmd": "ota_end"}, timeout=30.0, step="the check")
     if ended.get("ok") is not True:

@@ -31,6 +31,7 @@ instead (`static/js/node_web.js`).
 
 from __future__ import annotations
 
+import sys
 import ipaddress
 import logging
 import re
@@ -50,7 +51,7 @@ from app import lan
 from app.config import get_settings
 from app.db import get_sessionmaker
 from app.models.node import COUNTER_NODE, Node
-from app.services import node_lines, wifi_known
+from app.services import bridges, node_lines, wifi_known
 from app.services.node_lines import registry
 from app.services.wifi_known import Seen
 
@@ -73,13 +74,27 @@ FEEDING = "A feed is being weighed out. Finish or leave it first, then try again
 NO_USB = "This Zakvaska cannot see USB devices."
 NO_ANSWER = "No answer from the board."
 
+#: The box the system puts up to release a saved password is the system's
+#: own: on a Mac it names "security", its tool for the keychain, and never
+#: Zakvaska, and its words cannot be changed. So the card says what is
+#: coming before it comes, and that refusing is fine.
+PASSWORD_STEP = (
+    "Getting the Wi-Fi password. macOS is about to show a box that says "
+    "\u201csecurity wants to make changes\u201d and asks for your Mac's password: "
+    "that is Zakvaska reading the saved Wi-Fi password to hand to the board. "
+    "It is not kept. Press Deny there to type the Wi-Fi password yourself instead"
+    if sys.platform == "darwin" else
+    "Getting the Wi-Fi password. Your computer may ask you to allow it: that is "
+    "Zakvaska reading the saved password to hand to the board. It is not kept"
+)
+
 STEPS = {
     "look": "Looking for the board",
     "hello": "Asking the board who it is",
     "chip": "The board did not answer, so finding out what it is",
     "flash": "Putting the firmware on the new board",
     "scan": "The board is looking for Wi-Fi networks",
-    "password": "Getting the Wi-Fi password. Your computer may ask you to allow it",
+    "password": PASSWORD_STEP,
     "join": "Joining the network",
     "wait": "Waiting to hear from the board over Wi-Fi",
     "update": "Sending the new firmware",
@@ -823,6 +838,10 @@ class Panel:
     feeding: bool
     server_url: str | None
     server_url_by_number: str | None
+    #: The paired bridges, and a sender being turned away for want of a
+    #: pairing: most likely a bridge from before anything was paired.
+    bridges: tuple[bridges.Row, ...] = ()
+    unpaired_bridge: bridges.Refused | None = None
     #: Carried by the status poll, so the form is redrawn only on a change.
     form_key: str = field(default="")
 
@@ -855,5 +874,7 @@ def panel(session: Session) -> Panel:
         feeding=node_lines.feeding_in_progress(),
         server_url=node.server_url if node is not None and node.server_url else by_name,
         server_url_by_number=by_number,
+        bridges=bridges.rows(session),
+        unpaired_bridge=bridges.needs_pairing(session),
         form_key=f"{current.rev}.{'x' if usb is None else min(usb, 1)}.{int(paired)}",
     )

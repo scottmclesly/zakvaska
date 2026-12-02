@@ -372,11 +372,12 @@ def setup(monkeypatch) -> tuple[Bench, Tools]:
     """A clean bench and a made-up computer, with everything live forgotten
     and the job run in line. Nothing real can be reached from here."""
     from app import lan
-    from app.services import jar_ident, node_lines, scale_live, station, wifi_known
+    from app.services import bridges, jar_ident, node_lines, scale_live, station, wifi_known
 
     bench, tools = install(monkeypatch), Tools()
     nodes.reset()
     node_lines.registry.reset()
+    bridges.watch.reset()
     scale_live.hub.reset()
     jar_ident.reader.reset()
     station.cancel()

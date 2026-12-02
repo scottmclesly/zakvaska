@@ -12,7 +12,7 @@
 
 namespace nodecmd {
 
-// The longest command line taken: an OTA piece of 3072 bytes is 4096
+// The longest command line taken: an OTA piece of 4096 bytes is 5464
 // characters of base64 and a little JSON around it.
 constexpr size_t MAX_LINE = 8192;
 
@@ -21,7 +21,7 @@ constexpr size_t PSK_MIN = 8, PSK_MAX = 63;
 constexpr size_t URL_MIN = 8, URL_MAX = 120;
 constexpr size_t TOKEN_MIN = 16, TOKEN_MAX = 64;
 constexpr size_t SERVER_ID_MIN = 6, SERVER_ID_MAX = 32;
-constexpr size_t OTA_CHUNK = 3072;
+constexpr size_t OTA_CHUNK = 4096;
 
 enum class Kind {
     NotACommand,  // not a JSON object with a "cmd": nothing is said back

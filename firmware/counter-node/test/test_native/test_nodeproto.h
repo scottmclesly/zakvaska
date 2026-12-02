@@ -301,9 +301,12 @@ inline void test_ota_commands_and_their_limits() {
     TEST_ASSERT_TRUE(c.kind == Kind::OtaChunk && !c.bad);
     TEST_ASSERT_EQUAL_UINT32(3, c.index);
     TEST_ASSERT_EQUAL_size_t(6, c.data.size());
-    // a whole piece: 3072 bytes is 4096 characters, and the line fits in 8 kB
-    const std::string full = "{\"cmd\":\"ota_chunk\",\"i\":641,\"b64\":\"" + std::string(4096, 'A') + "\"}";
+    // a whole piece: 4096 bytes is 5464 characters, and the line fits in 8 kB
+    const std::string full =
+        "{\"cmd\":\"ota_chunk\",\"i\":641,\"b64\":\"" + std::string(5460, 'A') + "AA==\"}";
     TEST_ASSERT_TRUE(full.size() < nodecmd::MAX_LINE);
+    TEST_ASSERT_TRUE(full.size() + 1 <= otaflow::line_max(nodecmd::OTA_CHUNK));
+    TEST_ASSERT_EQUAL_UINT32(otaflow::CHUNK, nodecmd::OTA_CHUNK);
     c = nodecmd::parse(full);
     TEST_ASSERT_TRUE(!c.bad && c.data.size() == nodecmd::OTA_CHUNK);
     for (const std::string& line : {
@@ -312,7 +315,7 @@ inline void test_ota_commands_and_their_limits() {
              std::string("{\"cmd\":\"ota_chunk\",\"i\":0,\"b64\":\"\"}"),
              std::string("{\"cmd\":\"ota_chunk\",\"i\":0,\"b64\":\"Zm9v!mFy\"}"),
              std::string("{\"cmd\":\"ota_chunk\",\"i\":0,\"b64\":12}"),
-             "{\"cmd\":\"ota_chunk\",\"i\":0,\"b64\":\"" + std::string(4100, 'A') + "\"}",  // more than a piece
+             "{\"cmd\":\"ota_chunk\",\"i\":0,\"b64\":\"" + std::string(5468, 'A') + "\"}",  // more than a piece
          })
         TEST_ASSERT_TRUE_MESSAGE(nodecmd::parse(line).bad, line.c_str());
 }
@@ -591,21 +594,21 @@ inline void test_sha256_in_pieces() {
 inline void test_ota_pieces_in_order() {
     using otaflow::Verdict;
     otaflow::OtaFlow f;
-    const uint32_t size = 3072 * 2 + 100;
-    TEST_ASSERT_TRUE(f.chunk(0, 3072, 0) == Verdict::BadRequest);  // nothing begun
+    const uint32_t size = 4096 * 2 + 100;
+    TEST_ASSERT_TRUE(f.chunk(0, 4096, 0) == Verdict::BadRequest);  // nothing begun
     TEST_ASSERT_TRUE(f.end() == Verdict::BadRequest);
     TEST_ASSERT_TRUE(f.begin(size, 0x1E0000, false, 0) == Verdict::Ok);
-    TEST_ASSERT_TRUE(f.chunk(1, 3072, 10) == Verdict::Order);      // out of turn
+    TEST_ASSERT_TRUE(f.chunk(1, 4096, 10) == Verdict::Order);      // out of turn
     TEST_ASSERT_EQUAL_UINT32(0, f.want());
-    TEST_ASSERT_TRUE(f.chunk(0, 3072, 10) == Verdict::Ok);
-    f.wrote(3072);
-    TEST_ASSERT_TRUE(f.chunk(0, 3072, 20) == Verdict::Order);      // sent twice: the reply was lost
+    TEST_ASSERT_TRUE(f.chunk(0, 4096, 10) == Verdict::Ok);
+    f.wrote(4096);
+    TEST_ASSERT_TRUE(f.chunk(0, 4096, 20) == Verdict::Order);      // sent twice: the reply was lost
     TEST_ASSERT_EQUAL_UINT32(1, f.want());
     TEST_ASSERT_TRUE(f.end() == Verdict::Order);                   // not all here yet
     TEST_ASSERT_TRUE(f.chunk(1, 1000, 20) == Verdict::BadRequest); // a short piece that is not the last
-    TEST_ASSERT_TRUE(f.chunk(1, 3072, 20) == Verdict::Ok);
-    f.wrote(3072);
-    TEST_ASSERT_TRUE(f.chunk(2, 3072, 30) == Verdict::BadRequest); // the last is what is left, no more
+    TEST_ASSERT_TRUE(f.chunk(1, 4096, 20) == Verdict::Ok);
+    f.wrote(4096);
+    TEST_ASSERT_TRUE(f.chunk(2, 4096, 30) == Verdict::BadRequest); // the last is what is left, no more
     TEST_ASSERT_TRUE(f.chunk(2, 100, 30) == Verdict::Ok);
     f.wrote(100);
     TEST_ASSERT_TRUE(f.chunk(3, 1, 40) == Verdict::Order);         // nothing is wanted after the last
@@ -635,18 +638,106 @@ inline void test_ota_is_abandoned_after_30_s_of_silence() {
     otaflow::OtaFlow f;
     f.begin(10000, 0x1E0000, false, 1000);
     TEST_ASSERT_FALSE(f.abandoned(30999));
-    TEST_ASSERT_TRUE(f.chunk(0, 3072, 30999) == Verdict::Ok);  // a piece starts the 30 s again
-    f.wrote(3072);
+    TEST_ASSERT_TRUE(f.chunk(0, 4096, 30999) == Verdict::Ok);  // a piece starts the 30 s again
+    f.wrote(4096);
     TEST_ASSERT_FALSE(f.abandoned(60000));
     TEST_ASSERT_TRUE(f.abandoned(60999));
     TEST_ASSERT_FALSE(f.abandoned(61000));                     // said once
     TEST_ASSERT_FALSE(f.active());
-    TEST_ASSERT_TRUE(f.chunk(1, 3072, 61000) == Verdict::BadRequest);
+    TEST_ASSERT_TRUE(f.chunk(1, 4096, 61000) == Verdict::BadRequest);
     // and a host that died mid-way does not lock the next one out for ever
     f.begin(10000, 0x1E0000, false, 100000);
     TEST_ASSERT_TRUE(f.begin(20000, 0x1E0000, false, 130000) == Verdict::Ok);
     TEST_ASSERT_EQUAL_UINT32(20000, f.size());
     TEST_ASSERT_EQUAL_UINT32(0, f.want());
+}
+
+inline void test_ota_window_fits_the_receive_buffer() {
+    using otaflow::line_max;
+    using otaflow::window_for;
+    // A piece's line as the host really writes it, index at its longest.
+    const std::string line =
+        "{\"cmd\":\"ota_chunk\",\"i\":4294967295,\"b64\":\"" + std::string(5464, 'A') + "\"}\n";
+    TEST_ASSERT_TRUE(line.size() <= line_max(4096));
+    TEST_ASSERT_TRUE(line_max(4096) < nodecmd::MAX_LINE);
+    TEST_ASSERT_EQUAL_UINT32(4, window_for(32768));
+    TEST_ASSERT_EQUAL_UINT32(1, window_for(12288));   // the 0.5.0 buffer: one line, and room
+    TEST_ASSERT_EQUAL_UINT32(0, window_for(4096));    // not even one: no window is offered
+    TEST_ASSERT_EQUAL_UINT32(0, window_for(0));
+    TEST_ASSERT_EQUAL_UINT32(otaflow::WINDOW_MAX, window_for(1u << 20));  // never more than eight
+    // Whatever the buffer, a full window leaves a quarter of it free.
+    for (uint32_t buffer = 256; buffer <= 131072; buffer += 1024) {
+        const uint32_t held = window_for(buffer) * line_max(4096);
+        TEST_ASSERT_TRUE(held <= buffer - buffer / 4);
+    }
+    TEST_ASSERT_EQUAL_UINT32(2, window_for(16384, 3072));  // sized from the piece, not a constant
+}
+
+// A window of pieces sent back to back, one of them lost on the way: every
+// piece is answered in the order it came, nothing out of turn is written,
+// and the ones behind the gap all ask for the same piece.
+inline void test_ota_goes_back_to_the_piece_it_lost() {
+    using otaflow::Verdict;
+    otaflow::OtaFlow f;
+    const uint32_t c = otaflow::CHUNK;
+    TEST_ASSERT_TRUE(f.begin(c * 6, 0x1E0000, false, 0) == Verdict::Ok);
+    const auto take = [&](uint32_t i) {
+        const Verdict v = f.chunk(i, c, 100);
+        if (v == Verdict::Ok) f.wrote(c);
+        return v;
+    };
+    TEST_ASSERT_TRUE(take(0) == Verdict::Ok);
+    TEST_ASSERT_TRUE(take(1) == Verdict::Ok);
+    // 2 never arrived; 3, 4 and 5 were already on their way
+    for (uint32_t i = 3; i <= 5; i++) {
+        TEST_ASSERT_TRUE(take(i) == Verdict::Order);
+        TEST_ASSERT_EQUAL_UINT32(2, f.want());
+        TEST_ASSERT_EQUAL_UINT32(c * 2, f.received());  // and not a byte of them was counted
+    }
+    TEST_ASSERT_TRUE(f.end() == Verdict::Order);
+    // the host goes back to 2 and carries on from there
+    for (uint32_t i = 2; i <= 5; i++) TEST_ASSERT_TRUE(take(i) == Verdict::Ok);
+    // a piece from before the gap, sent twice, is not written twice
+    TEST_ASSERT_TRUE(take(1) == Verdict::Order);
+    TEST_ASSERT_EQUAL_UINT32(6, f.want());
+    TEST_ASSERT_EQUAL_UINT32(c * 6, f.received());
+    TEST_ASSERT_TRUE(f.end() == Verdict::Ok);
+}
+
+// Out of turn is not "a piece": it does not start the 30 s again.
+inline void test_ota_pieces_out_of_turn_do_not_keep_it_alive() {
+    using otaflow::Verdict;
+    otaflow::OtaFlow f;
+    f.begin(otaflow::CHUNK * 4, 0x1E0000, false, 0);
+    TEST_ASSERT_TRUE(f.chunk(2, otaflow::CHUNK, 29000) == Verdict::Order);
+    TEST_ASSERT_TRUE(f.abandoned(30000));
+}
+
+// While the slot is erased nothing is taken and the 30 s do not run.
+inline void test_ota_waits_for_the_slot_to_be_erased() {
+    using otaflow::Verdict;
+    otaflow::OtaFlow f;
+    const uint32_t c = otaflow::CHUNK;
+    TEST_ASSERT_TRUE(f.begin(c * 2, 0x1E0000, false, 1000) == Verdict::Ok);
+    f.opening();
+    TEST_ASSERT_TRUE(f.is_opening());
+    TEST_ASSERT_TRUE(f.chunk(0, c, 2000) == Verdict::Busy);
+    TEST_ASSERT_TRUE(f.end() == Verdict::Busy);
+    TEST_ASSERT_FALSE(f.abandoned(90000));                                   // a slow erase is not silence
+    TEST_ASSERT_TRUE(f.begin(c, 0x1E0000, false, 90000) == Verdict::Busy);   // and cannot be begun over
+    f.opened(90000);
+    TEST_ASSERT_FALSE(f.is_opening());
+    TEST_ASSERT_FALSE(f.abandoned(119999));                                  // 30 s from when it was ready
+    TEST_ASSERT_TRUE(f.chunk(0, c, 119999) == Verdict::Ok);
+    f.wrote(c);
+    TEST_ASSERT_TRUE(f.abandoned(149999));
+    // given up while opening (the erase failed): free at once
+    TEST_ASSERT_TRUE(f.begin(c, 0x1E0000, false, 200000) == Verdict::Ok);
+    f.opening();
+    f.finish();
+    TEST_ASSERT_FALSE(f.active());
+    TEST_ASSERT_TRUE(f.begin(c, 0x1E0000, false, 200001) == Verdict::Ok);
+    TEST_ASSERT_FALSE(f.is_opening());
 }
 
 inline void test_proving_a_new_image() {
@@ -824,6 +915,10 @@ inline void run_all() {
     RUN_TEST(test_ota_pieces_in_order);
     RUN_TEST(test_ota_refusals);
     RUN_TEST(test_ota_is_abandoned_after_30_s_of_silence);
+    RUN_TEST(test_ota_window_fits_the_receive_buffer);
+    RUN_TEST(test_ota_goes_back_to_the_piece_it_lost);
+    RUN_TEST(test_ota_pieces_out_of_turn_do_not_keep_it_alive);
+    RUN_TEST(test_ota_waits_for_the_slot_to_be_erased);
     RUN_TEST(test_proving_a_new_image);
     RUN_TEST(test_server_urls);
     RUN_TEST(test_headers);

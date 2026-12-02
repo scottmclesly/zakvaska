@@ -156,6 +156,64 @@ class TestAsk:
         with pytest.raises(ValueError):
             link(FakePort(clock), clock).ask({"hello": 1})
 
+    def test_a_line_sent_fast_is_one_write_with_no_pause(self):
+        clock = Clock()
+        port = FakePort(clock)
+        ours = link(port, clock)
+        assert ours.send({"cmd": "ota_chunk", "i": 0, "b64": "A" * 4096}, fast=True) == "ota_chunk"
+        assert len(port.writes) == 1 and port.writes[0] > 4096
+        assert clock.now == 1000.0
+        assert json.loads(port.lines[0])["b64"] == "A" * 4096
+
+    def test_replies_to_lines_sent_ahead_are_heard_one_at_a_time(self):
+        clock = Clock()
+        port = FakePort(clock, lambda line: ['{"type":"live","g":1.0}', '{"re":"ota_chunk","ok":true,"i":%d}'
+                                             % json.loads(line)["i"]])
+        ours = link(port, clock)
+        for i in range(3):
+            ours.send({"cmd": "ota_chunk", "i": i, "b64": "AAAA"}, fast=True)
+        assert [ours.hear("ota_chunk", 1.0)["i"] for _ in range(3)] == [0, 1, 2]
+        assert ours.hear("ota_chunk", 1.0) is None       # and silence is None, not an error
+        assert clock.now == pytest.approx(1001.0, abs=0.11)
+
+    def test_a_fast_write_that_fails_is_port_busy_and_says_nothing(self):
+        clock = Clock()
+        port = FakePort(clock)
+        port.fail_writes = {0}
+        with pytest.raises(node_serial.PortBusy) as caught:
+            link(port, clock).send({"cmd": "provision", "psk": "hunter2hunter2", "token": "t" * 24}, fast=True)
+        assert "hunter2" not in repr(caught.value) and "provision" not in repr(caught.value)
+        assert caught.value.__cause__ is None and caught.value.__context__ is None
+
+    def test_a_real_port_is_asked_for_what_has_arrived_not_for_4096(self):
+        # pyserial's read(n) waits its whole timeout for n bytes. Asking for
+        # what is waiting (or the one byte that ends the wait) does not.
+        clock = Clock()
+        asked = []
+
+        class Counted(FakePort):
+            @property
+            def in_waiting(self):
+                return len(self.incoming)
+
+            def read(self, n):
+                asked.append(n)
+                return super().read(n)
+
+        port = Counted(clock, lambda line: [HELLO])
+        assert link(port, clock).ask({"cmd": "hello"})["ok"] is True
+        assert asked == [len(HELLO) + 1]
+        port.answer = None
+        with pytest.raises(NodeTimeout):
+            link(port, clock).ask({"cmd": "hello"}, timeout=0.3)
+        assert set(asked[1:]) == {1}
+
+    def test_ending_a_line_writes_a_bare_newline(self):
+        clock = Clock()
+        port = FakePort(clock)
+        link(port, clock).end_line()
+        assert port.written == b"\n" and port.lines == [""]
+
     def test_closing_closes_the_port_once_and_frees_it(self):
         clock = Clock()
         port = FakePort(clock, lambda line: [HELLO])

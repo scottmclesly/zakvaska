@@ -42,7 +42,8 @@ BAUD = 115200
 #: Each `ask` asks again, so this only has to outlast the gap between two.
 HOLD_S = 30.0
 #: A long line is written in pieces with a pause between, as the bridge
-#: writes them: the board's USB buffer is small.
+#: writes them: the board's USB buffer is small. (A node that has said how
+#: much it can take at once is written to whole: `Link.send(fast=True)`.)
 WRITE_CHUNK, WRITE_PAUSE_S = 128, 0.01
 #: How long a node is given to say its boot line after the port is opened,
 #: and how long after the line before it is written to. A blank board says
@@ -136,18 +137,43 @@ class Link:
 
     def ask(self, cmd: dict, timeout: float = 5.0) -> dict:
         """Write one command and return its reply."""
+        name = self.send(cmd, hold=timeout + 5.0)
+        reply = self.hear(name, timeout)
+        if reply is None:
+            # Says nothing of what was asked: see the top of this file.
+            raise NodeTimeout(f"the node did not answer in {timeout:g} s")
+        return reply
+
+    def send(self, cmd: dict, fast: bool = False, hold: float = HOLD_S) -> str:
+        """Write one command and do not wait for its reply: `hear` is how the
+        replies are collected. Returns the command's name. `fast` writes the
+        line whole, with no pauses, and is only for a node that has said how
+        much it can take at once (the window of an update)."""
         name = cmd.get("cmd")
         if not isinstance(name, str) or not name:
             raise ValueError('a command needs a "cmd"')
         if self.port:
-            node_bridge.ports.hold(self.port, max(HOLD_S, timeout + 5.0))
+            node_bridge.ports.hold(self.port, max(HOLD_S, hold))
         text = json.dumps(cmd, separators=(",", ":"))
         _trace("->", text)
-        if not self._write(text.encode() + b"\n"):
+        if not self._write(text.encode() + b"\n", fast):
             # Raised out here, not where the write failed: an exception made
             # there would carry the failed one along, and that one may hold
             # the bytes it could not write.
             raise PortBusy("the port stopped taking what was written to it")
+        return name
+
+    def end_line(self) -> None:
+        """Write a bare newline. After a write that failed part way the node
+        is left holding half a line, and the next thing written would be
+        taken for the rest of it. An empty line is nothing to a node."""
+        if not self._write(b"\n"):
+            raise PortBusy("the port stopped taking what was written to it")
+
+    def hear(self, name: str, timeout: float) -> dict | None:
+        """The next reply to a command called `name`, or None when none
+        comes within `timeout`. Events and other replies are stepped over.
+        Replies that arrived behind this one wait for the next call."""
         end = self.clock() + timeout
         while True:
             for line in self._lines():
@@ -156,11 +182,21 @@ class Link:
                 if reply is not None and reply.get("re") == name:
                     return reply
             if self.clock() >= end:
-                # Says nothing of what was asked: see the top of this file.
-                raise NodeTimeout(f"the node did not answer in {timeout:g} s")
-            chunk = self.raw.read(4096)
+                return None
+            chunk = self._read()
             if chunk:
                 self._buf += chunk
+
+    def _read(self) -> bytes:
+        """What has arrived, without waiting for more. A serial port's
+        `read(n)` waits its whole timeout for all `n` bytes, which would add
+        a tenth of a second to every reply: ask for what is there, or for the
+        one byte whose arrival ends the wait."""
+        try:
+            waiting = self.raw.in_waiting
+        except Exception:  # noqa: BLE001 - a fake with no count, or a port that will not say
+            return self.raw.read(4096)
+        return self.raw.read(max(1, min(int(waiting), 4096)))
 
     def settle(self, seconds: float = BOOT_WAIT_S) -> bool:
         """Wait for the node to finish starting. Opening the port restarts
@@ -214,8 +250,11 @@ class Link:
             return False
         return self.settle()
 
-    def _write(self, data: bytes) -> bool:
+    def _write(self, data: bytes, fast: bool = False) -> bool:
         try:
+            if fast:
+                self.raw.write(data)
+                return True
             for at in range(0, len(data), WRITE_CHUNK):
                 self.raw.write(data[at:at + WRITE_CHUNK])
                 if at + WRITE_CHUNK < len(data):

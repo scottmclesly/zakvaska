@@ -173,7 +173,28 @@ on, and the mDNS service is advertised whenever it is up. `server_id` is
 made once per notebook and kept in the settings table. Where the app
 already listens on the network as a whole (Docker, `ZAKVASKA_HOST=0.0.0.0`)
 there is no second listener and the node uses the main port; that is the
-case the token rule on the older sensor endpoints above is for.
+case the token rule on the bridge's endpoints below is for.
+
+**Tokens.**
+- The app makes a token (`secrets.token_urlsafe(24)`) when it provisions a
+  node, sends it in `provision`, and keeps only its SHA-256 on the `node`
+  row (`mac` unique). Re-provisioning makes a new one.
+- `/api/nodes/lines`, `/api/nodes/health` and `/api/nodes/firmware/*`
+  always need a valid token whose row's `mac` matches `X-Node-Mac`.
+- **A bridge is paired like a node.** The older sensor endpoints
+  (`/api/sensors/scale`, `/scale/live`, `/tag`, and `/api/nodes/bridge`)
+  are what a bridge posts to. Once **anything** is paired, every request to
+  them must carry a paired **bridge's** token in `X-Node-Token`, wherever
+  it comes from: nothing is trusted for looking local. A node's token is
+  not a bridge's, nor the other way about. A bridge's token is made in
+  Settings ("Pair a bridge"), shown once, and kept by the bridge in a file
+  only its user can read (`--token-file`, mode 0600; never on the command
+  line, never logged). Its row in `node` has kind `bridge` and is keyed
+  `bridge:<name>` (a name of up to ten of `a-z0-9-`) where a node has its
+  address. With nothing
+  paired at all the endpoints behave as before, so an install that has
+  never paired anything keeps working. On a 401 the bridge says so once in
+  its log and tries again once a minute.
 
 ## 5. Firmware
 
@@ -227,19 +248,42 @@ USB by esptool is not pending.
 ### Over USB (node on an older version)
 
     {"cmd":"ota_begin","size":1234567,"sha256":"<64 hex>"}
-    {"re":"ota_begin","ok":true,"chunk":3072}
+    {"re":"ota_begin","ok":true,"chunk":4096,"window":4}      after the slot is erased: seconds
     {"cmd":"ota_chunk","i":0,"b64":"..."}        raw pieces of `chunk` bytes, in order
     {"re":"ota_chunk","ok":true,"i":0}
     ...
     {"cmd":"ota_end"}
     {"re":"ota_end","ok":true}                   then it restarts into the new image
 
-Errors: `too_big`, `busy`, `order` (piece out of turn: the reply carries
-`"want":k`), `write`, `sha256` (the whole image did not match: nothing is
-switched, the slot is left unbootable), `no_ota` (running from a partition
-table without two slots: needs a full flash). 30 s without a piece abandons
-the update. The boot partition is set only after the SHA-256 of what was
-written matches.
+**Windowed.** `window` in the reply to `ota_begin` is how many pieces the
+host may have sent and not yet had answered; the node answers every piece,
+in order. The host keeps the window full and writes without pacing. `chunk`
+is the piece size the node wants (the last piece is shorter); a command
+line stays under 8 kB. The node sizes `window` so that a full window fits
+its USB receive buffer with room to spare, because that buffer drops what
+it cannot hold (0.5.1: four 5.5 kB lines in a 32 kB buffer). The slot is
+erased whole before the reply to `ota_begin`, so the host waits up to 60 s
+for it and sends nothing meanwhile; a piece sent during the erase answers
+`busy`. An ok for piece `i` also stands for the pieces before it.
+
+A piece out of turn answers `order` with `"want":k` and is not written; the
+host goes back to `k` and carries on from there (pieces already in flight
+after a lost one each answer `order` with the same `want`, and are ignored
+until `k` has been resent).
+
+**Falling back.** A reply to `ota_begin` with no `window` is firmware 0.5.0:
+one piece at a time, each written in 128-byte parts 10 ms apart. The host
+also drops to exactly that, for the rest of the update, after any piece
+that times out, any write that fails, a `bad_request`, or four goings-back
+that got nowhere. Slow and proven beats fast and
+stuck; the SHA-256 check and the rollback are the same either way.
+
+Errors: `too_big`, `busy`, `order`, `write`, `sha256` (the whole image did
+not match: nothing is switched, the slot is left unbootable), `no_ota`
+(running from a partition table without two slots: needs a full flash),
+`bad_request`. 30 s without a piece abandons the update. The boot partition
+is set only after the SHA-256 of what was written, read back from flash,
+matches.
 
 ### Over Wi-Fi (the node pulls)
 

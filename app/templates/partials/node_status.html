@@ -33,6 +33,17 @@
     <span class="muted">Plug the counter node into this computer with a USB cable.</span>
     {% endif %}
   </p>
+  {% if node.live %}
+  {#- What the node last said of its tag reader. A reader that has stopped
+      answering and a tag that is not there look the same otherwise. -#}
+  <p class="small muted">Tag reader:
+    {%- if node.live.reader == "absent" %} <strong>not answering the node.</strong> Check its wires.
+    {%- elif node.live.reader is none %} nothing said yet. It speaks when the node starts or a tag is held to it.
+    {%- elif node.live.tag_at %} working; a tag was last on it {{ node.live.tag_at | since(now) }}.
+    {%- else %} {{ "working" if node.live.reader == "ready" else node.live.reader }}; no tag held to it since Zakvaska started.
+    {%- endif %}
+  </p>
+  {% endif %}
   {% if node.job.error %}
   <p class="small" role="alert"><strong>{{ "Not updated" if node.job.kind == "update" else "Not connected" }}:</strong> {{ node.job.error }}</p>
   {% elif node.job.done %}
@@ -51,6 +62,20 @@
       {%- elif node.offer.error == "no word" %}: the node never said it had finished.
       {%- else %}. The node is still on the firmware it had.{% endif %}
     {%- endif %}
+  </p>
+  {% endif %}
+
+  {% if node.unpaired_bridge %}
+  {#- Something is posting readings and being turned away: the first
+      pairing closed the door on a bridge that was already running. -#}
+  <p class="notice small" role="alert">
+    {% if node.unpaired_bridge.local -%}
+    <strong>The bridge on this computer needs pairing too.</strong>
+    {%- else -%}
+    <strong>A bridge{% if node.unpaired_bridge.ip %} at {{ node.unpaired_bridge.ip }}{% endif %} needs pairing too.</strong>
+    {%- endif %}
+    Its readings are being turned away, so the scale shows nothing. Pair it
+    under <a href="#node-bridges">Bridges</a> below and give it the token.
   </p>
   {% endif %}
 

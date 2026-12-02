@@ -60,16 +60,47 @@ To build a release by hand, build the firmware first:
 ```bash
 python3 -m venv firmware/.venv && firmware/.venv/bin/pip install platformio==6.2.0 esptool==5.7.0
 .venv/bin/python scripts/build_node_firmware.py     # writes app/firmware_bundle/
-python desktop/build_server.py                      # the desktop server, with it inside
+python desktop/build_server.py                      # the desktop server, with it inside, and esptool beside it
 docker compose -f docker-compose.yml -f docker-compose.build.yml build   # the image, likewise
 ```
 
 Leave the first two lines out and both still build and run: the app then
 has no firmware to offer and says nothing about updates.
 
-esptool (GPL-2.0-or-later) is inside both, unmodified, and is run as a
-program of its own. The first release that ships it should say so in its
-notes and point at esptool's source.
+## esptool, which is not ours
+
+Zakvaska is MIT. esptool (GPL-2.0-or-later) goes out with it, unmodified,
+as a separate program, and `THIRD-PARTY-NOTICES.md` is what a release says
+about that. What keeps it true:
+
+- **Desktop**: `build_server.py` freezes two programs,
+  `desktop/dist/zakvaska-server/` and `desktop/dist/esptool/`, and Tauri
+  puts them in the app as `server/` and `esptool/`. The build fails if any
+  of esptool is found inside the server.
+- **Docker**: esptool is a package in Python's packages, run as
+  `python -m esptool`.
+- **Both** carry esptool's `LICENSE`, its source and its dependencies'
+  licences in one folder (`esptool/` in the app, `/app/third-party/esptool`
+  in the image), laid out by `scripts/esptool_notices.py`. The source is the
+  sdist from PyPI for exactly the pinned version, fetched during the build
+  and refused unless its SHA-256 is the one in that script. So a build
+  needs the network; a running install never does.
+
+To move to a new esptool, change three things together:
+`esptool==` in `requirements.txt`, `VERSION` and `SDIST_SHA256` in
+`scripts/esptool_notices.py` (PyPI shows the hash under "Download files"),
+and the version, hash and package table in `THIRD-PARTY-NOTICES.md`.
+`tests/test_release.py` fails while they disagree.
+
+The first release that ships esptool should say so in its notes and point
+at `THIRD-PARTY-NOTICES.md`.
+
+After a build, before a tag, look once:
+
+```bash
+desktop/dist/esptool/esptool version        # says the pinned version; touches no port
+ls desktop/dist/esptool                     # LICENSE, esptool-<version>.tar.gz, licenses/, README.txt
+```
 
 ## If it goes wrong
 

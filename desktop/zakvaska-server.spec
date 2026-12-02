@@ -9,6 +9,7 @@
 # app/config.py finds alembic.ini, migrations/, templates and static files
 # relative to its own location, so they are laid out here exactly as they
 # are in the repository and nothing in app/ needs to know it is frozen.
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import (
@@ -55,16 +56,18 @@ else:
     print("zakvaska-server.spec: no app/firmware_bundle; freezing without node firmware")
 # Serial ports: pyserial picks its implementation by the system at run time.
 hiddenimports += collect_submodules("serial")
-# esptool, which the frozen server runs as itself (server.py --esptool; see
-# app/services/node_flash.py). Nothing imports it where PyInstaller can see,
-# and it finds its flasher stubs (targets/stub_flasher/*/*.json) beside its
-# own files on disk, so both the code and the data are collected whole.
-# esp_pylib is where its reset sequences and logging live.
-for package in ("esptool", "esp_pylib"):
-    more_datas, more_binaries, more_hidden = collect_all(package)
-    datas += more_datas
-    binaries += more_binaries
-    hiddenimports += more_hidden
+# Other people's work, named: the page About links to reads this file.
+datas.append((str(ROOT / "THIRD-PARTY-NOTICES.md"), "."))
+
+# esptool is NOT in here, and must not be. Zakvaska is MIT and esptool is
+# GPL-2.0-or-later, so it ships as a program of its own in its own folder
+# (esptool-tool.spec) and the server starts it like any other program
+# (app/services/node_flash.py). Nothing under app/ imports it, so PyInstaller
+# would not find it anyway; the names are excluded so that a stray import
+# cannot bring it in unnoticed, and build_server.py reads the finished server
+# and stops the build if any of them is inside.
+sys.path.insert(0, SPECPATH)
+from build_server import ESPTOOL_ONLY  # noqa: E402
 
 a = Analysis(
     [str(ROOT / "desktop" / "server.py")],
@@ -72,7 +75,7 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=["pytest", "httpx2", "tkinter"],
+    excludes=["pytest", "httpx2", "tkinter", *ESPTOOL_ONLY],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

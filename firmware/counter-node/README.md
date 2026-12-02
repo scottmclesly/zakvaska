@@ -121,7 +121,7 @@ the same guard. A command line may be 8 kB.
 | `{"cmd":"scan"}` | the networks in sight, strongest first, at most 24, within 8 s |
 | `{"cmd":"provision",...}` | a network (tried **before** it is stored), the server's address and id, and the token. Up to three networks are kept. |
 | `{"cmd":"forget"}` | wipes the networks, the server and the token (the `zk_net` NVS namespace and nothing else). Holding **BOOT for 5 s** does the same. |
-| `ota_begin` / `ota_chunk` / `ota_end` | new firmware in 3072-byte pieces |
+| `ota_begin` / `ota_chunk` / `ota_end` | new firmware in 4096-byte pieces, a window of them at a time |
 
 Fields, limits and errors are in `docs/node-protocol.md`. Passwords and the
 token are stored in NVS and are never printed, logged or said back.
@@ -169,7 +169,7 @@ still pending also goes back: that is the bootloader's rule, not this
 firmware's. An image flashed whole by esptool is never pending.
 
 `-e esp32s3_badimage` (and `-e xiao_esp32c5_badimage`) build an image for
-watching that happen: the same firmware, calling itself `0.5.0-bad`, that
+watching that happen: the same firmware, calling itself `0.5.1-bad`, that
 never keeps itself and gives up after 45 s. It is never part of a release.
 
 ## How it behaves

@@ -2,8 +2,9 @@
 
 These are the endpoints the bridge posts to. A node on Wi-Fi posts its lines
 to `/api/nodes/lines` instead (`routes/nodes.py`), and both end in the same
-places. Once any node is paired, a post here from another machine has to
-carry a paired node's token (`docs/node-protocol.md`, section 4).
+places. Once anything is paired, a post here has to carry a paired bridge's
+token, from this machine as much as from any other
+(`docs/node-protocol.md`, section 4; `services/bridges.py`).
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.models.base import utcnow
-from app.services import node_lines, scale_live
+from app.services import bridges, node_lines, scale_live
 from app.services import scale as scale_service
 
 router = APIRouter(prefix="/api/sensors")
@@ -24,15 +25,15 @@ router = APIRouter(prefix="/api/sensors")
 Db = Annotated[Session, Depends(get_session)]
 
 
-def paired_or_local(request: Request, session: Db) -> None:
-    """Turn away a post from elsewhere on the network that no paired node
-    sent. With no node paired, and from this machine, nothing changes."""
+def paired_bridge(request: Request, session: Db) -> None:
+    """Turn away a post that no paired bridge sent, wherever it came from.
+    With nothing paired at all, nothing changes."""
     host = request.client.host if request.client else None
-    if not node_lines.may_post_readings(session, host, request.headers.get("x-node-token")):
-        raise HTTPException(status_code=401, detail="This needs a paired node's token.")
+    if not bridges.admit(session, request.headers.get("x-node-token"), host):
+        raise HTTPException(status_code=401, detail="This needs a paired bridge's token.")
 
 
-Guarded = Depends(paired_or_local)
+Guarded = Depends(paired_bridge)
 
 
 @router.post("/scale", status_code=201, dependencies=[Guarded])

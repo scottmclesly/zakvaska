@@ -11,8 +11,22 @@
 
 namespace otaflow {
 
-constexpr uint32_t CHUNK = 3072;
+// One flash sector to a piece: a write never straddles two.
+constexpr uint32_t CHUNK = 4096;
 constexpr uint32_t ABANDON_MS = 30000;
+// The most pieces a host is ever told it may have unanswered.
+constexpr uint32_t WINDOW_MAX = 8;
+
+// The longest line a piece of `chunk` bytes makes: its base64, the JSON
+// around it with room for a ten-digit index, and the newline.
+constexpr uint32_t line_max(uint32_t chunk) { return (chunk + 2) / 3 * 4 + 48; }
+
+// How many pieces a host may have sent and not yet had answered, given the
+// size of the USB receive buffer. That buffer drops what it has no room for
+// and says nothing, so a full window has to fit in three quarters of it.
+// 0 when not even one line does: then no window is offered at all, and the
+// host sends one piece at a time, slowly, as it did for 0.5.0.
+uint32_t window_for(uint32_t rx_buffer, uint32_t chunk = CHUNK);
 
 enum class Verdict {
     Ok,
@@ -34,11 +48,18 @@ class OtaFlow {
     Verdict chunk(uint32_t index, uint32_t len, uint32_t now_ms);
     void wrote(uint32_t len);
 
+    // The slot is being erased, which takes seconds and is done off the
+    // loop: from opening() until opened() nothing is taken (Busy), and the
+    // 30 s do not run. They start when the slot is ready for the first piece.
+    void opening() { opening_ = true; }
+    void opened(uint32_t now_ms);
+    bool is_opening() const { return active_ && opening_; }
+
     // Ok only when every byte has arrived.
     Verdict end() const;
 
     // Over, one way or the other.
-    void finish() { active_ = false; }
+    void finish() { active_ = opening_ = false; }
     // True once, when 30 s have passed without a piece.
     bool abandoned(uint32_t now_ms);
 
@@ -48,7 +69,7 @@ class OtaFlow {
     uint32_t size() const { return size_; }
 
    private:
-    bool active_ = false;
+    bool active_ = false, opening_ = false;
     uint32_t size_ = 0, received_ = 0, next_ = 0, last_ms_ = 0;
 };
 

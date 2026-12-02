@@ -8,7 +8,8 @@ window, a tray icon and native notifications.
 desktop/
   server.py              entry point of the frozen server
   zakvaska-server.spec   PyInstaller recipe for it
-  build_server.py        runs PyInstaller; same command on macOS and Windows
+  esptool-tool.spec      PyInstaller recipe for esptool, a program of its own
+  build_server.py        runs PyInstaller for both; same command on macOS and Windows
   ui/index.html          the "Opening the notebook…" page shown while it starts
   src-tauri/             the shell (Rust, Tauri 2)
     src/main.rs          all of it: start the server, window, tray, alerts
@@ -97,16 +98,43 @@ when someone says an alert never arrived.
 
 ## Node firmware and esptool
 
-The frozen server carries two more things when they are there to carry:
+`build_server.py` writes two folders, and the app carries both, side by side:
 
-- `app/firmware_bundle/`, the nodes' firmware. Run
-  `python scripts/build_node_firmware.py` before `build_server.py`; without
-  it the server freezes and runs and has no firmware to offer.
-- esptool, for flashing a blank board. There is no Python beside a frozen
-  server, so it runs esptool by starting itself again:
-  `zakvaska-server --esptool <esptool's own arguments>` (`server.py`). The
-  spec collects esptool whole, with the flasher stubs it reads from disk.
-  To check a build: `dist/zakvaska-server/zakvaska-server --esptool version`.
+```
+desktop/dist/zakvaska-server/   -> Zakvaska.app/Contents/Resources/server/
+desktop/dist/esptool/           -> Zakvaska.app/Contents/Resources/esptool/
+```
+
+(On Windows they are `server\` and `esptool\` in the install folder.)
+
+- The server carries `app/firmware_bundle/`, the nodes' firmware, when it
+  is there to carry. Run `python scripts/build_node_firmware.py` before
+  `build_server.py`; without it the server freezes and runs and has no
+  firmware to offer.
+- **esptool**, for flashing a blank board, is a separate program in the
+  second folder, and is never inside the server. Zakvaska is MIT and
+  esptool is GPL-2.0-or-later; see `THIRD-PARTY-NOTICES.md`. Its recipe
+  (`esptool-tool.spec`) freezes esptool's own `__main__.py` with the
+  flasher stubs it reads from disk, and nothing of Zakvaska's. The server
+  finds it by where it is itself: `../esptool/esptool` from its own folder
+  (`frozen_esptool` in `app/services/node_flash.py`). If the folder is not
+  there, a full flash says this install cannot do it, and everything else
+  works.
+- `scripts/esptool_notices.py` then adds to that folder esptool's `LICENSE`,
+  its source (`esptool-<version>.tar.gz`, downloaded from PyPI and checked
+  against a SHA-256 kept in the script), a `README.txt` and the licences of
+  the packages esptool brings. This is the one step of the build that needs
+  the network.
+
+The build is refused if the finished server has any of esptool in it, or if
+the esptool beside it does not say its version. To look yourself:
+
+```bash
+desktop/dist/esptool/esptool version
+```
+
+`--dist` and `--work` send the output somewhere else, to try a build
+without disturbing `desktop/dist/`.
 
 ## The version
 

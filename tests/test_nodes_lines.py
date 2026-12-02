@@ -112,13 +112,16 @@ class TestWhoMayPost:
 
 
 class TestTheOlderEndpoints:
-    """`/api/sensors/*`: open until a node is paired, then this machine or
-    a paired node's token. The test client is not this machine by default."""
+    """`/api/sensors/*` and the bridge's heartbeat: open until anything is
+    paired, then a paired bridge's token and nothing else. A node being
+    paired is what closes them; what opens them again is in
+    `tests/test_bridges.py`."""
 
     POSTS = [
         ("/api/sensors/scale", {"type": "tare"}, 201),
         ("/api/sensors/scale/live", {"state": "scanning"}, 200),
         ("/api/sensors/tag", {"present": False}, 200),
+        ("/api/nodes/bridge", {"port": None, "node": "counter-node", "open": False}, 200),
     ]
 
     @pytest.mark.parametrize("url,body,ok", POSTS)
@@ -132,13 +135,21 @@ class TestTheOlderEndpoints:
         assert client.post(url, json=body, headers=wrong).status_code == 401
 
     @pytest.mark.parametrize("url,body,ok", POSTS)
-    def test_once_paired_a_token_lets_it_in(self, client, node, url, body, ok):
-        headers = {"X-Node-Token": node.token}
-        assert client.post(url, json=body, headers=headers).status_code == ok
+    def test_a_nodes_own_token_is_not_a_bridges(self, client, node, url, body, ok):
+        """A node posts its lines to `/api/nodes/lines`. Its token there is
+        tied to its address; here nothing would tie it to anything."""
+        headers = {"X-Node-Token": node.token, "X-Node-Mac": node.mac}
+        assert client.post(url, json=body, headers=headers).status_code == 401
+
+    @pytest.mark.parametrize("url,body,ok", POSTS)
+    @pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost"])
+    def test_this_machine_is_trusted_no_more_than_any_other(self, node, url, body, ok, host):
+        with TestClient(app, client=(host, 50123)) as local:
+            assert local.post(url, json=body).status_code == 401
 
     @pytest.mark.parametrize("url,body,ok", POSTS)
     @pytest.mark.parametrize("host", ["127.0.0.1", "::1"])
-    def test_the_bridge_on_this_machine_needs_none(self, node, url, body, ok, host):
+    def test_this_machine_with_nothing_paired_is_as_it_was(self, bench, url, body, ok, host):
         with TestClient(app, client=(host, 50123)) as local:
             assert local.post(url, json=body).status_code == ok
 
@@ -204,6 +215,24 @@ class TestEachLine:
 
         node.post(client, '{"type":"tag","uid":"04a1b2c3"}', '{"type":"nfc","state":"absent"}')
         assert jar_ident.reader.all() == []
+
+    def test_what_the_node_says_of_its_tag_reader_is_remembered_and_shown(self, client, node):
+        """A reader come unplugged and a tag that is not there look the same
+        from the app unless it keeps the reader's own word."""
+        node.post(client)
+        assert "nothing said yet" in client.get("/settings/node?part=status&have=x").text
+
+        node.post(client, '{"type":"nfc","state":"absent","ts":3}')
+        assert node_lines.registry.get(node.mac).reader == "absent"
+        assert "not answering the node" in client.get("/settings/node?part=status&have=x").text
+
+        node.post(client, '{"type":"nfc","state":"ready","fw":"1.6","ts":4}')
+        assert "no tag held to it" in client.get("/settings/node?part=status&have=x").text
+
+        node.post(client, '{"type":"tag","uid":"04a1b2c3","ts":5}')
+        live = node_lines.registry.get(node.mac)
+        assert live.reader == "ready" and live.tag_at is not None
+        assert "a tag was last on it" in client.get("/settings/node?part=status&have=x").text
 
     def test_an_ack_is_passed_to_whoever_is_listening(self, client, node):
         heard = []

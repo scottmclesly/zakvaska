@@ -14,12 +14,18 @@ const char* name(Verdict v) {
     return "bad_request";
 }
 
+uint32_t window_for(uint32_t rx_buffer, uint32_t chunk) {
+    const uint32_t window = (rx_buffer - rx_buffer / 4) / line_max(chunk);
+    return window < WINDOW_MAX ? window : WINDOW_MAX;
+}
+
 Verdict OtaFlow::begin(uint32_t size, uint32_t slot_size, bool other_busy, uint32_t now_ms) {
     if (slot_size == 0) return Verdict::NoOta;
-    if (other_busy || (active_ && now_ms - last_ms_ < ABANDON_MS)) return Verdict::Busy;
+    if (other_busy || is_opening() || (active_ && now_ms - last_ms_ < ABANDON_MS)) return Verdict::Busy;
     if (size == 0) return Verdict::BadRequest;
     if (size > slot_size) return Verdict::TooBig;
     active_ = true;
+    opening_ = false;
     size_ = size;
     received_ = 0;
     next_ = 0;
@@ -29,6 +35,9 @@ Verdict OtaFlow::begin(uint32_t size, uint32_t slot_size, bool other_busy, uint3
 
 Verdict OtaFlow::chunk(uint32_t index, uint32_t len, uint32_t now_ms) {
     if (!active_) return Verdict::BadRequest;
+    if (opening_) return Verdict::Busy;
+    // Out of turn is never written, whichever side of the wanted piece it
+    // falls: the host goes back to want() and sends on from there.
     if (index != next_) return Verdict::Order;
     // Every piece is CHUNK bytes but the last, which is what is left.
     const uint32_t left = size_ - received_;
@@ -43,13 +52,19 @@ void OtaFlow::wrote(uint32_t len) {
     next_++;
 }
 
+void OtaFlow::opened(uint32_t now_ms) {
+    opening_ = false;
+    last_ms_ = now_ms;
+}
+
 Verdict OtaFlow::end() const {
     if (!active_) return Verdict::BadRequest;
+    if (opening_) return Verdict::Busy;
     return received_ == size_ ? Verdict::Ok : Verdict::Order;
 }
 
 bool OtaFlow::abandoned(uint32_t now_ms) {
-    if (!active_ || now_ms - last_ms_ < ABANDON_MS) return false;
+    if (!active_ || opening_ || now_ms - last_ms_ < ABANDON_MS) return false;
     active_ = false;
     return true;
 }

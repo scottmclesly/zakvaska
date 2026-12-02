@@ -466,3 +466,7 @@ Bugs and ideas are welcome as
 ## Licence
 
 [MIT](LICENSE). Use it, change it, bake with it.
+
+An install also carries other people's work under their own licences. One
+of them, esptool, is GPL and is kept as a separate program with its source
+beside it: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

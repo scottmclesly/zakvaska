@@ -1,36 +1,156 @@
 #!/usr/bin/env python3
-"""Freeze the server for the desktop app. Same command on macOS and Windows.
+"""Freeze what the desktop app carries. Same command on macOS and Windows.
 
-    python desktop/build_server.py
+    python desktop/build_server.py [--dist DIR] [--work DIR]
 
 Needs requirements.txt and desktop/requirements-build.txt installed in the
-Python that runs it. Writes desktop/dist/zakvaska-server/, which the Tauri
-build (desktop/src-tauri/tauri.conf.json) copies into the app as `server/`.
+Python that runs it, and the network once, for esptool's source. Writes two
+folders, which the Tauri build (desktop/src-tauri/tauri.conf.json) copies
+into the app side by side:
+
+    desktop/dist/zakvaska-server/   the server            -> server/
+    desktop/dist/esptool/           esptool, on its own   -> esptool/
+
+They are two programs on purpose. Zakvaska is MIT; esptool is
+GPL-2.0-or-later and stays a separate program that the server starts, with
+its licence and its source in its own folder (scripts/esptool_notices.py).
+The build is not done until the server has been read back and found to hold
+none of esptool, and the esptool beside it has said its version.
 """
 
 from __future__ import annotations
 
+import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
+#: Top-level modules that only esptool needs. The server's recipe excludes
+#: them and `esptool_inside` looks for them. click, serial and
+#: typing_extensions are not here: the server needs those for itself.
+ESPTOOL_ONLY = [
+    "esptool", "espefuse", "espsecure", "esp_rfc2217_server", "esp_pylib",
+    "cryptography", "cffi", "_cffi_backend", "pycparser",
+    "intelhex", "reedsolo", "yaml", "_yaml",
+    "rich", "rich_click", "pygments", "markdown_it", "mdurl",
+]
+#: Every module in the esptool program that is not Python's own. Each has its
+#: licence in the folder beside the program and a line in
+#: THIRD-PARTY-NOTICES.md; anything else turning up stops the build, so that
+#: nothing ships there without its notice.
+ESPTOOL_HOLDS = {
+    "esptool", "esp_pylib", "click", "intelhex", "markdown_it", "mdurl",
+    "pygments", "rich", "rich_click", "serial", "typing_extensions",
+}
+
+#: The same packages where the name on the folder is not the module's.
+_DIST_NAMES = {"pyyaml", "markdown_it_py"}
+
+
+def program(folder: Path) -> Path:
+    return folder / (folder.name + (".exe" if sys.platform == "win32" else ""))
+
+
+def _freeze(spec: str, dist: Path, work: Path) -> int:
+    return subprocess.run(
+        [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+         "--distpath", str(dist), "--workpath", str(work), str(HERE / spec)],
+        cwd=HERE.parent,
+    ).returncode
+
+
+def esptool_inside(server: Path) -> list[str]:
+    """Everything in a frozen server that is esptool's: modules in the
+    program's own archive, and files and folders beside it. Empty is right."""
+    from PyInstaller.archive.readers import CArchiveReader
+
+    names = set(ESPTOOL_ONLY)
+    found: list[str] = []
+    archive = CArchiveReader(str(program(server)))
+    for entry in archive.toc:
+        if entry.split(".")[0] in names:
+            found.append(f"{entry} (in the program)")
+        if entry.endswith(".pyz"):
+            modules = archive.open_embedded_archive(entry).toc
+            found += [f"{m} (module)" for m in modules if m.split(".")[0] in names]
+    for path in server.rglob("*"):
+        # "rich", "rich.py", "_yaml.cpython-312-darwin.so", "esp_pylib-1.2.1.dist-info"
+        base = re.split(r"\.|-\d", path.name)[0].replace("-", "_").lower()
+        if base in names or base in _DIST_NAMES:
+            found.append(str(path.relative_to(server)))
+    return sorted(set(found))
+
+
+def _modules(exe: Path) -> set[str]:
+    from PyInstaller.archive.readers import CArchiveReader
+
+    archive = CArchiveReader(str(exe))
+    found: set[str] = set()
+    for entry in archive.toc:
+        if entry.endswith(".pyz"):
+            found |= {m.split(".")[0] for m in archive.open_embedded_archive(entry).toc}
+    return found
+
+
+def strangers(tool: Path) -> list[str]:
+    """What is in the esptool program that nobody has written a notice for:
+    modules that are not Python's and not in ESPTOOL_HOLDS, and compiled
+    libraries that came with a package and not with Python."""
+    ours = {m for m in _modules(program(tool))
+            if m not in sys.stdlib_module_names and not m.startswith("_")}
+    inside = tool / "_internal"
+    for path in inside.rglob("*"):
+        if path.suffix in (".so", ".pyd") and "lib-dynload" not in path.parts:
+            ours.add(path.relative_to(inside).parts[0].split(".")[0])
+    return sorted(ours - ESPTOOL_HOLDS)
+
 
 def main() -> int:
-    done = subprocess.run(
-        [
-            sys.executable, "-m", "PyInstaller",
-            "--noconfirm", "--clean",
-            "--distpath", str(HERE / "dist"),
-            "--workpath", str(HERE / "build"),
-            str(HERE / "zakvaska-server.spec"),
-        ],
-        cwd=HERE.parent,
-    )
-    if done.returncode == 0:
-        print(f"\nServer frozen into {HERE / 'dist' / 'zakvaska-server'}")
-    return done.returncode
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--dist", type=Path, default=HERE / "dist")
+    parser.add_argument("--work", type=Path, default=HERE / "build")
+    args = parser.parse_args()
+    dist, work = args.dist.resolve(), args.work.resolve()
+    server, tool = dist / "zakvaska-server", dist / "esptool"
+
+    for spec in ("zakvaska-server.spec", "esptool-tool.spec"):
+        code = _freeze(spec, dist, work)
+        if code != 0:
+            return code
+
+    code = subprocess.run(
+        [sys.executable, str(HERE.parent / "scripts" / "esptool_notices.py"), str(tool)]
+    ).returncode
+    if code != 0:
+        return code
+
+    inside = esptool_inside(server)
+    if inside:
+        print("\nbuild_server: the server has esptool's code inside it, and must not:",
+              *inside[:40], sep="\n  ", file=sys.stderr)
+        return 1
+
+    unknown = strangers(tool)
+    if unknown:
+        print("\nbuild_server: the esptool program holds packages with no notice written "
+              "for them (THIRD-PARTY-NOTICES.md, ESPTOOL_HOLDS):", *unknown,
+              sep="\n  ", file=sys.stderr)
+        return 1
+
+    # Its version, and nothing else: this goes nowhere near a port.
+    said = subprocess.run([str(program(tool)), "version"], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=120)
+    if said.returncode != 0 or "esptool" not in said.stdout.lower():
+        print(f"\nbuild_server: {program(tool)} does not run:\n{said.stdout}{said.stderr}",
+              file=sys.stderr)
+        return 1
+
+    print(f"\nServer frozen into {server}")
+    print(f"esptool, apart from it, in {tool}: {said.stdout.strip().splitlines()[-1]}")
+    return 0
 
 
 if __name__ == "__main__":

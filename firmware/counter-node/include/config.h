@@ -9,9 +9,18 @@
 #endif
 
 #if ZK_BAD_IMAGE
-#define FW_VERSION "0.5.0-bad"
+#define FW_VERSION "0.5.1-bad"
 #else
-#define FW_VERSION "0.5.0"
+#define FW_VERSION "0.5.1"
+#endif
+
+// The USB receive buffer. It is filled from an interrupt and drops what it
+// has no room for, so the pieces of an update a host may have on their way
+// at once (otaflow::window_for) are counted from this: four of them, in
+// three quarters of it. It is the one large thing the update costs in heap,
+// 20 kB more than 0.5.0's 12288, taken at boot before the radio's share.
+#ifndef USB_RX_BUFFER
+#define USB_RX_BUFFER 32768
 #endif
 
 // How long an image written by OTA has to prove itself (join Wi-Fi and get a

@@ -143,7 +143,12 @@ jobs:
           name: node-firmware
           path: app/firmware_bundle
 
-      - name: Freeze the server
+      # Two programs, side by side: the server, and esptool on its own (it is
+      # GPL and must not be inside the server). build_server.py also fetches
+      # esptool's source from PyPI, checks its hash, and fails the job if the
+      # server holds any of esptool or the esptool beside it does not run.
+      # New with 1.10.0 and not yet run here: try "Run workflow" before a tag.
+      - name: Freeze the server and esptool
         run: |
           pip install -r requirements.txt -r desktop/requirements-build.txt
           python desktop/build_server.py

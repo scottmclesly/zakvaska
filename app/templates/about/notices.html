@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero">
+  <h1>Other people's work</h1>
+  <p class="sub">
+    What an install of Zakvaska carries that is not Zakvaska's, and under
+    which licence. <a href="/about">Back to About</a>
+  </p>
+</section>
+
+<div class="stack about-page">
+<section class="card">
+  <h2 class="section-title">esptool on this install</h2>
+  {% if esptool_folder %}
+  <p>
+    esptool's licence (<code>LICENSE</code>) and its complete source are in
+    <code>{{ esptool_folder }}</code>, with the licences of the packages it
+    brings.
+  </p>
+  {% else %}
+  <p>
+    This install runs esptool, if it has it, out of Python's own packages,
+    where <code>pip</code> put it. Its licence is in its
+    <code>.dist-info</code> folder there, and its source is the file of the
+    same version on PyPI, named below.
+  </p>
+  {% endif %}
+  <p class="muted small">
+    It is a separate program under the GNU GPL, version 2 or later. Zakvaska
+    starts it to write firmware to a blank board and does nothing else with it.
+  </p>
+</section>
+
+<section class="card">
+  <h2 class="section-title">The notices</h2>
+  {% if notices %}
+  <pre class="notices">{{ notices }}</pre>
+  {% else %}
+  <p class="muted">
+    This install was built without its notices file. It is
+    <code>THIRD-PARTY-NOTICES.md</code> at
+    <a href="https://github.com/scottmclesly/zakvaska" rel="noopener">github.com/scottmclesly/zakvaska</a>.
+  </p>
+  {% endif %}
+</section>
+</div>
+{% endblock %}

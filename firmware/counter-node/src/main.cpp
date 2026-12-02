@@ -373,8 +373,11 @@ void command(const nodecmd::Command& cmd) {
         case Kind::Forget:
             if (!net::forget(false)) out::reply(nodecmd::reply_error("forget", "busy"));
             return;
-        case Kind::OtaBegin:
-            return out::reply(ota::usb_begin(cmd, millis()));
+        case Kind::OtaBegin: {
+            const std::string reply = ota::usb_begin(cmd, millis());
+            if (!reply.empty()) out::reply(reply);  // empty: said when the slot has been erased
+            return;
+        }
         case Kind::OtaChunk:
             return out::reply(ota::usb_chunk(cmd, millis()));
         case Kind::OtaEnd: {
@@ -389,8 +392,12 @@ void command(const nodecmd::Command& cmd) {
     }
 }
 
+// During an update the pieces arrive back to back, several to a buffer. One
+// is taken per pass: writing it to flash holds this task for a moment, and
+// the scale, the reader and the button are served before the next.
 void read_serial() {
-    while (Serial.available()) {
+    int waiting = Serial.available();  // asked once: each ask is a lock, and a piece is 5 kB
+    while (waiting-- > 0) {
         const char ch = Serial.read();
         if (ch != '\n' && ch != '\r') {
             if (serial_len <= nodecmd::MAX_LINE) serial_line[serial_len++] = ch;
@@ -403,7 +410,9 @@ void read_serial() {
         serial_cut = false;
         if (len == 0) continue;
         if (serial_line[0] == '{') {
-            if (!cut) command(nodecmd::parse(serial_line, len));  // a cut command is no command
+            if (cut) continue;  // a cut command is no command
+            command(nodecmd::parse(serial_line, len));
+            if (ota::receiving()) return;
         } else {
             // A send line that was cut is longer than hostline believes, and
             // is refused there, out loud.
@@ -429,7 +438,9 @@ void watch_boot_button(uint32_t now) {
 }  // namespace
 
 void setup() {
-    Serial.setRxBufferSize(12288);  // a piece of new firmware is a line of just over 4 kB; room for one and a half
+    // A piece of new firmware is a line of 5.5 kB and a host sends several
+    // back to back. How many is worked out from what was really given here.
+    ota::set_rx_buffer(Serial.setRxBufferSize(USB_RX_BUFFER));
     Serial.setTxBufferSize(4096);   // a scan's reply is the longest thing said: about 1.5 kB
     Serial.begin(115200);
 #if ARDUINO_USB_CDC_ON_BOOT
@@ -505,5 +516,5 @@ void loop() {
 
     if (millis() - last_heartbeat > HEARTBEAT_MS)
         emit_status(state == State::Ready ? "ready" : state == State::Scanning ? "scanning" : "connecting");
-    delay(5);
+    delay(ota::receiving() ? 1 : 5);  // an update has a piece waiting; still a pause, so every task runs
 }

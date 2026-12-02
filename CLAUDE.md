@@ -295,8 +295,21 @@ to hold to:
 - **A new image proves itself or is rolled back**: Wi-Fi joined and one
   post answered (or, with no network stored, one `hello` over USB) within
   five minutes. `esp32s3_badimage` is the test image that never does.
-- esptool is GPL and is only ever run as a separate program
-  (`node_flash.run_esptool`, two commands allowed), never imported.
+- **Zakvaska stays MIT, so esptool (GPL) stays apart.** It is only ever
+  run as a separate program (`node_flash.run_esptool`, two commands
+  allowed), never imported: `TestEsptoolStaysApart` greps for an import.
+  In the desktop build it is its own executable in its own folder
+  (`desktop/esptool-tool.spec`, `Resources/esptool/`) with its LICENSE and
+  the pinned source beside it; the server's spec excludes it and
+  `build_server.py` refuses a server that holds any of it.
+  `THIRD-PARTY-NOTICES.md` says what is carried and what is not yet listed.
+- **A bridge is paired like a node** (`app/services/bridges.py`): once
+  anything is paired, the older sensor endpoints want a bridge's token from
+  everyone, this machine included. The token lives in a 0600 file
+  (`--token-file`), never on a command line.
+- **A USB update is windowed and falls back** (`node_flash.ota_usb`): the
+  node says its window, the host keeps it full, and any stall drops to the
+  slow, proven one-piece-at-a-time pacing for the rest of the update.
 - The firmware bundle (`app/firmware_bundle/`, built by
   `scripts/build_node_firmware.py`, not in git) rides in each release.
 

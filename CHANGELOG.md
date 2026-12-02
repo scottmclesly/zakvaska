@@ -43,8 +43,14 @@ firmware.
   stored nothing that matters.
 - The password for your Wi-Fi is handed from your computer's keychain to
   the board and is never kept or written down by Zakvaska.
-- Zakvaska now carries esptool (GPL-2.0-or-later), run as a separate
-  program, to put firmware on a board.
+- Zakvaska now carries esptool (GPL-2.0-or-later) to put firmware on a
+  board. It is a separate program beside Zakvaska, not part of it, and
+  comes with its licence and its source; About has the details.
+- A bridge (the program that carries a node's readings over a USB cable)
+  now has to be paired too, under Settings, once any node is.
+- When your Mac asks for its password during Connect, the box says
+  "security", not Zakvaska: that is macOS's own wording for reading a saved
+  Wi-Fi password. The card now says so before the box appears.
 
 ## [1.9.0] - 2026-12-01
 

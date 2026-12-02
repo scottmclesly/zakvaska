@@ -18,6 +18,10 @@ For trying the station, and for showing it, with no scale on the counter.
 
 Start it, then pick a jar on /station, either way (same jar or clean jar). Without --press, Mix's "Done" and the
 final "Save" are yours to tap. Needs nothing but Python.
+
+A Zakvaska with anything paired wants a paired bridge's token from this too.
+It reads the same file bridge.py does (--token-file, $ZAKVASKA_BRIDGE_TOKEN_FILE,
+~/.config/zakvaska/bridge-token), and never takes one on the command line.
 """
 from __future__ import annotations
 
@@ -28,18 +32,20 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from bridge import TokenFileError, read_token, token_file, with_token
 from scale_sim import SimScale
 
 RATE_HZ = 5.0
 
 
 class Zakvaska:
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, token: str | None = None) -> None:
         self.url = url.rstrip("/")
+        self.token = token
 
     def _send(self, path: str, data: bytes | None, kind: str) -> dict:
         req = urllib.request.Request(self.url + path, data=data,
-                                     headers={"Content-Type": kind} if data else {})
+                                     headers=with_token({"Content-Type": kind} if data else {}, self.token))
         with urllib.request.urlopen(req, timeout=3) as resp:
             body = resp.read()
         return json.loads(body) if body.startswith(b"{") else {}
@@ -189,10 +195,18 @@ def main() -> None:
                     help="tap this ingredient tag at the start of a step: water=04aa..., flour=04bb...")
     ap.add_argument("--tag", help="a jar tag's UID (hex) to hold on the reader the whole time")
     ap.add_argument("--seconds", type=float, default=0.0, help="stop after this long (0: run until Ctrl-C)")
+    ap.add_argument("--token-file", metavar="PATH", default=None,
+                    help="the file holding a paired bridge's token, as for bridge.py")
     args = ap.parse_args()
+    token, path = None, token_file(args.token_file)
+    if path is not None:
+        try:
+            token = read_token(path)
+        except TokenFileError as e:
+            raise SystemExit(f"fake_bridge: {e}") from None
 
     args.taps = dict(pair.split("=", 1) for pair in args.tap)
-    zk = Zakvaska(args.url)
+    zk = Zakvaska(args.url, token)
     scale = SimScale()
     scale.load, scale.zero = args.start_load, -args.drift
     baker = Baker(scale, args)

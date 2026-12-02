@@ -23,7 +23,7 @@ from app.db import get_session
 from app.models.node import Node
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
-from app.services import node_lines, nodes
+from app.services import bridges, node_lines, nodes
 from app.templates_env import render
 
 router = APIRouter()
@@ -182,6 +182,41 @@ def save_lan(ctx: Ctx, enabled: Annotated[str | None, Form()] = None) -> Redirec
     except lan.LanError:
         pass  # kept as the status's `error`, which the card shows
     return RedirectResponse("/settings#network", status_code=303)
+
+
+# --- bridges -----------------------------------------------------------------------
+
+
+@router.post("/settings/node/bridges")
+def pair_bridge(request: Request, ctx: Ctx, name: Annotated[str, Form()] = ""):
+    """Pair a bridge. The answer is the one page its token is ever on: it
+    is drawn straight from here, never redirected to, and not to be kept
+    by anything in between."""
+    try:
+        row, token = bridges.pair(ctx.session, name)
+    except bridges.BridgeError as exc:
+        if request.headers.get("HX-Request"):
+            return _card(request, ctx, bridge_error=str(exc))
+        return _page(request, ctx, bridge_error=str(exc))
+    made = {"name": bridges.name_of(row), "token": token}
+    if request.headers.get("HX-Request"):
+        response = _card(request, ctx, bridge_made=made)
+    else:
+        response = _page(request, ctx, bridge_made=made)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.post("/settings/node/bridges/{ident}/unpair")
+def unpair_bridge(request: Request, ctx: Ctx, ident: int):
+    """Take a bridge's token away. Its next post is turned away."""
+    bridges.unpair(ctx.session, ident)
+    return _back(request, ctx)
+
+
+def _page(request: Request, ctx: ViewContext, **more: Any) -> HTMLResponse:
+    """The card on a page of its own, for a browser without scripting."""
+    return _card(request, ctx, name="settings/node.html", title="Counter node", **more)
 
 
 # --- a browser holding the serial port (static/js/node_web.js) ----------------------
