@@ -160,7 +160,8 @@ def feed(counter: Counter, jar: Jar, *, water: float = 100.0, flour: float = 100
     assert counter.press("done").status_code == 200
     counter.run(1.5)
     counter.scale.add(flour, over=2.0)
-    counter.until("summary")
+    counter.until("stir")
+    assert counter.press("done").status_code == 200
 
 
 class TestTheLiveEndpoint:
@@ -253,7 +254,7 @@ class TestTheFlowPage:
     def test_it_carries_every_card_and_the_first_picture(self, client, jar):
         client.post("/station/start", data={"jar_id": jar.id})
         page = client.get("/station/feed").text
-        for step in ("clear", "jar_on", "discard", "water", "mix", "flour", "summary"):
+        for step in ("clear", "jar_on", "discard", "water", "mix", "flour", "stir", "summary"):
             assert f'data-art="{step}"' in page
         assert page.count("<svg") >= 8
         assert "/static/js/station.js" in page and "/static/css/station.css" in page
@@ -276,6 +277,87 @@ class TestTheFlowPage:
         assert 'data-chime="1"' in client.get("/station/feed").text
         assert client.post("/station/chime", data={"on": "0"}).json() == {"chime": False}
         assert 'data-chime="0"' in client.get("/station/feed").text
+
+
+class TestAJarTappedOutsideAFeed:
+    def tap(self, client):
+        return client.get("/api/station/tap").json()
+
+    def test_it_is_the_jar_pages_go_to(self, client, session, jar):
+        jar.nfc_uid = TAG
+        session.commit()
+        assert (self.tap(client)["seq"], self.tap(client)["jar_id"]) == (0, None)
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        assert (self.tap(client)["seq"], self.tap(client)["jar_id"]) == (1, jar.id)
+
+    def test_a_tag_that_stays_is_one_tap_and_coming_back_is_another(self, client, session, jar):
+        jar.nfc_uid = TAG
+        session.commit()
+        for _ in range(3):                          # the node says it again while it stays
+            client.post("/api/sensors/tag", json={"uid": TAG})
+        assert self.tap(client)["seq"] == 1
+        client.post("/api/sensors/tag", json={"uid": TAG, "present": False})
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        assert self.tap(client)["seq"] == 2
+
+    def test_not_during_a_feed(self, client, session, jar):
+        jar.nfc_uid = TAG
+        session.commit()
+        client.post("/station/start", data={"jar_id": jar.id})
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        assert self.tap(client)["seq"] == 0
+
+    def test_not_a_tag_that_is_no_jars(self, client, session):
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        assert self.tap(client)["seq"] == 0
+
+    def test_every_page_but_the_stations_own_asks(self, client, jar):
+        assert "/api/station/tap" in client.get("/static/js/app.js").text
+        assert 'id="station"' in client.get("/station").text   # which is what stops it there
+
+
+class TestTheTone:
+    def test_it_is_off_until_asked_for_and_remembered(self, client, jar):
+        client.post("/station/start", data={"jar_id": jar.id})
+        assert 'data-tone="0"' in client.get("/station/feed").text
+        assert client.post("/station/tone", data={"on": "1"}).json() == {"tone": True}
+        assert 'data-tone="1"' in client.get("/station/feed").text
+        assert client.post("/station/tone", data={"on": "0"}).json() == {"tone": False}
+        assert 'data-tone="0"' in client.get("/station/feed").text
+
+
+class TestSavingFromTheScale:
+    def press_twice(self, counter):
+        counter.run(1.4)
+        for _ in range(2):
+            counter.scale.add(300.0, over=0.1)
+            counter.run(0.4)
+            counter.scale.add(-300.0, over=0.1)
+            counter.run(0.6)
+
+    def test_pressing_the_scale_twice_saves_the_feed(self, client, session, counter, jar):
+        feed(counter, jar)
+        assert session.scalars(select(Feeding)).all() == []
+        self.press_twice(counter)
+        assert counter.step() == "saved"
+        session.expire_all()
+        feeding = session.scalars(select(Feeding)).one()
+        assert (feeding.starter_g, feeding.flour_g, feeding.water_g) == (30.0, 100.0, 100.0)
+        assert json.loads(feeding.scale_log)["knocks"] == ["save"]
+
+    def test_and_only_once(self, client, session, counter, jar):
+        feed(counter, jar)
+        self.press_twice(counter)
+        self.press_twice(counter)
+        session.expire_all()
+        assert len(session.scalars(select(Feeding)).all()) == 1
+
+    def test_a_saved_feed_is_left_for_the_jars_page(self, client, counter, jar):
+        feed(counter, jar)
+        counter.press("save")
+        answer = client.post("/station/cancel", follow_redirects=False)
+        assert answer.headers["location"] == f"/jars/{jar.id}"
+        assert client.get("/api/station/state").json()["session"] is None
 
 
 class TestAWholeFeed:
@@ -457,7 +539,8 @@ class TestIntoACleanJar:
         counter.press("done")
         counter.run(1.5)
         counter.scale.add(100.0, over=2.0)
-        counter.until("summary")
+        counter.until("stir")
+        assert counter.press("done").status_code == 200
 
     def test_both_ways_are_offered_for_each_jar(self, client, jar):
         page = client.get("/station").text
@@ -513,7 +596,7 @@ class TestIntoACleanJar:
         counter.until("jar_on")
         view = client.get("/api/station/state").json()["session"]
         assert view["name"] == "Clean jar on"
-        assert view["steps"] == ["clear", "jar_on", "starter", "water", "mix", "flour", "summary"]
+        assert view["steps"] == ["clear", "jar_on", "starter", "water", "mix", "flour", "stir", "summary"]
         counter.scale.put(405.0)
         counter.until("starter")
         view = client.get("/api/station/state").json()["session"]
@@ -854,7 +937,8 @@ class TestTheRightTag:
         counter.run(1.5)
         counter.tap(RYE_TAG)
         counter.scale.add(100.0, over=2.0)
-        counter.until("summary")
+        counter.until("stir")
+        assert counter.press("done").status_code == 200
         summary = counter.view()["summary"]
         assert not summary["unverified"] and summary["unverified_note"] is None
         assert [row.get("check") for row in summary["rows"]] == [
@@ -903,7 +987,8 @@ class TestTheWrongTag:
         view = counter.view()
         assert not view["blocked"] and view["check"]["state"] == "ok"
         counter.scale.add(100.0, over=2.0)
-        counter.until("summary")
+        counter.until("stir")
+        assert counter.press("done").status_code == 200
         assert json.loads(station.current().scale_log())["components"][1]["verified"] == "tag"
 
     def test_use_it_anyway_carries_on_and_is_written_down(self, client, session, counter, jar, pantry):
@@ -915,7 +1000,8 @@ class TestTheWrongTag:
         counter.run(0.4)                                    # the name goes out with the next reading
         assert counter.shown()[-1] == "Bread flour"
         counter.scale.add(100.0, over=2.0)
-        counter.until("summary")
+        counter.until("stir")
+        assert counter.press("done").status_code == 200
         assert counter.view()["summary"]["rows"][2]["check"] == "Bread flour, used anyway"
         counter.press("save")
         session.expire_all()
@@ -958,7 +1044,8 @@ class TestNoTag:
         counter.press("done")
         counter.run(1.5)
         counter.scale.add(100.0, over=2.0)
-        counter.until("summary")
+        counter.until("stir")
+        assert counter.press("done").status_code == 200
         assert counter.view()["summary"]["unverified"]
 
     def test_a_feed_typed_into_the_form_is_not_called_unverified(self, client, session, jar):
@@ -1041,7 +1128,8 @@ class TestChosenOnTheScaleItself:
         check = counter.view()["check"]
         assert check["state"] == "ok"
         counter.scale.add(100.0, over=2.0)
-        counter.until("summary")
+        counter.until("stir")
+        assert counter.press("done").status_code == 200
         assert counter.view()["summary"]["rows"][2]["check"] == "Whole rye flour, chosen on the scale"
 
     def test_the_wrong_one_is_caught_the_same_way(self, client, counter, jar, pantry):

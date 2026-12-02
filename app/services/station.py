@@ -1,8 +1,8 @@
 """The feeding station: a feed, walked through on the live scale.
 
-Jar on, discard to what is kept, water, mix, flour, saved: each step watches
-the scale and moves on by itself when the weight is right and still. Nothing
-is typed. What is saved is what was weighed.
+Jar on, discard to what is kept, water, mix, flour, stir, saved: each step
+watches the scale and moves on by itself when the weight is right and still.
+Nothing is typed. What is saved is what was weighed.
 
 How the weights are worked out:
 
@@ -23,6 +23,10 @@ How the weights are worked out:
   works, and the feed is marked unverified.
 - **What was added** in a pouring step is the reading less the reading the
   step began at.
+- **Hands full of flour** press the scale instead of the screen: two short
+  presses on it, from rest and back to rest, are the button on the card at
+  the steps that only wait for one (the two mixes and the save). See
+  `_knocked`.
 - The scale *is* zeroed once, at the start, if it is sitting empty and not
   reading zero. That is the only command this sends it.
 
@@ -81,6 +85,20 @@ HEAVY_MARGIN_G = 25.0
 #: Lighter than this is not a jar at all.
 MIN_JAR_G = 20.0
 
+#: Pressing the scale twice is the button on the card. A press is the weight
+#: going at least this far over what was resting there...
+PRESS_MIN_G = 100.0
+#: ...and coming back to within this of it...
+PRESS_BACK_G = 15.0
+#: ...in no longer than this. Longer is something put down, or leaned on.
+PRESS_MAX_S = 1.5
+#: The second press has to end within this of the first.
+PRESS_GAP_S = 2.5
+#: A mix nobody is doing is called for again this often: the card chimes
+#: when it comes up, and then every so long while the jar just sits there.
+CALL_EVERY_S = 20.0
+#: The four press figures are first guesses, made against the simulated scale.
+
 #: The two ways to feed. SAME: discard from the jar until what is kept is
 #: left. CLEAN: spoon what is kept into a fresh jar.
 SAME, CLEAN = "same", "clean"
@@ -97,15 +115,19 @@ class Step(StrEnum):
     WATER = "water"
     MIX = "mix"
     FLOUR = "flour"
+    STIR = "stir"
     SUMMARY = "summary"
     SAVED = "saved"
 
 
-#: The steps in order, for "3 of 7". The two ways differ in the third.
-ORDER = (Step.CLEAR, Step.JAR_ON, Step.DISCARD, Step.WATER, Step.MIX, Step.FLOUR, Step.SUMMARY)
-ORDER_CLEAN = (Step.CLEAR, Step.JAR_ON, Step.STARTER, Step.WATER, Step.MIX, Step.FLOUR, Step.SUMMARY)
+#: The steps in order, for "3 of 8". The two ways differ in the third.
+_TAIL = (Step.WATER, Step.MIX, Step.FLOUR, Step.STIR, Step.SUMMARY)
+ORDER = (Step.CLEAR, Step.JAR_ON, Step.DISCARD, *_TAIL)
+ORDER_CLEAN = (Step.CLEAR, Step.JAR_ON, Step.STARTER, *_TAIL)
 #: Steps during which the jar is expected to be sitting on the scale.
-_JAR_STEPS = (Step.DISCARD, Step.STARTER, Step.WATER, Step.MIX, Step.FLOUR)
+_JAR_STEPS = (Step.DISCARD, Step.STARTER, Step.WATER, Step.MIX, Step.FLOUR, Step.STIR)
+#: Steps that wait only for a button, where pressing the scale twice is it.
+_KNOCK_STEPS = (Step.MIX, Step.STIR, Step.SUMMARY)
 
 
 # --- the plan ----------------------------------------------------------------
@@ -274,6 +296,17 @@ class Session:
         self.flour_index = 0
         self.chime = 0  # counts targets hit; the page chimes when it rises
         self.feeding_id: int | None = None
+        # Presses on the scale (`_knocked`): what was resting on it, the
+        # press in hand, and how many have been counted.
+        self.calls = 0  # counts calls to come and mix; the page sounds each
+        self._called_at = 0.0
+        self.knocks = 0  # counts buttons pressed this way; the page ticks
+        self.save_asked = False  # the save was pressed on the scale
+        self._rest: float | None = None
+        self._press_since: float | None = None
+        self._press_peak = 0.0
+        self._presses = 0
+        self._press_ended = 0.0
 
         # Readings, after `_offset`: see `_take`.
         self.g: float | None = None
@@ -308,9 +341,17 @@ class Session:
             self._take(reading)
 
     def _take(self, r: Reading) -> None:
-        if self.step in (Step.SUMMARY, Step.SAVED):
+        if self.step is Step.SAVED:
             return
         now = r.at
+        if self.step is Step.SUMMARY:
+            # Nothing is weighed any more; the scale is only a button. The
+            # save itself needs the notebook, so it is asked for here and
+            # done by whoever brought the reading (`save_if_asked`).
+            if self._knocked(r.g, r.settled(now), now):
+                self._knock_done("save")
+                self.save_asked = True
+            return
         # A new connection means the scale was off. A scale zeroes itself as
         # it switches on, jar and all, so the first still reading after it is
         # taken to be the weight that was there before, and the difference
@@ -343,6 +384,7 @@ class Session:
             Step.WATER: self._fill,
             Step.MIX: self._mix,
             Step.FLOUR: self._fill,
+            Step.STIR: self._mix,
         }[self.step]
         handler(g, settled, now)
         if settled and not self.paused and self.step in _JAR_STEPS:
@@ -362,6 +404,59 @@ class Session:
         self._held_since = None
         self.paused = False
         self.note = None
+        if step in (Step.MIX, Step.STIR):
+            self.calls += 1
+            self._called_at = self._hub.now()
+        # A press belongs to the card it was made at.
+        self._rest, self._press_since, self._presses = None, None, 0
+
+    def _knocked(self, g: float, settled: bool, now: float) -> bool:
+        """True when the scale has just been pressed twice with a hand.
+
+        A press starts from a weight at rest, goes at least `PRESS_MIN_G`
+        over it and is back within `PRESS_MAX_S`. Anything else is not one,
+        and voids the count: a spoon left in the jar (too long), a stir
+        (too light), a jar lifted (the wrong way), something put down (it
+        stays). So the scale has to be left alone for a moment first, which
+        is what makes two presses deliberate.
+        """
+        if self._presses and self._press_since is None and now - self._press_ended > PRESS_GAP_S:
+            self._presses = 0
+        rest = self._rest
+        if rest is None:
+            self._press_since, self._presses = None, 0
+            if settled:
+                self._rest = g
+            return False
+        if g < rest - PRESS_BACK_G:
+            self._rest = None  # lifted, or something taken off
+            return False
+        if self._press_since is None:
+            if g > rest + PRESS_BACK_G:
+                self._press_since, self._press_peak = now, g
+            elif settled:
+                self._rest = g
+            return False
+        self._press_peak = max(self._press_peak, g)
+        if now - self._press_since > PRESS_MAX_S:
+            self._rest = None  # it stayed: put down, not pressed
+            return False
+        if g > rest + PRESS_BACK_G:
+            return False  # still down
+        self._press_since = None
+        if self._press_peak < rest + PRESS_MIN_G:
+            self._presses = 0  # a nudge, or a spoon
+            return False
+        self._presses += 1
+        self._press_ended = now
+        if self._presses < 2:
+            return False
+        self._presses = 0
+        return True
+
+    def _knock_done(self, action: str) -> None:
+        self.knocks += 1
+        self.log.setdefault("knocks", []).append(action)
 
     def _lifted(self, g: float) -> bool:
         self.paused = g < (self.empty_g or 0.0) - LIFT_MARGIN_G
@@ -566,12 +661,31 @@ class Session:
             self._base = g
             self._go(Step.FLOUR)
         else:
-            self._go(Step.SUMMARY)
+            self._go(Step.STIR)
 
     def _mix(self, g: float, settled: bool, now: float) -> None:
         # Stirring moves the weight about and may lift the jar: none of it
-        # means anything until Done.
+        # means anything until Done, or the scale pressed twice for it.
         self.paused = False
+        # A jar that is being stirred, or is off the scale in a hand, needs
+        # no telling. One sitting still is called for again.
+        if not settled or g < (self.empty_g or 0.0) - LIFT_MARGIN_G:
+            self._called_at = now
+        elif now - self._called_at >= CALL_EVERY_S:
+            self.calls += 1
+            self._called_at = now
+        if self._knocked(g, settled, now):
+            self._knock_done("done")
+            self._done()
+
+    def _done(self) -> None:
+        """Done, at either mix: on to the flour, or to what went in."""
+        if self.step is Step.STIR:
+            self._go(Step.SUMMARY)
+            return
+        self._base = None
+        self.flour_index = 0
+        self._go(Step.FLOUR)
 
     # --- buttons -----------------------------------------------------------
     def actions(self) -> list[str]:
@@ -587,7 +701,7 @@ class Session:
                 return ["accept_jar"]
             if self.step is Step.STARTER and self.note == "over" and self.settled:
                 return ["accept"]
-            if self.step is Step.MIX:
+            if self.step in (Step.MIX, Step.STIR):
                 return ["done"]
             if self.step in (Step.WATER, Step.FLOUR) and self.wrong is not None:
                 return ["use_anyway"]
@@ -622,9 +736,7 @@ class Session:
             elif action == "accept_jar":
                 self._take_clean_jar(self.g or 0.0)
             elif action == "done":
-                self._base = None
-                self.flour_index = 0
-                self._go(Step.FLOUR)
+                self._done()
             elif action == "scale_flour":
                 self.flours = scale_flours(
                     self.plan.flours,
@@ -809,6 +921,10 @@ class Session:
             "settled": self.settled,
             "buttons": buttons,
             "chime": self.chime,
+            # The button the scale is standing in for, said under it.
+            "knock": words.KNOCK.get(self.actions()[0]) if step in _KNOCK_STEPS else None,
+            "knocks": self.knocks,
+            "calls": self.calls,
             # Grams, for anything that reads this instead of a person.
             "target_g": target,
             "empty_g": self.empty_g,
@@ -917,6 +1033,19 @@ def cancel() -> None:
     """Stop the feed in progress. Nothing is saved."""
     with _guard:
         _drop()
+
+
+def save_if_asked(db: DbSession, *, now: datetime) -> Feeding | None:
+    """Save the feed if the scale was pressed for it. Called with each live
+    reading, by the one who has the notebook open; nearly always does nothing."""
+    session = current()
+    if session is None or not session.save_asked:
+        return None
+    session.save_asked = False
+    try:
+        return save(db, session, now=now)
+    except StationError:
+        return None
 
 
 def save(db: DbSession, session: Session, *, now: datetime) -> Feeding:

@@ -452,6 +452,9 @@ def take_live(session: Session, payload: dict[str, Any], hub: scale_live.Hub | N
         ):
             raise LineError('"g" must be a weight in grams.')
         hub.publish(float(grams), payload.get("stable") is True)
+        # The scale pressed twice at the end of a feed is its Save button,
+        # and this is the first place after it with the notebook open.
+        station.save_if_asked(session, now=utcnow())
         # The scale is listening: if its food menu is out of date, now is
         # when it can be told. Costs nothing when there is nothing to send.
         ingredient_service.sync_if_needed(session, hub)
@@ -492,4 +495,8 @@ def take_tag(session: Session, payload: dict[str, Any]) -> jar_ident.OnReader | 
     feed = station.current()
     if tapped and tag.kind == jar_ident.INGREDIENT and feed is not None:
         feed.on_ingredient(tag.ingredient_id, tag.ingredient_name, "tag")
+    if tapped and tag.kind == jar_ident.JAR and feed is None:
+        # A jar tapped at any other time is a jar asked after: the pages
+        # that are open go to it (GET /api/station/tap).
+        jar_ident.reader.tap(tag.jar_id)
     return tag

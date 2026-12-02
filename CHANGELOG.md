@@ -34,6 +34,21 @@ firmware.
   feed is in progress, and nothing is downloaded from the internet.
 - In a browser that can talk to USB (Chrome, Edge), the node can be
   connected from the page itself, for when Zakvaska runs in Docker.
+- **The feeding station can be followed by ear.** Switch on Tone and a
+  pour beeps like a parking sensor: higher and closer together as the weight
+  nears its target, three bells on it, a low slow beep past it. It goes
+  quiet when the weight stops moving.
+- **The flour gets stirred in.** A last step, Stir, comes after the flour
+  and before the summary. Both mixes call you with three notes when they
+  come up, and call again every twenty seconds while the jar just sits
+  there.
+- **Hands full of flour? Press the scale twice.** At the two mixes and at
+  the summary, two short presses on the scale are the button on the card:
+  Done, or Save. Two ticks say it was taken. Let the scale sit still for a
+  moment first.
+- **Save is the end of a feed.** Saving goes straight to the jar's page.
+- **A jar's tag opens its page.** Tap a jar on the reader when nothing is
+  being fed and the page on screen goes to that jar.
 
 ### Notes
 

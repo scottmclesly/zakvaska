@@ -13,7 +13,7 @@
 {% endblock %}
 {% block page_class %}station-page{% endblock %}
 {% block content %}
-<div class="station" id="station" data-mode="feed" data-chime="{{ '1' if chime else '0' }}">
+<div class="station" id="station" data-mode="feed" data-chime="{{ '1' if chime else '0' }}" data-tone="{{ '1' if tone else '0' }}">
   <header class="st-top">
     <form method="post" action="/station/cancel" id="st-leave">
       <button class="btn btn-secondary btn-small" type="submit" id="st-cancel">Cancel</button>
@@ -21,9 +21,16 @@
     <ol class="st-dots" aria-hidden="true">
       {%- for step in steps %}<li data-dot="{{ step }}"></li>{% endfor -%}
     </ol>
-    <button class="btn btn-secondary btn-small st-chime" type="button" id="st-chime"
-            aria-pressed="{{ 'true' if chime else 'false' }}"
-            title="A soft chime when a target is hit">Chime</button>
+    <div class="st-sounds">
+      {#- A browser makes no sound until the page has been touched once. -#}
+      <span class="st-locked" id="st-locked" hidden>Tap anywhere for sound</span>
+      <button class="btn btn-secondary btn-small st-chime" type="button" data-sound="tone"
+              aria-pressed="{{ 'true' if tone else 'false' }}"
+              title="A tone that climbs as the weight nears its target, and holds on it">Tone</button>
+      <button class="btn btn-secondary btn-small st-chime" type="button" data-sound="chime"
+              aria-pressed="{{ 'true' if chime else 'false' }}"
+              title="A soft chime when a target is hit">Chime</button>
+    </div>
   </header>
 
   <div class="st-stage">
@@ -41,6 +48,7 @@
       {#- The tips are hints (app/data/hints.py), shown with the step they
           belong to. -#}
       <ul class="st-tips" data-tips="mix" hidden>{% for tip in mix_hints %}<li>{{ tip }}</li>{% endfor %}</ul>
+      <ul class="st-tips" data-tips="stir" hidden>{% for tip in mix_hints %}<li>{{ tip }}</li>{% endfor %}</ul>
       <ul class="st-tips" data-tips="flour" hidden>{% for tip in flour_hints %}<li>{{ tip }}</li>{% endfor %}</ul>
     </section>
 
@@ -70,6 +78,8 @@
 
   <p class="st-note" id="st-note" role="status"></p>
   <div class="st-buttons" id="st-buttons"></div>
+  {#- At a step that only waits for its button, the scale is one too. -#}
+  <p class="st-knock" id="st-knock"></p>
 
   {#- Over everything when the scale stops sending: asleep, or waking. -#}
   <div class="st-link" id="st-link" hidden>

@@ -16,33 +16,123 @@
   var $ = function (id) { return document.getElementById(id); };
   var RING = 2 * Math.PI * 52;
   var lastChime = null;
+  var lastKnocks = null;
+  var lastCalls = null;
+  var dingedAt = -1e9;
+  var leaving = false;
   var lastButtons = "";
   var audio = null;
 
-  // --- the chime -------------------------------------------------------
-  // Two soft sine notes. A browser only lets a page make sound after it has
-  // been touched, so the context is made on the first tap of anything.
+  // --- sound ---------------------------------------------------------------
+  // A browser only lets a page make sound once it has been touched. Coming
+  // from the jar picker often counts, so it is tried straight away; where it
+  // does not, the page says a tap is needed and the first one of anything
+  // does it.
+  function sounds() { return root.dataset.chime === "1" || root.dataset.tone === "1"; }
+  function showLocked() {
+    show($("st-locked"), mode === "feed" && sounds() && (!audio || audio.state !== "running"));
+  }
   function wakeAudio() {
-    if (audio) { if (audio.state === "suspended") audio.resume(); return; }
-    var Ctx = window.AudioContext || window.webkitAudioContext;
-    if (Ctx) audio = new Ctx();
+    if (!audio) {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audio = new Ctx();
+      audio.addEventListener("statechange", showLocked);
+    }
+    if (audio.state === "suspended") audio.resume().then(showLocked, showLocked);
+    showLocked();
   }
   document.addEventListener("pointerdown", wakeAudio, { passive: true });
+  if (mode === "feed") wakeAudio();
 
-  function chime() {
-    if (root.dataset.chime !== "1" || !audio || audio.state !== "running") return;
-    [[660, 0], [880, 0.16]].forEach(function (note) {
+  // Soft sine notes: [frequency, seconds from now].
+  function notes(list, length) {
+    if (!audio || audio.state !== "running") return;
+    list.forEach(function (note) {
       var osc = audio.createOscillator(), gain = audio.createGain();
       var at = audio.currentTime + note[1];
       osc.type = "sine";
       osc.frequency.value = note[0];
       gain.gain.setValueAtTime(0.0001, at);
       gain.gain.exponentialRampToValueAtTime(0.18, at + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.5);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
       osc.connect(gain).connect(audio.destination);
       osc.start(at);
-      osc.stop(at + 0.55);
+      osc.stop(at + length + 0.05);
     });
+  }
+  // A target hit: two notes, rising. Not on top of the tone's own three.
+  function chime() {
+    if (root.dataset.chime !== "1" || performance.now() - dingedAt < 2500) return;
+    notes([[660, 0], [880, 0.16]], 0.5);
+  }
+  // Come and mix: three notes, a little after whatever marked the target.
+  // The server says when, and says it again for a jar left sitting.
+  function call() { if (sounds()) notes([[784, 0.7], [784, 0.86], [1047, 1.02]], 0.4); }
+  // The scale was pressed for a button: two quick ticks, so a baker who is
+  // not looking at the screen knows it was taken.
+  function tick() { if (sounds()) notes([[990, 0], [990, 0.11]], 0.09); }
+
+  // --- the tone ------------------------------------------------------------
+  // What a parking sensor does, for a pour. Beeps that climb an octave and
+  // crowd together as the weight nears its target, three bells on it
+  // (ding, ding, ding), and a low, slow beep past it. It is the ring on the page, for the ears: it
+  // sings the gauge the server sent and judges nothing itself. It stops a
+  // few seconds after the weight last moved, so a pause is quiet.
+  var QUIET_MS = 3500;
+  var voice = { osc: null, gain: null, timer: null, gauge: null, key: "", movedAt: 0, on: false };
+  function level(value, at, smooth) {
+    voice.gain.gain.cancelScheduledValues(at);
+    voice.gain.gain.setTargetAtTime(value, at, smooth);
+  }
+  function hush() {
+    if (voice.gain && audio) level(0, audio.currentTime, 0.02);
+  }
+  function pulse() {
+    voice.timer = null;
+    var gauge = voice.gauge;
+    var ready = root.dataset.tone === "1" && audio && audio.state === "running";
+    if (!gauge || !ready || performance.now() - voice.movedAt > QUIET_MS) { hush(); return; }
+    if (!voice.osc) {
+      voice.osc = audio.createOscillator();
+      voice.gain = audio.createGain();
+      voice.osc.type = "sine";
+      voice.gain.gain.value = 0;
+      voice.osc.connect(voice.gain).connect(audio.destination);
+      voice.osc.start();
+    }
+    var at = audio.currentTime, pitch, beep, gap;
+    if (gauge.zone === "on") {
+      hush();
+      if (!voice.on) {                             // once, as it arrives
+        voice.on = true;
+        dingedAt = performance.now();
+        notes([[1319, 0], [1319, 0.24], [1319, 0.48]], 0.42);
+      }
+      return;
+    }
+    voice.on = false;
+    if (gauge.zone === "over") {
+      pitch = 233; beep = 0.16; gap = 420;
+    } else {
+      var f = Math.min(Math.max(gauge.fraction, 0), 1);
+      pitch = 440 * Math.pow(2, f * 0.92);         // just short of the held note
+      beep = 0.055;
+      gap = 620 * Math.pow(0.16, f);               // 620 ms apart, down to 100
+    }
+    voice.osc.frequency.setValueAtTime(pitch, at);
+    level(0.14, at, 0.006);
+    voice.gain.gain.setTargetAtTime(0, at + beep, 0.012);
+    voice.timer = setTimeout(pulse, gap);
+  }
+  function sing(session) {
+    var gauge = session.gauge;
+    if (session.paused || session.blocked || !gauge || !(gauge.fraction > 0)) gauge = null;
+    var key = gauge ? gauge.zone + ":" + gauge.fraction : "";
+    if (key !== voice.key) { voice.key = key; voice.movedAt = performance.now(); }
+    voice.gauge = gauge;
+    if (!gauge) { clearTimeout(voice.timer); voice.timer = null; voice.on = false; hush(); }
+    else if (voice.timer === null) pulse();
   }
 
   // --- small helpers -----------------------------------------------------
@@ -124,7 +214,6 @@
   // --- the flow ------------------------------------------------------------
   function drawButtons(session) {
     var buttons = session.buttons.slice();
-    if (session.step === "saved") buttons = [{ id: "leave", label: "Back to " + session.jar }];
     var key = JSON.stringify(buttons);
     if (key === lastButtons) return;  // leave a button alone while a thumb is on it
     lastButtons = key;
@@ -136,7 +225,6 @@
       el.className = "btn st-button" + (i > 0 ? " btn-secondary" : "");
       el.textContent = button.label;
       el.addEventListener("click", function () {
-        if (button.id === "leave") { $("st-leave").submit(); return; }
         el.disabled = true;
         post("/station/press", { action: button.id }).then(function (payload) {
           if (payload) draw(payload); else el.disabled = false;
@@ -170,7 +258,14 @@
 
   function drawSession(session, scale) {
     var step = session.step;
-    var done = step === "summary" || step === "saved";
+    // Saved is the end: straight to the jar, whoever pressed Save, the
+    // screen or the scale. The form's answer is the jar's own page.
+    if (step === "saved") {
+      if (!leaving) { leaving = true; sing({}); $("st-leave").submit(); }
+      return;
+    }
+    var done = step === "summary";
+    var stirring = step === "mix" || step === "stir";
     root.dataset.step = step;
     root.dataset.paused = session.paused ? "1" : "0";
     text("st-jar", session.jar);
@@ -188,15 +283,15 @@
     }
 
     document.querySelectorAll("[data-art]").forEach(function (el) {
-      el.hidden = el.dataset.art !== (step === "saved" ? "summary" : step);
+      el.hidden = el.dataset.art !== step;
     });
     document.querySelectorAll("[data-tips]").forEach(function (el) {
       el.hidden = el.dataset.tips !== step || !el.children.length;
     });
     var seen = true;
     document.querySelectorAll("[data-dot]").forEach(function (dot) {
-      if (dot.dataset.dot === (step === "saved" ? "summary" : step)) {
-        dot.dataset.state = step === "saved" ? "done" : "here";
+      if (dot.dataset.dot === step) {
+        dot.dataset.state = "here";
         seen = false;
       } else {
         dot.dataset.state = seen ? "done" : "todo";
@@ -204,7 +299,7 @@
     });
 
     var meter = $("st-meter");
-    show(meter, !done && step !== "mix");
+    show(meter, !done && !stirring);
     var big = split(session.big);
     text("st-big", big[0]);
     text("st-unit", big[1]);
@@ -221,10 +316,10 @@
     show($("st-summary"), done);
     if (session.summary) drawSummary(session.summary);
     drawButtons(session);
-    text("st-cancel", step === "saved" ? "Close" : "Cancel");
+    text("st-knock", session.knock);
 
     // Asleep or waking only matters while a weight is being waited for.
-    var waiting = !done && step !== "mix" && scale.link !== "live";
+    var waiting = !done && !stirring && scale.link !== "live";
     show($("st-link"), waiting);
     if (waiting) {
       text("st-link-title", scale.title);
@@ -234,6 +329,11 @@
 
     if (lastChime !== null && session.chime > lastChime) chime();
     lastChime = session.chime;
+    if (lastKnocks !== null && session.knocks > lastKnocks) tick();
+    lastKnocks = session.knocks;
+    if (lastCalls !== null && session.calls > lastCalls) call();
+    lastCalls = session.calls;
+    sing(session);
   }
 
   function draw(payload) {
@@ -249,17 +349,20 @@
   var initial = $("station-initial");
   if (initial) { try { draw(JSON.parse(initial.textContent)); } catch (e) { /* the stream will */ } }
 
-  var toggle = $("st-chime");
-  if (toggle) {
+  // The two sounds, each with its own button: data-sound is "chime" or "tone".
+  document.querySelectorAll("[data-sound]").forEach(function (toggle) {
+    var which = toggle.dataset.sound;
     toggle.addEventListener("click", function () {
-      var on = root.dataset.chime !== "1";
-      root.dataset.chime = on ? "1" : "0";
+      var on = root.dataset[which] !== "1";
+      root.dataset[which] = on ? "1" : "0";
       toggle.setAttribute("aria-pressed", on ? "true" : "false");
       wakeAudio();
-      if (on) chime();
-      post("/station/chime", { on: on ? "1" : "0" });
+      // Say what was switched on: the chime, or the tone's run up to its note.
+      if (on && which === "chime") chime();
+      if (on && which === "tone") notes([[440, 0], [554, 0.09], [698, 0.18], [880, 0.27]], 0.12);
+      post("/station/" + which, { on: on ? "1" : "0" });
     });
-  }
+  });
 
   if (window.EventSource) {
     // The server ends each stream after a minute and the browser reconnects

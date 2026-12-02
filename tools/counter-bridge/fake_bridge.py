@@ -14,6 +14,7 @@ For trying the station, and for showing it, with no scale on the counter.
     python fake_bridge.py --hold discard        # stop acting once that step is up
     python fake_bridge.py --hold water --hold-after 1   # ... after the first part of the pour
     python fake_bridge.py --press               # also press Done and Save
+    python fake_bridge.py --knock               # ... by pressing the scale twice instead
     python fake_bridge.py --tap water=04aa01 --tap flour=04aa02   # tap ingredient tags
 
 Start it, then pick a jar on /station, either way (same jar or clean jar). Without --press, Mix's "Done" and the
@@ -158,7 +159,7 @@ class Baker:
                 self.flip = -getattr(self, "flip", 1)
                 scale.add(self.flip, over=0.2)
                 self.wait_until = scale.t + 0.5
-        elif name == "mix":
+        elif name in ("mix", "stir"):
             if self.once("spoon-in"):
                 scale.wobble_g = 5.0
                 scale.add(24.0, over=0.4)
@@ -167,11 +168,28 @@ class Baker:
                 scale.add(-25.0, over=0.4)
                 scale.wobble_g = 0.0
                 self.wait_until = scale.t + 1.5
+            elif args.knock:
+                self.knock()
             elif args.press and self.once("done"):
                 zk.press("done")
         elif name == "summary":
-            if args.press and self.once("save"):
+            if args.knock:
+                self.knock()
+            elif args.press and self.once("save"):
                 zk.press("save")
+
+    def knock(self) -> None:
+        """Press the scale twice, as a floury hand would for the button."""
+        scale, grams = self.scale, self.args.knock_g
+        # Left alone until it is at rest, then down and up, twice.
+        moves = (("rest", 0.0, 1.6), ("down-1", grams, 0.4), ("up-1", -grams, 0.5),
+                 ("down-2", grams, 0.4), ("up-2", -grams, 0.5))
+        for what, by, wait in moves:
+            if self.once(what):
+                if by:
+                    scale.add(by, over=0.1)
+                self.wait_until = scale.t + wait
+                return
 
 
 def main() -> None:
@@ -189,6 +207,9 @@ def main() -> None:
     ap.add_argument("--hold", help="stop acting when this step is reached (the scale keeps reading)")
     ap.add_argument("--hold-after", type=int, default=0, help="with --hold: do this many things in that step first")
     ap.add_argument("--press", action="store_true", help="press Done and Save as well")
+    ap.add_argument("--knock", action="store_true",
+                    help="press the scale twice for Done and Save, instead of the screen")
+    ap.add_argument("--knock-g", type=float, default=300.0, help="how hard a press on the scale is")
     ap.add_argument("--start-load", type=float, default=0.0, help="grams on the scale to begin with")
     ap.add_argument("--drift", type=float, default=0.0, help="what the empty scale wrongly reads")
     ap.add_argument("--tap", action="append", default=[], metavar="STEP=UID",
