@@ -17,7 +17,7 @@ from scale_sim import SimScale  # noqa: E402
 
 from app.services import scale_live, station  # noqa: E402
 from app.services.scale_live import Hub  # noqa: E402
-from app.services.station import FlourPlan, Plan, Step  # noqa: E402
+from app.services.station import FlourPlan, Phase, Plan, Step  # noqa: E402
 
 EMPTY = 412.0  # the jar, with its silicone base
 
@@ -48,9 +48,12 @@ class Rig:
                 self.scale.tare()
                 self.tares += 1
 
-    def until(self, session, step: Step, *, limit: float = 30.0) -> None:
+    def until(self, session, step: Step, *, limit: float = 30.0, phase: Phase = Phase.MEASURE) -> None:
+        """Run until `step` is up and its card has gone (or until it is at
+        `phase`): the step is being weighed, as a baker would see it."""
         waited = 0.0
-        while session.step is not step:
+        while session.step is not step or session.phase is not phase:
+            session.view(grams)  # a page is watching: cards time out by it too
             self.run(0.2)
             waited += 0.2
             assert waited < limit, f"still at {session.step} after {limit} s: {session.view(grams)}"
@@ -303,7 +306,7 @@ class TestClearingTheScale:
         rig.scale.zero = -4.0
         session = rig.session()
         rig.scale.tare = lambda: None              # a scale that will not listen
-        rig.run(8.0)
+        rig.run(11.0)                              # the card's 3 s, then 8 s of it
         assert session.step is Step.CLEAR
         assert session.log["tares"] == 3           # every 3 s, not every reading
 
@@ -360,7 +363,7 @@ class TestDiscarding:
         rig.until(session, Step.JAR_ON)
         rig.scale.put(EMPTY + 180.0)
         rig.until(session, Step.DISCARD)
-        assert session.view(grams)["gauge"] == {"fraction": 0.0, "zone": "under"}
+        assert session.view(grams)["gauge"] == {"fraction": 0.0, "zone": "under", "near": False}
         rig.scale.put(EMPTY + 105.0)
         rig.run(1.0)
         assert session.view(grams)["gauge"]["fraction"] == 0.5
@@ -386,7 +389,7 @@ class TestPouring:
         rig.scale.add(112.0, over=2.0)
         rig.until(session, Step.MIX)
         session.press("done")
-        rig.run(1.5)
+        rig.until(session, Step.FLOUR)
         view = session.view(grams)
         assert view["note"] == "The water went over. Scale the flour to keep the ratio?"
         assert [b["label"] for b in view["buttons"]] == ["Scale flour to 112 g", "Keep 100 g"]
@@ -405,7 +408,7 @@ class TestPouring:
         rig.scale.add(112.0, over=2.0)
         rig.until(session, Step.MIX)
         session.press("done")
-        rig.run(1.5)
+        rig.until(session, Step.FLOUR)
         session.press("keep_flour")
         assert session.actions() == []
         rig.scale.add(100.0, over=3.0)
@@ -421,12 +424,13 @@ class TestPouring:
         rig.scale.add(100.0, over=2.0)
         rig.until(session, Step.MIX)
         session.press("done")
-        rig.run(1.5)
+        rig.until(session, Step.FLOUR)
         view = session.view(grams)
         assert view["name"] == "Flour 1 of 2" and "whole rye" in view["lead"]
         rig.scale.add(70.0, over=2.0)
-        rig.run(4.0)
+        rig.run(4.4)                               # poured, still, then held a second
         assert session.step is Step.FLOUR and session.flour_index == 1
+        rig.until(session, Step.FLOUR)
         view = session.view(grams)
         assert view["name"] == "Flour 2 of 2" and "bread flour" in view["lead"]
         assert view["big"] == "0 g"
@@ -801,3 +805,288 @@ class TestReadingsThatArriveTogether:
         hub = Hub(clock=lambda: 50.0)
         hub.publish(800.0, False)
         assert hub.publish(801.0, False) is None
+
+
+# --- seen from across the counter: the card, the step, the tick ---------------
+
+
+def at_banner(rig: Rig, session: station.Session, step: Step) -> None:
+    rig.until(session, step, phase=Phase.BANNER)
+
+
+class TestTheUpNextCard:
+    def test_a_feed_opens_on_the_first_steps_card(self):
+        rig = Rig()
+        session = rig.session()
+        view = session.view(grams)
+        assert view["step"] == "clear" and view["phase"] == "banner"
+        assert view["banners"] == 1 and view["banner"]["name"] == "Clear the scale"
+
+    def test_the_card_stays_its_time_even_on_a_still_scale(self):
+        rig = Rig()
+        rig.scale.put(EMPTY + 180.0)
+        session = rig.session()
+        rig.scale.lift()
+        rig.run(2.8)                       # empty and still long before 3 s
+        assert session.phase is Phase.BANNER
+        rig.run(0.6)
+        assert session.phase is Phase.MEASURE
+
+    def test_then_waits_for_the_scale_to_be_still(self):
+        rig = Rig()
+        session = rig.session()
+        rig.until(session, Step.JAR_ON)
+        rig.scale.put(EMPTY + 180.0, over=0.4)
+        rig.until(session, Step.DISCARD, phase=Phase.BANNER)
+        assert session.view(grams)["banner"] == {
+            "name": "Discard", "amount": "keep 30 g", "lead": "Take starter out until 30 g is left.",
+            "say": "Discard. Keep 30 grams.", "art": "discard", "part": None,
+        }
+        rig.run(2.0)
+        rig.scale.put(EMPTY + 120.0, over=4.0)   # the jar in a hand, spooning, past 3 s
+        rig.run(3.0)
+        assert session.phase is Phase.BANNER     # time is up, but it is moving
+        rig.run(2.5)
+        assert session.phase is Phase.MEASURE    # still now
+
+    def test_nothing_is_judged_while_the_card_is_up(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.MIX, phase=Phase.DONE)
+        rig.scale.add(10.0)                      # whatever happens under the tick
+        at_banner(rig, session, Step.MIX)
+        assert session.actions() == []           # the card is the button, not Done
+        rig.until(session, Step.MIX)
+        assert session.actions() == ["done"]
+
+    def test_a_tap_on_the_card_goes_straight_on(self):
+        rig = Rig()
+        session = rig.session()
+        session.press("next")
+        assert session.phase is Phase.MEASURE and session.banners == 1
+        session.press("next")                    # a second tap does nothing
+        assert session.phase is Phase.MEASURE
+
+    def test_a_card_moves_on_without_a_new_reading(self):
+        """A still scale may say nothing new: the page watching is enough."""
+        rig = Rig()
+        session = rig.session()
+        rig.scale.lift()
+        rig.run(1.0)
+        rig.t += 5.0                             # no readings, but time passes
+        rig.hub.publish(0.0, True)
+        rig.t += 0.1
+        session.view(grams)
+        assert session.phase is Phase.MEASURE
+
+    def test_the_cards_time_is_a_setting_within_limits(self):
+        hub = Hub(clock=lambda: 0.0)
+        plan = Plan(30.0, 100.0, (FlourPlan("whole rye", 100.0),))
+        make = lambda s: station.Session(jar_id=1, jar_name="J", empty_g=EMPTY, plan=plan, hub=hub, banner_s=s)
+        assert make(5.0).banner_s == 5.0
+        assert make(0.5).banner_s == station.BANNER_MIN_S
+        assert make(60.0).banner_s == station.BANNER_MAX_S
+
+    def test_each_step_of_a_feed_has_its_card_and_says_it(self):
+        rig = Rig()
+        plan = Plan(30.0, 50.0, (FlourPlan("whole rye", 40.0), FlourPlan("bread flour", 10.0)))
+        session = rig.session(plan)
+        said = []
+        def card():
+            view = session.view(grams)
+            said.append((view["step"], view["banner"]["say"]))
+        card()
+        rig.until(session, Step.JAR_ON, phase=Phase.BANNER); card()
+        rig.scale.put(EMPTY + 30.0)
+        rig.until(session, Step.WATER, phase=Phase.BANNER); card()
+        rig.scale.add(50.0)
+        rig.until(session, Step.MIX, phase=Phase.BANNER); card()
+        rig.until(session, Step.MIX)
+        session.press("done")
+        at_banner(rig, session, Step.FLOUR); card()
+        rig.until(session, Step.FLOUR)
+        rig.scale.add(40.0)
+        rig.until(session, Step.FLOUR, phase=Phase.DONE)
+        at_banner(rig, session, Step.FLOUR); card()
+        assert session.view(grams)["banner"]["part"] == "flour 2 of 2"
+        rig.until(session, Step.FLOUR)
+        rig.scale.add(10.0)
+        at_banner(rig, session, Step.STIR); card()
+        assert said == [
+            ("clear", "Clear the scale. Take everything off. It zeroes itself."),
+            ("jar_on", "Jar on. Put Old Rye on the scale, base on, cover off."),
+            ("water", "Water. 50 grams."),
+            ("mix", "Mix. Dissolve the starter into the water."),
+            ("flour", "Whole rye. 40 grams."),
+            ("flour", "Bread flour. 10 grams."),
+            ("stir", "Stir. Mix the flour in until none of it is dry."),
+        ]
+        # The discard was already at what is kept: it went by on its own
+        # card and tick, never skipped.
+        assert session.banners == 8
+
+
+class TestTheTick:
+    def test_on_target_and_still_is_ticked_then_the_next_card(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        dones = session.dones
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.MIX, phase=Phase.DONE)
+        assert session.dones == dones + 1
+        view = session.view(grams)
+        assert view["finished"]["name"] == "Water" and view["finished"]["amount"] == "100 g"
+        assert view["finished"]["zone"] == "on" and view["finished"]["words"] == "On target"
+        assert view["finished"]["colour"] == station.words.COLOURS["water"]
+        started = rig.t
+        at_banner(rig, session, Step.MIX)
+        assert 0.8 <= rig.t - started <= 1.4     # up about a second
+        assert session.view(grams)["finished"] is None
+
+    def test_overshoot_is_ticked_as_over(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(108.0, over=2.0)
+        rig.run(2.4)
+        assert session.view(grams)["gauge"]["zone"] == "over"
+        rig.until(session, Step.MIX, phase=Phase.DONE)
+        finished = session.view(grams)["finished"]
+        assert finished["zone"] == "over" and finished["words"] == "Over by 8 g"
+
+    def test_a_tap_on_the_tick_goes_to_the_next_card(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.MIX, phase=Phase.DONE)
+        banners = session.banners
+        session.press("next")
+        assert session.phase is Phase.BANNER and session.banners == banners + 1
+
+    def test_mixing_is_not_ticked_it_goes_to_the_flours_card(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.MIX)
+        dones = session.dones
+        session.press("done")
+        assert session.step is Step.FLOUR and session.phase is Phase.BANNER
+        assert session.dones == dones
+
+    def test_the_last_stir_goes_straight_to_the_summary(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.MIX)
+        session.press("done")
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.STIR)
+        session.press("done")
+        assert session.step is Step.SUMMARY and session.phase is Phase.MEASURE
+
+
+class TestTheMeasuringView:
+    def test_the_band_is_the_ingredient_and_what_is_left_is_big(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(91.0, over=1.0)
+        rig.run(2.0)
+        view = session.view(grams)
+        assert view["look"]["name"] == "Water"
+        assert view["togo"] == "+9 g to go"
+        assert view["gauge"]["near"] is True     # 91 of 100: the tone hurries
+
+    def test_far_from_the_target_is_not_near(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(50.0, over=1.0)
+        rig.run(2.0)
+        assert session.view(grams)["gauge"]["near"] is False
+
+
+class TestColours:
+    def test_each_kind_has_its_own(self):
+        kinds = [station.kind_of("Water", "water"), station.kind_of("whole rye"),
+                 station.kind_of("Bread flour", "flour"), station.kind_of("Whole wheat flour", "flour"),
+                 station.kind_of("Starter", "levain"), station.kind_of("Salt", "salt")]
+        assert kinds == ["water", "rye", "wheat", "wholewheat", "starter", "salt"]
+        colours = [station.words.COLOURS[k] for k in kinds]
+        assert len(set(colours)) == len(colours)
+
+    def test_a_supplies_colour_wins(self):
+        assert station.look_of("Rye", "rye", "#AA0000")["colour"] == "#aa0000"
+        assert station.look_of("Rye", "rye", "red")["colour"] == station.words.COLOURS["rye"]
+
+    def test_the_text_on_it_reads(self):
+        assert station.ink_for("#e0a91f") == "#1d1610"     # dark on gold
+        assert station.ink_for(station.words.COLOURS["rye"]) == "#ffffff"
+        assert station.ink_for(station.words.COLOURS["water"]) == "#ffffff"
+
+    def test_the_flours_own_colour_is_used_by_its_ingredient(self):
+        rig = Rig()
+        plan = Plan(30.0, 100.0, (FlourPlan("whole rye", 100.0, station.Expected(7, "Whole rye")),))
+        session = station.Session(jar_id=1, jar_name="Old Rye", empty_g=EMPTY, plan=plan,
+                                  hub=rig.hub, colours={7: "#123456"})
+        session.step = Step.FLOUR
+        assert session.view(grams)["look"]["colour"] == "#123456"
+
+
+class TestSayingIt:
+    def test_weights_are_said_in_words(self):
+        assert station.say_weight("50 g") == "50 grams"
+        assert station.say_weight("1 g") == "1 gram"
+        assert station.say_weight("1 lb 2 oz") == "1 pound 2 ounces"
+        assert station.say_weight("1.8 oz") == "1.8 ounces"
+
+
+class TestFlourStraightAfterTheMix:
+    def test_flour_poured_while_its_card_is_up_is_counted(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.MIX)
+        rig.run(1.4)                             # at rest after mixing
+        session.press("done")
+        rig.scale.add(100.0, over=2.0)           # no pause: the card is still up
+        rig.until(session, Step.STIR)
+        assert session.flour_g == [100.0]
+
+    def test_the_spoon_taken_out_under_the_card_is_not_flour(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.MIX)
+        rig.scale.add(25.0)                      # the spoon left in
+        rig.run(2.0)
+        session.press("done")
+        rig.scale.add(-27.0)                     # out, with 2 g of starter on it
+        rig.run(2.0)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.STIR)
+        assert session.flour_g == [100.0]
+
+    def test_a_jar_lifted_under_the_card_does_not_move_the_start(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.MIX)
+        rig.run(1.4)
+        session.press("done")
+        rig.scale.lift()
+        rig.run(2.0)
+        rig.scale.put(EMPTY + 130.0, over=0.4)
+        rig.run(2.0)
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.STIR)
+        assert session.flour_g == [100.0]

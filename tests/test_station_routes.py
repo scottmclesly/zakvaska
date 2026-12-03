@@ -98,12 +98,13 @@ class Counter:
     def step(self) -> str:
         return self.client.get("/api/station/state").json()["session"]["step"]
 
-    def until(self, step: str, limit: float = 30.0) -> None:
+    def until(self, step: str, limit: float = 30.0, phase: str = "measure") -> None:
+        """Run until `step` is up and its "up next" card has gone."""
         waited = 0.0
-        while self.step() != step:
+        while (self.view()["step"], self.view()["phase"]) != (step, phase):
             self.run(0.2)
             waited += 0.2
-            assert waited < limit, f"still at {self.step()}"
+            assert waited < limit, f"still at {self.step()} ({self.view()['phase']})"
 
     def press(self, action: str):
         return self.client.post("/station/press", data={"action": action})
