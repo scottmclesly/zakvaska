@@ -7,6 +7,26 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.12.1] - 2026-12-02
+
+A jar's feeds stay on their usual times.
+
+### Fixed
+
+- **A feed logged twice no longer pushes the schedule out.** A second feed
+  straight after the first was taken for the next feed come a day early,
+  and every feed after it pushed the plan another day on, until the jar
+  dropped off "The next while" and stopped being reminded. A feed nearer
+  the last slot than the next one is now an extra feed and leaves the
+  times alone.
+
+### Changed
+
+- **Phone notifications are on Settings → Devices**, with the phones,
+  instead of Connections.
+- **The scale line is gone from the home page.** The weight is on the
+  feeding station.
+
 ## [1.12.0] - 2026-12-02
 
 The feeding station, read from across the counter.
