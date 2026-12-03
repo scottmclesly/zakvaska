@@ -44,6 +44,8 @@ ESPTOOL_ONLY = [
 ESPTOOL_HOLDS = {
     "esptool", "esp_pylib", "click", "intelhex", "markdown_it", "mdurl",
     "pygments", "rich", "rich_click", "serial", "typing_extensions",
+    # click needs it on Windows only, to colour a console.
+    "colorama",
 }
 
 #: The same packages where the name on the folder is not the module's.
@@ -103,9 +105,25 @@ def strangers(tool: Path) -> list[str]:
             if m not in sys.stdlib_module_names and not m.startswith("_")}
     inside = tool / "_internal"
     for path in inside.rglob("*"):
-        if path.suffix in (".so", ".pyd") and "lib-dynload" not in path.parts:
-            ours.add(path.relative_to(inside).parts[0].split(".")[0])
+        owner = compiled_owner(path.relative_to(inside))
+        if owner:
+            ours.add(owner)
     return sorted(ours - ESPTOOL_HOLDS)
+
+
+def compiled_owner(path: Path) -> str | None:
+    """The package a compiled library in the program came with, or None
+    when it is not a compiled library or it is Python's own.
+
+    Python's own sit in `lib-dynload` on macOS and Linux, but loose beside
+    everything else on Windows (`_ssl.pyd`, `select.pyd`), so they are known
+    by name too, the same rule the modules go by."""
+    if path.suffix not in (".so", ".pyd") or "lib-dynload" in path.parts:
+        return None
+    top = path.parts[0].split(".")[0]
+    if len(path.parts) == 1 and (top in sys.stdlib_module_names or top.startswith("_")):
+        return None
+    return top
 
 
 def main() -> int:
