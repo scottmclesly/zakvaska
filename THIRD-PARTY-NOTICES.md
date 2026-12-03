@@ -89,6 +89,7 @@ release:
 |---|---|
 | cffi | MIT-0 |
 | click | BSD-3-Clause |
+| colorama | BSD-3-Clause |
 | cryptography | Apache-2.0 or BSD-3-Clause |
 | esp-pylib | Apache-2.0 |
 | intelhex | BSD |
@@ -110,7 +111,7 @@ That is everything the esptool package says it needs, and in Docker all of
 it is installed. The desktop app's esptool program is smaller: it holds the
 `esptool` command and what that uses (click, esp-pylib, intelhex,
 markdown-it-py, mdurl, Pygments, pyserial, rich, rich-click,
-typing-extensions). cffi, cryptography, pycparser, PyYAML and reedsolo are
+typing-extensions, and on Windows colorama, which click uses there). cffi, cryptography, pycparser, PyYAML and reedsolo are
 for `espefuse` and `espsecure`, two other commands that come in the same
 package, which the desktop app does not carry and Zakvaska never runs. The
 build stops if anything not on this list is found inside the program.

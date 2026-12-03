@@ -164,6 +164,18 @@ class TestEsptoolStaysApart:
         spec = (ROOT / "desktop/esptool-tool.spec").read_text(encoding="utf-8")
         assert '"PIL", "websockets"' in spec
 
+    def test_pythons_own_compiled_modules_need_no_notice_on_any_platform(self):
+        """Windows puts them loose beside everything else, not in lib-dynload;
+        that stopped the 1.12.1 Windows build with "_ssl" and the rest."""
+        owner = _load("desktop/build_server.py").compiled_owner
+        for own in ("_ssl.pyd", "select.pyd", "unicodedata.pyd", "_wmi.pyd",
+                    "lib-dynload/_ssl.cpython-312-darwin.so"):
+            assert owner(Path(own)) is None, own
+        assert owner(Path("python312.dll")) is None
+        # A library that came with a package is still that package's.
+        assert owner(Path("yaml/_yaml.cp312-win_amd64.pyd")) == "yaml"
+        assert owner(Path("charset_normalizer/md.cpython-312-darwin.so")) == "charset_normalizer"
+
     def test_it_is_a_program_of_its_own_and_the_app_ships_both(self):
         spec = (ROOT / "desktop/esptool-tool.spec").read_text(encoding="utf-8")
         assert '"__main__.py"' in spec and 'name="esptool"' in spec
