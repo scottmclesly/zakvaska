@@ -373,6 +373,55 @@ def test_keeping_usual_times_survives_a_second_late_feed(session):
     assert made.next_feed_at.hour in (8, 20)
 
 
+def test_a_feed_logged_twice_does_not_push_the_schedule_a_day_out(session):
+    """The same feed saved twice: the second is an extra feed, not the next
+    slot's feed come 22 hours early."""
+    jar = _jar(session, feeds_per_day=1)
+    _feed(session, jar, at=_utc(1, 8))
+    jar.schedule_anchor_utc = _utc(2, 0)
+
+    for fed_at in (_utc(2, 1), _utc(2, 1, 1)):
+        late = plan.feed_against_plan(session, jar, fed_at=fed_at, now=fed_at)
+        if late is not None and late.is_off_plan:
+            plan.keep_usual_times(session, jar, late=late)
+        _feed(session, jar, at=fed_at)
+
+    made = plan.jar_plan(session, jar, now=_utc(2, 2), until=_utc(5))
+    assert made.next_feed_at == _utc(3, 0)
+
+
+def test_an_extra_feed_is_neither_early_nor_late(session):
+    jar = _jar(session, feeds_per_day=1)
+    _feed(session, jar, at=_utc(1, 20))
+
+    extra = plan.feed_against_plan(
+        session, jar, fed_at=_utc(1, 21), now=_utc(1, 21)
+    )
+
+    assert extra.planned_at == _utc(2, 20)
+    assert extra.is_extra
+    assert not extra.is_early
+    assert not extra.is_off_plan
+
+
+def test_daily_feeds_after_an_extra_one_stay_on_the_evening_slot(session):
+    """What happened to a real jar: one feed saved twice, then a feed each
+    evening an hour or two late. Every reminder must still come at 00:00."""
+    jar = _jar(session, feeds_per_day=1)
+    _feed(session, jar, at=_utc(1, 0))
+    jar.schedule_anchor_utc = _utc(2, 0)
+
+    feeds = [_utc(2, 2), _utc(2, 2, 1), _utc(3, 1, 30), _utc(4, 2)]
+    for fed_at in feeds:
+        late = plan.feed_against_plan(session, jar, fed_at=fed_at, now=fed_at)
+        if late is not None and late.is_off_plan:
+            plan.keep_usual_times(session, jar, late=late)
+        _feed(session, jar, at=fed_at)
+
+    made = plan.jar_plan(session, jar, now=_utc(4, 3), until=_utc(7))
+    assert made.next_feed_at == _utc(5, 0)
+
+
 # --- The rise a feed set off --------------------------------------------
 
 

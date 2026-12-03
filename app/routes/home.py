@@ -15,7 +15,6 @@ from app.services import (
     jars as jar_service,
     plan as plan_service,
     box as box_service,
-    scale as scale_service,
 )
 from app.templates_env import render
 
@@ -64,8 +63,6 @@ def home(request: Request, ctx: Ctx) -> HTMLResponse:
             "ribbon": feeding_ribbon,
             "plans": plans,
             "underway": underway,
-            # The scale's last word, once it has said anything at all.
-            "scale": scale_service.latest_weight(ctx.session),
             # The proofing box, once it has ever reported.
             "box_seen": bool(box_service.probes(ctx.session)) or box_service.latest_frame(ctx.session) is not None,
             "box_air_c": getattr(box_live.air(ctx.now), "value", None),
