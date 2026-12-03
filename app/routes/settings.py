@@ -1,5 +1,5 @@
 """Settings: display units, the feeding rhythm, when the baker is busy, and
-phone notifications.
+the forms for phone notifications (whose section is on the Devices tab).
 
 Everything here is set on the page itself. The two display units used to be
 chips in the top bar that stepped to the next value on each tap; they are
@@ -29,13 +29,13 @@ from app.models.setting import (
     PREHEAT_POT_CHOICES,
     RIBBON_SPAN_CHOICES,
 )
+from app.routes import devices as devices_routes
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.services import busy as busy_service
 from app import lan as lan_service
 from app.services import measures
 from app.services import push as push_service
-from app.services import qr
 from app.services import settings_store
 from app.services import station as station_service
 from app.services.units import temp_in, temp_to_celsius
@@ -53,37 +53,9 @@ def _see_other(url: str = "/settings") -> RedirectResponse:
 # --- The page -----------------------------------------------------------
 
 
-def _push_context(ctx: ViewContext) -> dict:
-    """What the phone section shows. The token is not in it: the page says
-    only whether one is saved."""
-    cfg = push_service.config(ctx.session)
-    # The QR holds the plain https address. An iPhone's camera reads an
-    # `ntfy://` address as "No data"; only Android's ntfy app answers to it.
-    grid = qr.matrix(cfg.publish_url) if cfg.topic else None
-    path, side = qr.svg_path(grid) if grid else ("", 0)
-    return {
-        "enabled": cfg.enabled,
-        "server": cfg.server,
-        "topic": cfg.topic,
-        # Offered, not saved: nothing is written by looking at the page.
-        "suggested_topic": "" if cfg.topic else push_service.suggest_topic(),
-        "has_token": cfg.has_token,
-        "base_url": cfg.base_url,
-        "app_link": cfg.app_link if cfg.topic else "",
-        # The ntfy app has to be told the server only when it is not its own.
-        "own_server": cfg.server != push_service.DEFAULT_SERVER,
-        "web_link": cfg.publish_url if cfg.topic else "",
-        "qr_path": path,
-        "qr_side": side,
-        "failure": push_service.last_failure(ctx.session),
-    }
-
-
 def _page_context(ctx: ViewContext, errors: list[str] | None = None) -> dict:
     session = ctx.session
     return {
-        "push": _push_context(ctx),
-        "push_test": None,
         # Whether the app answers the network, and on which port.
         "lan": lan_service.status(session),
         "title": "Settings",
@@ -131,7 +103,7 @@ def settings_page(request: Request, ctx: Ctx) -> HTMLResponse:
 
 @router.get("/connections", response_class=HTMLResponse)
 def connections_page(request: Request, ctx: Ctx) -> HTMLResponse:
-    """The phone, the network door and the counter node: its own tab."""
+    """The network door and the counter node: its own tab."""
     return render(
         request=request, ctx=ctx, name="settings/connections.html",
         context=_page_context(ctx),
@@ -405,10 +377,7 @@ def save_push(
         errors.append("Phone notifications need a topic to be sent to.")
 
     if errors:
-        return render(
-            request=request, ctx=ctx, name="settings/connections.html",
-            context=_page_context(ctx, errors), status_code=400,
-        )
+        return devices_routes.page(request, ctx, errors=errors, status_code=400)
 
     if f.checkbox(clear_token):
         cleaned["push_token"] = ""
@@ -418,7 +387,7 @@ def save_push(
     for key, value in cleaned.items():
         settings_store.set_setting(ctx.session, key, value)
     ctx.session.commit()
-    return _see_other("/settings/connections#phone")
+    return _see_other("/settings/devices#phone")
 
 
 @router.post("/push/test", response_class=HTMLResponse)
@@ -442,11 +411,7 @@ def test_push(request: Request, ctx: Ctx) -> HTMLResponse:
             request=request, ctx=ctx, name="settings/push_test.html",
             context={"push_test": outcome},
         )
-    context = _page_context(ctx)
-    context["push_test"] = outcome
-    return render(
-        request=request, ctx=ctx, name="settings/connections.html", context=context,
-    )
+    return devices_routes.page(request, ctx, push_test=outcome)
 
 
 # --- Busy blocks --------------------------------------------------------

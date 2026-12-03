@@ -274,7 +274,7 @@ phone, wherever it is, through [ntfy](https://ntfy.sh). It is off until you
 switch it on, and it is the only time zakvaska itself sends anything out.
 
 1. Install the **ntfy** app on the phone (App Store, Google Play or F-Droid).
-2. Open **Settings → Phone notifications**. A long random topic is already
+2. Open **Settings → Devices → Phone notifications**. A long random topic is already
    filled in; press **Save phone notifications**.
 3. In the ntfy app tap **+** and type or paste the topic name shown on the
    page: the name alone, not an address. (For a server of your own, turn on

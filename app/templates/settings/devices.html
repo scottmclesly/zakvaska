@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{#- Settings → Devices: which phones may open the notebook, and pairing one.
+{#- Settings → Devices: which phones may open the notebook, pairing one,
+    and the notifications sent to a phone.
     Reached only on the computer the notebook runs on; the network listener
     never serves it (app/lan.py, LOCAL_ONLY). -#}
 {% block content %}
@@ -89,5 +90,7 @@
     {% endif %}
   </section>
   {% endif %}
+
+  {% include "settings/push_section.html" %}
 </div>
 {% endblock %}

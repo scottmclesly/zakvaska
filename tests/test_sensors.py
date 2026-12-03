@@ -9,7 +9,6 @@ from sqlalchemy import select
 
 from app.models import ScaleEvent
 from app.models.base import utcnow
-from app.services import measures
 from app.services import scale as scale_service
 
 URL = "/api/sensors/scale"
@@ -173,32 +172,13 @@ def timezone_minus_four():
 
 
 class TestHomeLine:
-    def test_no_line_before_the_first_reading(self, client):
-        assert "Scale:" not in client.get("/").text
-
-    def test_a_tare_alone_draws_no_line(self, client):
-        client.post(URL, json={"type": "tare"})
-
-        assert "Scale:" not in client.get("/").text
-
-    def test_the_line_appears_with_a_reading(self, client, session):
-        scale_service.record(
-            session,
-            {"type": "weight", "g": 518.0},
-            now=utcnow() - timedelta(minutes=2, seconds=5),
-        )
+    def test_the_home_page_never_shows_the_scale(self, client, session):
+        """The weight lives on the feeding station; the home page has no line
+        for it, reading or not."""
+        scale_service.record(session, {"type": "weight", "g": 518.0}, now=utcnow())
 
         page = client.get("/").text
 
-        assert 'id="scale-latest"' in page
-        assert "Scale: 518 g · 2m ago" in page
+        assert 'id="scale-latest"' not in page
+        assert "Scale:" not in page
 
-    def test_the_line_follows_the_weight_setting(self, client, session):
-        client.post(URL, json={"type": "weight", "g": 453.6})
-        assert "Scale: 453.6 g" in client.get("/").text
-        client.post(
-            "/settings/units",
-            data={"weight_unit": measures.US_WEIGHT, "temp_unit": "F"},
-        )
-
-        assert "Scale: 1 lb" in client.get("/").text

@@ -466,6 +466,9 @@ class LateFeed:
 
     planned_at: datetime
     fed_at: datetime
+    #: The jar's cycle. A feed more than half of it before the slot is not
+    #: that slot's feed at all, early or otherwise: see `is_extra`.
+    cycle_h: float | None = None
 
     @property
     def late_by(self) -> timedelta:
@@ -480,8 +483,23 @@ class LateFeed:
         return self.hours_late > LATE_GRACE_H
 
     @property
+    def is_extra(self) -> bool:
+        """A feed nearer the slot already filled than the one owed: a second
+        feed straight after the first, or one logged twice.
+
+        It must not be taken for the owed slot's feed come early. Keeping the
+        usual times would then put the anchor a whole cycle on, the next
+        ordinary feed would look a cycle early against *that*, and each feed
+        after it would push the schedule another day out: the jar would
+        never be reminded again.
+        """
+        if not self.cycle_h:
+            return False
+        return -self.hours_late > self.cycle_h / 2
+
+    @property
     def is_early(self) -> bool:
-        return self.hours_late < -LATE_GRACE_H
+        return self.hours_late < -LATE_GRACE_H and not self.is_extra
 
     @property
     def is_off_plan(self) -> bool:
@@ -508,7 +526,7 @@ def feed_against_plan(
     planned = made.next_feed_at
     if planned is None:
         return None
-    return LateFeed(planned_at=planned, fed_at=fed_at)
+    return LateFeed(planned_at=planned, fed_at=fed_at, cycle_h=made.cycle_h)
 
 
 def keep_usual_times(
