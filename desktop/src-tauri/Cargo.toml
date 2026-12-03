@@ -2,7 +2,7 @@
 name = "zakvaska-desktop"
 # The one place the desktop app's version is written. tests/test_release.py
 # holds it equal to app.__version__ and the top of CHANGELOG.md.
-version = "1.11.0"
+version = "1.12.0"
 description = "A lab notebook for sourdough starters and bakes"
 authors = ["Scott McLeslie"]
 license = "MIT"

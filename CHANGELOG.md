@@ -7,6 +7,54 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.12.0] - 2026-12-02
+
+The feeding station, read from across the counter.
+
+### New
+
+- **"Up next" before every step.** Each step of a feed opens on a card that
+  fills the screen: the ingredient's name as the biggest thing on it, the
+  amount under it, its drawing, and "step 4 of 8". It stays at least three
+  seconds (2 to 8 on Settings → Feeding station), then until the scale is
+  still, so it never moves on while the jar is in your hand. Tap it to go
+  on at once.
+- **Every ingredient has its colour.** Water is blue, white and bread flours
+  gold, whole wheat a darker brown-gold, rye the brown of a Borodinsky
+  crust, the starter plum. Give a product its own colour on its Supplies
+  page. The card, the band over the step, and the ring all wear it, so you
+  know what to reach for before you can read the name.
+- **The step keeps its name big.** While you pour, a band across the top
+  holds the ingredient's name (never smaller than a third of the gram
+  readout), the ring fills in its colour, and what is left is written large:
+  "+23 g to go".
+- **A tick when it is right.** On target and still for a second: a held
+  tone, a green tick for about a second, then the next card. Over, and the
+  tick is orange and says by how much.
+- **A voice.** A new Voice button says each card out loud: "Whole rye. 40
+  grams." It is on whenever the tone is, until you switch it yourself.
+- **Sounds that say what happened.** A new card rises in two notes; the
+  weight beeps as it goes in and ticks faster over the last tenth; a held
+  tone on target; a low buzz past it. Switching the tone on plays it at
+  once, so you know it works before you start.
+
+### Fixed
+
+- **The tone was silent** in the desktop app and on an iPhone. Their
+  browser engine only lets a page make a sound once that page itself has
+  been tapped, and a feed run from the scale never touches the screen. A
+  feed with any sound on now starts with one "Tap to start", which turns
+  on the sound and the voice. On an iPhone it plays past the ringer switch
+  where iOS allows (17 and later); on older ones it says once that a phone
+  on silent mutes it.
+- Flour poured straight after pressing Done on the mix, while its card was
+  still up, was not counted. It now starts from the jar's weight at rest.
+
+### Notes
+
+- Upgrading adds one column (a product's colour) in place; nothing is
+  rebuilt.
+
 ## [1.11.0] - 2026-12-01
 
 The cupboard keeps count of itself, and a phone can be let in.
