@@ -390,3 +390,18 @@ def test_a_new_jar_can_be_given_a_rhythm_at_birth(client, session):
     assert response.status_code == 303
     made = session.query(Jar).filter(Jar.name == "Slow jar").one()
     assert made.feeds_per_day == 1
+
+
+class TestTheStationCard:
+    def test_the_card_time_is_saved_and_shown(self, client, session):
+        from app.services import station
+        assert 'value="3" selected' in client.get("/settings").text
+        answer = client.post("/settings/station", data={"banner_s": "5"}, follow_redirects=False)
+        assert answer.status_code == 303
+        assert station.banner_seconds(session) == 5.0
+        assert 'value="5" selected' in client.get("/settings").text
+
+    def test_a_time_off_the_list_is_refused(self, client, session):
+        from app.services import station
+        assert client.post("/settings/station", data={"banner_s": "30"}).status_code == 422
+        assert station.banner_seconds(session) == station.BANNER_S

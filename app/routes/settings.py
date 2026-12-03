@@ -37,6 +37,7 @@ from app.services import measures
 from app.services import push as push_service
 from app.services import qr
 from app.services import settings_store
+from app.services import station as station_service
 from app.services.units import temp_in, temp_to_celsius
 from app.templates_env import render
 
@@ -115,6 +116,8 @@ def _page_context(ctx: ViewContext, errors: list[str] | None = None) -> dict:
         "every_day": EVERY_DAY,
         "unit_cycle": measures.UNIT_CYCLE,
         "temp_units": TEMP_UNITS,
+        "banner_s": round(station_service.banner_seconds(session)),
+        "banner_choices": BANNER_CHOICES,
     }
 
 
@@ -235,6 +238,24 @@ def save_timing(
 
 
 # --- The preheat heads-up -----------------------------------------------
+
+
+#: How long the feeding station's "up next" card stays, in seconds.
+BANNER_CHOICES = (2, 3, 4, 5, 6, 8)
+
+
+@router.post("/station")
+def save_station(ctx: Ctx, banner_s: Annotated[str, Form()] = ""):
+    """The feeding station's card time. Anything off the list is refused."""
+    try:
+        seconds = f.opt_int(banner_s, field="Card time")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if seconds not in BANNER_CHOICES:
+        raise HTTPException(status_code=422, detail="The card stays 2 to 8 seconds.")
+    settings_store.set_setting(ctx.session, station_service.BANNER_KEY, str(seconds))
+    ctx.session.commit()
+    return _see_other("/settings#station")
 
 
 @router.post("/preheat")

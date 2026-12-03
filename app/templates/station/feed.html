@@ -3,6 +3,11 @@
     from what app/services/station.py says. The script (static/js/station.js)
     only moves text and a ring about; every decision is the server's.
 
+    Read from across the counter, so each step comes in three parts, which
+    the server calls its phase: an "up next" card (the ingredient's name,
+    big, in its colour), the step itself under a band in the same colour,
+    and a tick when what was weighed is right.
+
     Everything a step could show is already in the page, and the script
     shows the parts the step in hand uses. `initial` is the picture as it
     stood when the page was made, so there is something right on the screen
@@ -13,7 +18,9 @@
 {% endblock %}
 {% block page_class %}station-page{% endblock %}
 {% block content %}
-<div class="station" id="station" data-mode="feed" data-chime="{{ '1' if chime else '0' }}" data-tone="{{ '1' if tone else '0' }}">
+<div class="station" id="station" data-mode="feed" data-phase="measure"
+     data-chime="{{ '1' if chime else '0' }}" data-tone="{{ '1' if tone else '0' }}"
+     data-voice="{{ '1' if voice else '0' }}" data-voice-set="{{ '1' if voice_set else '0' }}">
   <header class="st-top">
     <form method="post" action="/station/cancel" id="st-leave">
       <button class="btn btn-secondary btn-small" type="submit" id="st-cancel">Cancel</button>
@@ -22,16 +29,25 @@
       {%- for step in steps %}<li data-dot="{{ step }}"></li>{% endfor -%}
     </ol>
     <div class="st-sounds">
-      {#- A browser makes no sound until the page has been touched once. -#}
-      <span class="st-locked" id="st-locked" hidden>Tap anywhere for sound</span>
       <button class="btn btn-secondary btn-small st-chime" type="button" data-sound="tone"
               aria-pressed="{{ 'true' if tone else 'false' }}"
-              title="A tone that climbs as the weight nears its target, and holds on it">Tone</button>
+              title="Sounds while pouring: a new step, ticks as the target nears, a tone on it, a buzz past it">Tone</button>
+      <button class="btn btn-secondary btn-small st-chime" type="button" data-sound="voice"
+              aria-pressed="{{ 'true' if voice else 'false' }}"
+              title="Says each step out loud as its card comes up">Voice</button>
       <button class="btn btn-secondary btn-small st-chime" type="button" data-sound="chime"
               aria-pressed="{{ 'true' if chime else 'false' }}"
               title="A soft chime when a target is hit">Chime</button>
     </div>
   </header>
+  {#- iOS mutes web sound with the ringer switch. Said once, by the script. -#}
+  <p class="st-hint" id="st-silent" hidden>Phone on silent? Tones are muted. Flip the ringer switch.</p>
+
+  {#- The ingredient in hand, in its colour, for the whole step. -#}
+  <div class="st-band" id="st-band">
+    <h1 class="st-band-name"><span id="st-band-name"></span></h1>
+    <p class="st-band-aside"><span id="st-band-part"></span> <span id="st-band-amount"></span></p>
+  </div>
 
   <div class="st-stage">
     <section class="st-card" aria-live="polite">
@@ -41,7 +57,6 @@
         {%- endfor %}
       </div>
       <p class="st-count"><span id="st-jar"></span> · step <span id="st-number"></span> of <span id="st-of"></span></p>
-      <h1 class="st-name" id="st-name"></h1>
       <p class="st-lead" id="st-lead"></p>
       {#- Which ingredient: waiting for its tag, checked, wrong, or used anyway. -#}
       <p class="st-check" id="st-check" data-state="" hidden></p>
@@ -62,6 +77,8 @@
         <p class="st-big" role="status"><span id="st-big"></span><span class="st-unit" id="st-unit"></span></p>
       </div>
       <p class="st-big-label" id="st-big-label"></p>
+      {#- What is still to go in, large: "+23 g to go". -#}
+      <p class="st-togo" id="st-togo" hidden></p>
       <p class="st-sub" id="st-sub"></p>
     </section>
 
@@ -81,11 +98,48 @@
   {#- At a step that only waits for its button, the scale is one too. -#}
   <p class="st-knock" id="st-knock"></p>
 
+  {#- Up next: the step's card, over everything, until the server moves on
+      (its time, then a still scale) or it is tapped. -#}
+  <button class="st-banner" id="st-banner" type="button" hidden>
+    <span class="st-banner-top">
+      <span class="st-banner-eyebrow">Up next</span>
+      <span class="st-banner-count">Step <span id="st-bn-number"></span> of <span id="st-bn-of"></span></span>
+    </span>
+    <span class="st-banner-art">
+      {%- for step in arts %}
+      <span data-bn-art="{{ step }}" hidden>{% include "partials/station/" ~ step ~ ".html" %}</span>
+      {%- endfor %}
+    </span>
+    <span class="st-banner-name" id="st-bn-name"></span>
+    <span class="st-banner-amount" id="st-bn-amount"></span>
+    <span class="st-banner-lead" id="st-bn-lead"></span>
+    <span class="st-banner-go">Tap to start now</span>
+  </button>
+
+  {#- The tick: what was just weighed, right, for about a second. -#}
+  <button class="st-done" id="st-done" type="button" data-zone="on" hidden>
+    <svg class="st-done-tick" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+      <circle cx="60" cy="60" r="54"/>
+      <path d="M34 62 L52 80 L88 42"/>
+    </svg>
+    <span class="st-done-name" id="st-dn-name"></span>
+    <span class="st-done-amount"><span id="st-dn-amount"></span> · <span id="st-dn-words"></span></span>
+  </button>
+
   {#- Over everything when the scale stops sending: asleep, or waking. -#}
   <div class="st-link" id="st-link" hidden>
     <p class="st-link-title" id="st-link-title"></p>
     <p class="st-link-help" id="st-link-help"></p>
   </div>
+
+  {#- A browser plays no sound and says nothing until the page itself has
+      been touched; the tap on the jar was on the page before. So with any
+      sound on, the feed starts with this one tap. -#}
+  <button class="st-gate" id="st-gate" type="button" hidden>
+    <span class="st-gate-title">Tap to start</span>
+    <span class="st-gate-help">Feeding <strong>{{ jar_name }}</strong>. This tap turns on the
+      <span id="st-gate-what">sound</span>.</span>
+  </button>
 </div>
 <script type="application/json" id="station-initial">{{ initial | tojson }}</script>
 {% endblock %}
