@@ -34,6 +34,9 @@ CHIME_KEY = "station_chime"
 #: The setting that turns on the tone while something is going in. Absent
 #: means it is off: a page that beeps is something to ask for.
 TONE_KEY = "station_tone"
+#: The setting for the voice that says each step aloud. Absent means it
+#: follows the tone: on for anyone who has asked for sound while pouring.
+VOICE_KEY = "station_voice"
 #: Flours a jar's usual feed can list. Three is already an unusual jar.
 FLOUR_ROWS = 3
 #: The page is sent a fresh picture at most this often, and no less than
@@ -104,6 +107,11 @@ def _tone_on(ctx: ViewContext) -> bool:
     return settings_store.get_setting(ctx.session, TONE_KEY) == "1"
 
 
+def _voice_on(ctx: ViewContext) -> bool:
+    said = settings_store.get_setting(ctx.session, VOICE_KEY)
+    return _tone_on(ctx) if said is None else said == "1"
+
+
 def _plan_text(plan: station.Plan) -> str:
     flours = " + ".join(flour.name for flour in plan.flours)
     return f"{station.ratio_text(plan.keep_g, plan.flour_g, plan.water_g)} · {flours}"
@@ -171,9 +179,13 @@ def feed(request: Request, ctx: Ctx):
         name="station/feed.html",
         context={
             "title": f"Feeding {session.jar_name}",
+            "jar_name": session.jar_name,
             "initial": snapshot(ctx.weight_unit),
             "chime": _chime_on(ctx),
             "tone": _tone_on(ctx),
+            "voice": _voice_on(ctx),
+            # Never switched either way: it follows the tone until it is.
+            "voice_set": settings_store.get_setting(ctx.session, VOICE_KEY) is not None,
             "steps": [step.value for step in session.order],
             # Every card either way of feeding can show.
             "arts": ["clear", "jar_on", "discard", "starter", "water", "mix", "flour", "stir", "summary"],
@@ -228,6 +240,13 @@ def tone(ctx: Ctx, on: Annotated[str, Form()] = "1"):
     settings_store.set_setting(ctx.session, TONE_KEY, "1" if on == "1" else "0")
     ctx.session.commit()
     return JSONResponse({"tone": on == "1"})
+
+
+@router.post("/station/voice")
+def voice(ctx: Ctx, on: Annotated[str, Form()] = "1"):
+    settings_store.set_setting(ctx.session, VOICE_KEY, "1" if on == "1" else "0")
+    ctx.session.commit()
+    return JSONResponse({"voice": on == "1"})
 
 
 # --- the live channel ---------------------------------------------------------

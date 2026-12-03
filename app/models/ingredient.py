@@ -77,6 +77,9 @@ class Ingredient(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     # Its picture (`photo.id`). A plain integer, like every new pointer.
     photo_id: Mapped[int | None] = mapped_column(Integer)
+    # The colour the feeding station paints it in, "#rrggbb". None is the
+    # default for its kind (`app/data/station.py`, `station.look_of`).
+    colour: Mapped[str | None] = mapped_column(String(7))
     # What is worth knowing about it, by role (`supplies.SPEC_FIELDS`). JSON.
     specs: Mapped[str | None] = mapped_column(Text)
     # Where its details were looked up, and the answer exactly as it came,

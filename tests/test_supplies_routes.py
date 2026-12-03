@@ -254,3 +254,26 @@ class TestTheReaderIsDrawn:
         # Motion only where it is wanted, and only transform and opacity.
         moving = styles[styles.index("/* --- The tag reader, drawn"):]
         assert "prefers-reduced-motion: no-preference" in moving
+
+
+class TestTheStationColour:
+    """What the feeding station paints a product in: its own, else its kind's."""
+
+    def test_its_kind_is_offered_until_it_has_its_own(self, client, session, pantry):
+        rye = pantry["Whole rye flour"]
+        page = client.get(f"/supplies/{rye.id}").text
+        assert "Colour at the feeding station" in page and "--cap: #4f2f18" in page
+
+    def test_its_own_is_kept_and_can_be_given_back(self, client, session, pantry):
+        rye = pantry["Whole rye flour"]
+        base = {"name": rye.name, "role": "flour", "reorder_days": "7"}
+        client.post(f"/supplies/{rye.id}", data={**base, "colour_own": "1", "colour": "#AA3300"})
+        assert fresh(session, rye).colour == "#aa3300"
+        client.post(f"/supplies/{rye.id}", data={**base, "colour_own": "", "colour": "#aa3300"})
+        assert fresh(session, rye).colour is None
+
+    def test_a_colour_that_is_not_one_is_refused(self, client, session, pantry):
+        rye = pantry["Whole rye flour"]
+        answer = client.post(f"/supplies/{rye.id}", data={
+            "name": rye.name, "role": "flour", "colour_own": "1", "colour": "brown"})
+        assert answer.status_code == 400 and fresh(session, rye).colour is None

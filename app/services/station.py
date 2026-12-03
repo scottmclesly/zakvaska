@@ -47,6 +47,7 @@ whole flow be tested with a simulated scale.
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import threading
 from collections.abc import Callable
@@ -64,7 +65,7 @@ from app.services import alerts as alert_service
 from app.services import ingredients as ingredient_service
 from app.services import jars as jar_service
 from app.services import plan as plan_service
-from app.services import scale_live
+from app.services import scale_live, settings_store
 from app.services.scale_live import Hub, Reading
 from app.services.schedule import last_feeding
 
@@ -117,6 +118,32 @@ SAME, CLEAN = "same", "clean"
 #: What a jar is fed when neither it nor its history says.
 DEFAULT_KEEP_G, DEFAULT_FLOUR_G, DEFAULT_WATER_G = 20.0, 40.0, 40.0
 
+#: The "up next" card stays at least this long before its step is weighed
+#: (the setting `station_banner_s`, between the two limits)...
+BANNER_S = 3.0
+BANNER_MIN_S, BANNER_MAX_S = 2.0, 8.0
+#: ...and then until the scale is still, so it never moves on while the jar
+#: is in a hand.
+#: The tick over a step just weighed is up for this long.
+DONE_S = 1.0
+#: This far towards a target counts as nearly there: the tone ticks faster.
+NEAR_FRACTION = 0.9
+
+
+class Phase(StrEnum):
+    """Where a step stands, as seen from across the counter.
+
+    BANNER: its "up next" card, name and amount, big. MEASURE: the step
+    itself, weighing. DONE: the tick over the step just weighed, before the
+    next one's card. Every step but the summary goes banner, measure; a step
+    that weighed something to a target ends in DONE, so one weighing view
+    never jumps straight into the next.
+    """
+
+    BANNER = "banner"
+    MEASURE = "measure"
+    DONE = "done"
+
 
 class Step(StrEnum):
     CLEAR = "clear"
@@ -139,6 +166,8 @@ ORDER_CLEAN = (Step.CLEAR, Step.JAR_ON, Step.STARTER, *_TAIL)
 _JAR_STEPS = (Step.DISCARD, Step.STARTER, Step.WATER, Step.MIX, Step.FLOUR, Step.STIR)
 #: Steps that wait only for a button, where pressing the scale twice is it.
 _KNOCK_STEPS = (Step.MIX, Step.STIR, Step.SUMMARY)
+#: Steps that are announced by a card first: all of them but the end.
+_BANNER_STEPS = tuple(step for step in Step if step not in (Step.SUMMARY, Step.SAVED))
 
 
 # --- the plan ----------------------------------------------------------------
@@ -236,6 +265,59 @@ def zone(value: float, target: float, tolerance: float = TOLERANCE_G) -> str:
     return "on"
 
 
+def kind_of(name: str | None, role: str | None = None) -> str:
+    """Which of `words.COLOURS` an ingredient is painted in, by its role and,
+    for a flour, its name: rye is told from wheat at a glance."""
+    n, r = (name or "").lower(), (role or "").lower()
+    if r == "water" or (not r and "water" in n):
+        return "water"
+    if r in ("levain", "starter") or (not r and "starter" in n):
+        return "starter"
+    if r == "flour" or (not r and any(w in n for w in ("flour", "rye", "meal", "wheat", "spelt"))):
+        if "rye" in n:
+            return "rye"
+        if any(w in n for w in ("whole", "graham", "bran", "spelt", "meal")):
+            return "wholewheat"
+        return "wheat"
+    return r if r in words.COLOURS else "other"
+
+
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def clean_colour(value: str | None) -> str | None:
+    """"#rrggbb" in lower case, or None for anything else (the default)."""
+    value = (value or "").strip()
+    return value.lower() if _HEX.match(value) else None
+
+
+def ink_for(colour: str) -> str:
+    """Dark or white text, whichever reads on `colour`."""
+    def channel(hex2: str) -> float:
+        c = int(hex2, 16) / 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (channel(colour[i:i + 2]) for i in (1, 3, 5))
+    light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    # Contrast against white and against near-black; whichever is greater.
+    return "#1d1610" if (light + 0.05) / 0.06 > 1.05 / (light + 0.05) else "#ffffff"
+
+
+def look_of(name: str, kind: str, own: str | None = None) -> dict[str, str]:
+    """The name, colour and text colour a step is drawn in."""
+    colour = clean_colour(own) or words.COLOURS.get(kind, words.COLOURS["other"])
+    return {"name": name, "kind": kind, "colour": colour, "ink": ink_for(colour)}
+
+
+def say_weight(text: str) -> str:
+    """ "50 g" as a voice says it: "50 grams"."""
+    def unit(m: re.Match) -> str:
+        one, many = words.SAY_UNITS[m.group(2)]
+        return f"{m.group(1)} {one if m.group(1) == '1' else many}"
+
+    return re.sub(r"(\d+(?:[.,]\d+)?)\s*(kg|g|oz|lb)\b", unit, text)
+
+
 def scale_flours(
     flours: tuple[FlourPlan, ...], *, water_actual: float, water_planned: float
 ) -> tuple[FlourPlan, ...]:
@@ -273,6 +355,8 @@ class Session:
         water: Expected | None = None,
         show: dict[int | None, str] | None = None,
         waters: frozenset[int] = frozenset(),
+        colours: dict[int, str] | None = None,
+        banner_s: float = BANNER_S,
     ) -> None:
         self.jar_id = jar_id
         self.jar_name = jar_name
@@ -314,7 +398,19 @@ class Session:
         self._hub = hub
         self._lock = threading.RLock()
 
+        # Each ingredient's own colour, by id, where its Supplies entry has
+        # one (the rest are painted by kind).
+        self._colours = colours or {}
+        self.banner_s = min(max(banner_s, BANNER_MIN_S), BANNER_MAX_S)
+
         self.step = Step.CLEAR
+        # The first step's card is up as the feed starts.
+        self.phase = Phase.BANNER
+        self._phase_at = hub.now()
+        self.banners = 1  # counts cards put up; the page says each aloud
+        self.dones = 0  # counts ticks; the page sounds each
+        #: The step just weighed, for its tick: its look, grams and zone.
+        self.finished: dict[str, Any] | None = None
         self.flour_index = 0
         self.chime = 0  # counts targets hit; the page chimes when it rises
         self.feeding_id: int | None = None
@@ -419,6 +515,20 @@ class Session:
 
         self.g, self.settled = g, settled
         self.note = None
+        self._tick(now, settled)
+        if self.phase is not Phase.MEASURE:
+            # A card is up: nothing is judged until it has gone. The first
+            # flour starts from the jar's weight at rest when Done was
+            # pressed (see `_done`), or lower if it comes to rest lower while
+            # the card is up: the spoon was still in it. Flour is only ever
+            # added, so flour poured while the card is up is still counted.
+            on_scale = g >= (self.empty_g or 0.0) - LIFT_MARGIN_G
+            if self.step is Step.FLOUR and self.flour_index == 0 and settled and on_scale:
+                if self._base is None or g < self._base:
+                    self._base = g
+            if settled and self.step in _JAR_STEPS:
+                self._last_settled = g
+            return
         handler = {
             Step.CLEAR: self._clear,
             Step.JAR_ON: self._jar_on,
@@ -442,16 +552,52 @@ class Session:
             self._held_since = now
         return now - self._held_since >= need
 
-    def _go(self, step: Step) -> None:
+    def _go(self, step: Step, finished: dict[str, Any] | None = None) -> None:
+        """On to `step`: its card, or first the tick for what was just
+        weighed (`finished`, from `_finish`)."""
         self.step = step
         self._held_since = None
         self.paused = False
         self.note = None
-        if step in (Step.MIX, Step.STIR):
-            self.calls += 1
-            self._called_at = self._hub.now()
         # A press belongs to the card it was made at.
         self._rest, self._press_since, self._presses = None, None, 0
+        now = self._hub.now()
+        if finished is not None:
+            self.finished = finished
+            self.dones += 1
+            self._enter(Phase.DONE, now)
+        else:
+            self._enter(Phase.BANNER if step in _BANNER_STEPS else Phase.MEASURE, now)
+
+    def _enter(self, phase: Phase, now: float) -> None:
+        self.phase = phase
+        self._phase_at = now
+        self._held_since = None
+        if phase is Phase.BANNER:
+            self.banners += 1
+        elif phase is Phase.MEASURE and self.step in (Step.MIX, Step.STIR):
+            # Come and mix: called as the mix itself comes up, after its card.
+            self.calls += 1
+            self._called_at = now
+
+    def _tick(self, now: float, settled: bool) -> None:
+        """Move a card along once its time is up: the tick to the next card,
+        and a card to its step once the scale is still."""
+        if self.phase is Phase.DONE and now - self._phase_at >= DONE_S:
+            self._enter(Phase.BANNER if self.step in _BANNER_STEPS else Phase.MEASURE, now)
+        if (
+            self.phase is Phase.BANNER
+            and self.other_jar is None
+            and settled
+            and now - self._phase_at >= self.banner_s
+        ):
+            self._enter(Phase.MEASURE, now)
+
+    def _finish(self, grams: float, where: str) -> dict[str, Any]:
+        """The step in hand as it ends, for its tick. Taken before the tap
+        is cleared, so the name is the one that went in."""
+        return {"look": self._look(), "g": round(grams, 1), "zone": where,
+                "target": self._step_target()}
 
     def _knocked(self, g: float, settled: bool, now: float) -> bool:
         """True when the scale has just been tapped twice with a hand.
@@ -604,7 +750,8 @@ class Session:
         self.log["readings"][key] = round(g - self._offset, 1)
         self._base = g
         self.chime += 1 if chime else 0
-        self._go(Step.WATER)
+        done = self._finish(self.starter_g, zone(self.starter_g, self.plan.keep_g))
+        self._go(Step.WATER, finished=done)
 
     # --- which ingredient ----------------------------------------------------
     def _expected(self) -> Expected | None:
@@ -680,6 +827,37 @@ class Session:
             return self.plan.water_g
         return self.flours[self.flour_index].grams
 
+    def _step_target(self) -> float | None:
+        """Grams the step in hand weighs to, if it weighs to any."""
+        if self.step in (Step.DISCARD, Step.STARTER):
+            return self.plan.keep_g
+        if self.step in (Step.WATER, Step.FLOUR):
+            return self._target()
+        return None
+
+    def _look(self) -> dict[str, str]:
+        """What the step in hand is called, big, and the colour it is
+        painted: the ingredient's, so it is known before it can be read."""
+        step = self.step
+        if step is Step.WATER:
+            said = self.tap or (
+                {"id": self.expected_water.id, "name": self.expected_water.name}
+                if self.expected_water else None
+            )
+            name = said["name"] if said else "Water"
+            return look_of(name, "water", self._colours.get(said["id"]) if said else None)
+        if step is Step.FLOUR:
+            flour = self.flours[min(self.flour_index, len(self.flours) - 1)]
+            own = self._colours.get(flour.expected.id) if flour.expected else None
+            name = flour.name[:1].upper() + flour.name[1:]
+            return look_of(name, kind_of(flour.name, "flour"), own)
+        if step is Step.STARTER:
+            return look_of("Starter", "starter")
+        if step is Step.DISCARD:
+            return look_of(words.STEPS["discard"][0], "starter")
+        key = "jar_on_clean" if self.mode == CLEAN and step is Step.JAR_ON else step.value
+        return look_of(words.STEPS[key][0], "plain")
+
     def _fill(self, g: float, settled: bool, now: float) -> None:
         if self._lifted(g):
             return
@@ -710,13 +888,14 @@ class Session:
             return
         added = round(added, 1)
         self.chime += 1 if where == "on" else 0
+        done = self._finish(added, where)
         if self.step is Step.WATER:
             self._record("water", added)
             self.water_g = added
             self.log["readings"]["after_water"] = round(g - self._offset, 1)
             self.water_over = where == "over"
             self.offer_open = self.water_over
-            self._go(Step.MIX)
+            self._go(Step.MIX, finished=done)
             return
         self._record(self.flours[self.flour_index].name, added)
         self.flour_g.append(added)
@@ -725,9 +904,9 @@ class Session:
         if self.flour_index + 1 < len(self.flours):
             self.flour_index += 1
             self._base = g
-            self._go(Step.FLOUR)
+            self._go(Step.FLOUR, finished=done)
         else:
-            self._go(Step.STIR)
+            self._go(Step.STIR, finished=done)
 
     def _mix(self, g: float, settled: bool, now: float) -> None:
         # Stirring moves the weight about and may lift the jar: none of it
@@ -749,7 +928,9 @@ class Session:
         if self.step is Step.STIR:
             self._go(Step.SUMMARY)
             return
-        self._base = None
+        # Where the flour starts from: the jar at rest, as it last was. None
+        # (never at rest) leaves it to the first still reading, as before.
+        self._base = self._last_settled
         self.flour_index = 0
         self._go(Step.FLOUR)
 
@@ -758,6 +939,10 @@ class Session:
         with self._lock:
             if self.other_jar is not None:
                 return ["this_jar"]
+            if self.phase is not Phase.MEASURE:
+                # A card is up: the card itself is the button ("next").
+                blocked = self.wrong is not None and self.step in (Step.WATER, Step.FLOUR)
+                return ["use_anyway"] if blocked else []
             if self.step is Step.CLEAR and self.note == "clear_it":
                 # A jar that announced itself by its tag is already on the
                 # scale. If the scale was at zero before it went on, there is
@@ -782,6 +967,15 @@ class Session:
     def press(self, action: str) -> None:
         """A button on the page. Raises StationError if it is not on offer."""
         with self._lock:
+            if action == "next":
+                # A tap on a card: on now, without waiting it out. Twice, or
+                # once the card has gone already, is nothing.
+                now = self._hub.now()
+                if self.phase is Phase.DONE:
+                    self._enter(Phase.BANNER if self.step in _BANNER_STEPS else Phase.MEASURE, now)
+                elif self.phase is Phase.BANNER and self.other_jar is None:
+                    self._enter(Phase.MEASURE, now)
+                return
             if action not in self.actions() or action == "save":
                 raise StationError(f"Not now: {action}")
             if action == "this_jar":
@@ -859,7 +1053,15 @@ class Session:
     def view(self, weigh: Callable[[float], str]) -> dict[str, Any]:
         """Everything the page draws, as plain values. `weigh` formats grams
         in the reader's unit."""
+        # The hub is asked before the session is locked: the hub calls the
+        # session with its own lock held, so never the other way round.
+        reading = self._hub.live().reading
+        now = self._hub.now()
         with self._lock:
+            if self.phase is not Phase.MEASURE:
+                # A card's time can be up between readings: a still scale
+                # need not send anything new.
+                self._tick(now, reading is not None and reading.settled(now))
             return self._view(weigh)
 
     def _view(self, weigh: Callable[[float], str]) -> dict[str, Any]:
@@ -868,7 +1070,7 @@ class Session:
         name, lead = words.STEPS["jar_on_clean" if clean and step is Step.JAR_ON else step.value]
         flour = self.flours[min(self.flour_index, len(self.flours) - 1)]
         target = None
-        big = big_label = sub = None
+        big = big_label = sub = togo = None
         gauge = None
         g = self.g
         if step in (Step.CLEAR, Step.JAR_ON) and g is not None:
@@ -886,10 +1088,12 @@ class Session:
                 big = weigh(max(contents, 0.0))
                 big_label = words.BIG_LABELS["discard_on"]
                 sub = f"keeping {weigh(target)}"
+            fraction = round(min(max((start - contents) / span, 0.0), 1.0), 3)
             gauge = {
-                "fraction": round(min(max((start - contents) / span, 0.0), 1.0), 3),
+                "fraction": fraction,
                 # Too much taken out is "short", which is coloured as over is.
                 "zone": {"over": "under", "on": "on", "under": "over"}[where],
+                "near": where == "over" and fraction >= NEAR_FRACTION,
             }
         elif step in (Step.STARTER, Step.WATER, Step.FLOUR):
             target = self.plan.keep_g if step is Step.STARTER else self._target()
@@ -900,15 +1104,18 @@ class Session:
                 big_label = words.BIG_LABELS["fill"].format(target=weigh(target))
                 left = target - added
                 sub = f"{weigh(left)} to go" if where == "under" else None
+                togo = words.TO_GO.format(left=weigh(left)) if where == "under" else None
+                fraction = round(min(max(added / target, 0.0), 1.25), 3) if target else 0
                 gauge = {
-                    "fraction": round(min(max(added / target, 0.0), 1.25), 3) if target else 0,
+                    "fraction": fraction,
                     "zone": where,
+                    "near": where == "under" and fraction >= NEAR_FRACTION,
                 }
         if step is Step.FLOUR and len(self.flours) > 1:
             name = f"{name} {self.flour_index + 1} of {len(self.flours)}"
         if self.paused:
             # The jar is in someone's hand: what the scale reads means nothing.
-            big, big_label, sub, gauge = "\u2014", None, None, None
+            big, big_label, sub, gauge, togo = "\u2014", None, None, None, None
 
         fields = {
             "jar": self.jar_name,
@@ -938,7 +1145,7 @@ class Session:
                 note = words.NOTES["wrong"].format(
                     got=said, jar=self.jar_name, want=wanted.name if wanted else ""
                 )
-                big, big_label, sub, gauge = "\u2014", None, None, None
+                big, big_label, sub, gauge, togo = "\u2014", None, None, None, None
             elif self.tap is not None:
                 state, said = ("override" if self.tap["how"] == "override" else "ok"), self.tap["name"]
             else:
@@ -957,7 +1164,7 @@ class Session:
 
         if self.other_jar is not None:
             note = words.NOTES["wrong_jar"].format(got=self.other_jar["name"], jar=self.jar_name)
-            big, big_label, sub, gauge, check = "\u2014", None, None, None, None
+            big, big_label, sub, gauge, check, togo = "\u2014", None, None, None, None, None
 
         buttons = []
         for action in self.actions():
@@ -1003,16 +1210,55 @@ class Session:
             "buttons": buttons,
             "chime": self.chime,
             # The button the scale is standing in for, said under it.
-            "knock": words.KNOCK.get(self.actions()[0]) if step in _KNOCK_STEPS else None,
+            "knock": (
+                words.KNOCK.get(buttons[0]["id"]) if step in _KNOCK_STEPS and buttons else None
+            ),
             "knocks": self.knocks,
             "calls": self.calls,
             # Grams, for anything that reads this instead of a person.
             "target_g": target,
             "empty_g": self.empty_g,
+            # Seen from across the counter: the card, the band, the tick.
+            "phase": self.phase.value,
+            "banners": self.banners,
+            "dones": self.dones,
+            "look": self._look(),
+            "banner": self._banner(weigh, lead.format(**fields)),
+            "finished": self._finished_view(weigh) if self.phase is Phase.DONE else None,
+            "togo": togo,
         }
         if step in (Step.SUMMARY, Step.SAVED):
             view["summary"] = self._summary(weigh)
         return view
+
+    def _banner(self, weigh: Callable[[float], str], lead: str) -> dict[str, Any]:
+        """The "up next" card for the step in hand, and what is said aloud
+        as it comes up."""
+        look = self._look()
+        target = self._step_target()
+        part = None
+        if target is None:
+            amount, say = None, f"{look['name']}. {lead}"
+        elif self.step is Step.DISCARD:
+            amount = words.KEEP.format(keep=weigh(target))
+            say = f"{look['name']}. {say_weight(amount).capitalize()}."
+        else:
+            amount = weigh(target)
+            say = f"{look['name']}. {say_weight(amount)}."
+        if self.step is Step.FLOUR and len(self.flours) > 1:
+            part = words.NOTES["wide_flour"].format(n=self.flour_index + 1, of=len(self.flours))
+        return {"name": look["name"], "amount": amount, "lead": lead, "say": say,
+                "art": self.step.value, "part": part}
+
+    def _finished_view(self, weigh: Callable[[float], str]) -> dict[str, Any] | None:
+        done = self.finished
+        if done is None:
+            return None
+        where, target = done["zone"], done["target"]
+        words_for = words.DONE_WORDS[where]
+        if target is not None and where != "on":
+            words_for = words_for.format(by=weigh(abs(done["g"] - target)))
+        return {**done["look"], "amount": weigh(done["g"]), "zone": where, "words": words_for}
 
     def _summary(self, weigh: Callable[[float], str]) -> dict[str, Any]:
         starter, water = self.starter_g or 0.0, self.water_g or 0.0
@@ -1070,6 +1316,19 @@ def _drop() -> None:
     _active = None
 
 
+#: The setting: how long the "up next" card stays, in whole seconds.
+BANNER_KEY = "station_banner_s"
+
+
+def banner_seconds(db: DbSession) -> float:
+    """The card's time from the settings, kept within its limits."""
+    try:
+        value = float(settings_store.get_setting(db, BANNER_KEY) or BANNER_S)
+    except ValueError:
+        value = BANNER_S
+    return min(max(value, BANNER_MIN_S), BANNER_MAX_S)
+
+
 def start(
     db: DbSession,
     jar: Jar,
@@ -1095,12 +1354,19 @@ def start(
     show: dict[int | None, str] = {None: ingredient_service.show_command(db, None)}
     for ingredient in ingredient_service.all_ingredients(db, include_archived=True):
         show[ingredient.id] = ingredient_service.show_command(db, ingredient)
+    colours = {
+        ingredient.id: ingredient.colour
+        for ingredient in ingredient_service.all_ingredients(db, include_archived=True)
+        if clean_colour(ingredient.colour)
+    }
     session = Session(
         jar_id=jar.id, jar_name=jar.name, empty_g=empty, plan=plan_for(db, jar),
         hub=hub, mode=mode, identified_by=identified_by,
         water=Expected(wet.id, wet.name) if wet is not None else None,
         show=show,
         waters=frozenset(w.id for w in supplies.waters(db)),
+        colours=colours,
+        banner_s=banner_seconds(db),
     )
     with _guard:
         _drop()

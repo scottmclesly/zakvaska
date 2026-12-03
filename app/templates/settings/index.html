@@ -215,6 +215,31 @@
   </form>
 </section>
 
+{# --- The feeding station -------------------------------------------- #}
+<section class="card" id="station">
+  <h2 class="section-title">{{ icon("clock") }}Feeding station</h2>
+  <p class="muted small">
+    Before each step the station puts up a card with what goes in next, big
+    enough to read from across the counter. It stays at least this long, then
+    until the scale is still. A tap on it goes straight on.
+  </p>
+  <form class="form" method="post" action="/settings/station">
+    <div class="field-row">
+      <label>
+        <span>"Up next" card</span>
+        <select name="banner_s">
+          {% for choice in banner_choices %}
+          <option value="{{ choice }}" {% if choice == banner_s %}selected{% endif %}>{{ choice }} seconds</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="row-actions">
+      <button class="btn" type="submit">Save</button>
+    </div>
+  </form>
+</section>
+
 {# --- Busy blocks --------------------------------------------------- #}
 <section class="card settings-wide">
   <h2 class="section-title">{{ icon("moon") }}When you are busy</h2>

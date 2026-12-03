@@ -97,3 +97,44 @@ VERIFIED: dict[str, str] = {
     "override": "{name}, used anyway",
     "none": "not checked",
 }
+
+# --- seen from across the counter ----------------------------------------------
+
+#: Over the "up next" card, above the ingredient's name.
+UP_NEXT = "Up next"
+#: On the card of a step that weighs nothing: what it is, not an amount.
+DONE_WORDS: dict[str, str] = {
+    "on": "On target",
+    "over": "Over by {by}",
+    "under": "Under by {by}",
+}
+#: How much is still to go in, under the gauge, large.
+TO_GO = "+{left} to go"
+#: The amount on a discard's card: what is kept, not what goes.
+KEEP = "keep {keep}"
+
+#: The colour each kind of ingredient is painted at the station when its
+#: Supplies entry names none of its own. Told apart at a glance from across
+#: a kitchen: no two neighbours on the colour wheel, and none of them the
+#: green of "on target" or the red of "over". `station.kind_of` says which
+#: kind an ingredient is.
+COLOURS: dict[str, str] = {
+    "water": "#2f7fc1",       # blue
+    "wheat": "#e0a91f",       # bread and white flours: wheat gold
+    "wholewheat": "#a8652a",  # whole wheat, spelt, bran: a darker gold-brown
+    "rye": "#4f2f18",         # rye: the colour of a Borodinsky crust
+    "starter": "#8a4f8c",     # the jar's own starter: plum
+    "salt": "#6f7f8e",        # slate
+    "sweetener": "#c2577a",   # malt, honey, molasses: raspberry
+    "fat": "#c7b02e",
+    "other": "#6f6457",
+    "plain": "#3b332c",       # a step with no ingredient: clear, jar on, mix
+}
+
+#: Units as a voice says them ("50 g" is said "50 grams").
+SAY_UNITS: dict[str, tuple[str, str]] = {
+    "g": ("gram", "grams"),
+    "kg": ("kilogram", "kilograms"),
+    "oz": ("ounce", "ounces"),
+    "lb": ("pound", "pounds"),
+}

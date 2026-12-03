@@ -27,6 +27,7 @@ from app.services import barcode_image, barcode_lookup
 from app.services import ingredients as ingredient_service
 from app.services import jar_ident, settings_store, supplies
 from app.services import photos as photo_service
+from app.services import station as station_service
 from app.templates_env import render
 
 log = logging.getLogger("zakvaska.supplies")
@@ -239,6 +240,10 @@ def _detail_page(request: Request, ctx: ViewContext, ingredient: Ingredient, err
             "stock": supplies.stock_of(ctx.session, ingredient, ctx.now),
             "history": supplies.history(ctx.session, ingredient, ctx.now)[:60],
             "spec_fields": supplies.SPEC_FIELDS.get(ingredient.role, ()),
+            # What the feeding station paints it when it has no colour of its own.
+            "kind_colour": station_service.look_of(
+                ingredient.name, station_service.kind_of(ingredient.name, ingredient.role)
+            )["colour"],
             "roles": ingredient_service.ROLES,
             "figures": ingredient_service.FIGURES,
             "photo": photo,
@@ -289,6 +294,11 @@ async def save_supply(request: Request, ctx: Ctx, ingredient_id: int):
             reorder_min_g=f.opt_weight(
                 text("reorder_min"), ctx.weight_unit, field="Reorder weight", **weights
             ),
+        )
+        # The feeding station's colour for it: its own, or its kind's (None).
+        ingredient.colour = (
+            f.opt_color(text("colour"), field="Station colour")
+            if text("colour_own") == "1" else None
         )
     except ValueError as exc:
         ctx.session.rollback()

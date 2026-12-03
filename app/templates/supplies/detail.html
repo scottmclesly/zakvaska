@@ -149,6 +149,28 @@
       {%- endfor %}
     </div>
     {%- endif %}
+    <fieldset class="caps">
+      <legend>Colour at the feeding station</legend>
+      <div class="cap-row">
+        <label class="cap-swatch" title="The colour for {{ supply.role }}">
+          <input type="radio" name="colour_own" value="" {% if not supply.colour %}checked{% endif %}>
+          <span class="cap-chip" style="--cap: {{ kind_colour }}" aria-hidden="true"></span>
+          <span class="sr-only">The colour for its kind</span>
+        </label>
+        <label class="cap-swatch is-any" title="A colour of its own">
+          <input type="radio" name="colour_own" value="1" {% if supply.colour %}checked{% endif %}>
+          <span class="cap-chip cap-chip-any" {% if supply.colour %}style="--cap: {{ supply.colour }}"{% endif %} aria-hidden="true"></span>
+          <span class="sr-only">A colour of its own</span>
+        </label>
+        <input class="cap-picker" type="color" name="colour" aria-label="Pick its colour"
+               value="{{ supply.colour or kind_colour }}">
+      </div>
+      <em class="muted small">
+        The station paints this step in it, so you know what to reach for
+        before you can read the name. Left on the first, it takes the colour
+        for its kind.
+      </em>
+    </fieldset>
     <label class="field"><span>Notes</span><textarea name="notes" rows="2">{{ supply.notes or '' }}</textarea></label>
     <details class="disclosure">
       <summary class="muted small">Nutrition per 100 g <em>what the scale's menu carries</em></summary>

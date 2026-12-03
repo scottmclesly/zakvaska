@@ -95,6 +95,10 @@ class Baker:
             self.acts = 0
             self.wait_until = scale.t + 1.2   # a person takes a moment to read the card
         name = session["step"]
+        # A card is up ("up next", or the tick for the last step): read it.
+        if session.get("phase", "measure") != "measure" and name != "summary":
+            self.wait_until = scale.t + 0.6
+            return
         if scale.t < self.wait_until or scale.moving:
             return
         if args.hold == name and self.acts >= args.hold_after:

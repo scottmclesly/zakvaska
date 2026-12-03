@@ -98,12 +98,13 @@ class Counter:
     def step(self) -> str:
         return self.client.get("/api/station/state").json()["session"]["step"]
 
-    def until(self, step: str, limit: float = 30.0) -> None:
+    def until(self, step: str, limit: float = 30.0, phase: str = "measure") -> None:
+        """Run until `step` is up and its "up next" card has gone."""
         waited = 0.0
-        while self.step() != step:
+        while (self.view()["step"], self.view()["phase"]) != (step, phase):
             self.run(0.2)
             waited += 0.2
-            assert waited < limit, f"still at {self.step()}"
+            assert waited < limit, f"still at {self.step()} ({self.view()['phase']})"
 
     def press(self, action: str):
         return self.client.post("/station/press", data={"action": action})
@@ -1542,3 +1543,47 @@ class TestTheTrace:
         readings = client.get("/api/station/trace").json()["readings"]
         assert len(readings) >= 5 and readings[-1][1:] == [300.0, True]
         assert readings[0][0] > readings[-1][0]                     # oldest first
+
+
+class TestSeenFromAcrossTheCounter:
+    def start(self, client, jar):
+        client.post("/station/start", data={"jar_id": jar.id}, follow_redirects=False)
+
+    def test_the_voice_follows_the_tone_until_it_is_set(self, client, session, jar):
+        self.start(client, jar)
+        page = client.get("/station/feed").text
+        assert 'data-voice="0"' in page and 'data-voice-set="0"' in page
+        client.post("/station/tone", data={"on": "1"})
+        assert 'data-voice="1"' in client.get("/station/feed").text
+        client.post("/station/voice", data={"on": "0"})
+        page = client.get("/station/feed").text
+        assert 'data-voice="0"' in page and 'data-voice-set="1"' in page
+
+    def test_the_page_has_its_gate_card_and_tick(self, client, session, jar):
+        self.start(client, jar)
+        page = client.get("/station/feed").text
+        for part in ('id="st-gate"', 'id="st-banner"', 'id="st-done"', 'id="st-band"', 'id="st-togo"'):
+            assert part in page
+
+    def test_a_tap_on_the_card_goes_on(self, client, counter, jar):
+        self.start(client, jar)
+        assert counter.view()["phase"] == "banner"
+        answer = counter.press("next")
+        assert answer.status_code == 200 and answer.json()["session"]["phase"] == "measure"
+        assert counter.press("next").status_code == 200       # a second tap is nothing
+
+    def test_the_card_time_setting_reaches_the_feed(self, client, session, jar):
+        settings_store.set_setting(session, station.BANNER_KEY, "6")
+        session.commit()
+        self.start(client, jar)
+        assert station.current().banner_s == 6.0
+
+    def test_the_flours_colour_comes_from_its_supply(self, client, session, counter, jar):
+        rye = ingredient_service.create(session, name="Whole rye", role="flour")
+        rye.colour = "#123456"
+        jar.feed_flours[0].ingredient_id = rye.id
+        session.commit()
+        self.start(client, jar)
+        feed = station.current()
+        feed.step = station.Step.FLOUR
+        assert counter.view()["look"]["colour"] == "#123456"
