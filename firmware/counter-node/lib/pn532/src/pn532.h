@@ -22,6 +22,7 @@ constexpr uint8_t CMD_GET_FIRMWARE_VERSION = 0x02;
 constexpr uint8_t CMD_SAM_CONFIGURATION = 0x14;
 constexpr uint8_t CMD_RF_CONFIGURATION = 0x32;
 constexpr uint8_t CMD_IN_LIST_PASSIVE_TARGET = 0x4A;
+constexpr uint8_t CMD_IN_RELEASE = 0x52;
 
 // A normal information frame, host to reader, around `command` and its
 // parameters:  00 00 FF LEN LCS D4 <data> DCS 00
@@ -43,9 +44,16 @@ Bytes passive_activation_retries(uint8_t retries);
 // again after every poll that found nothing, and stays on.
 Bytes rf_field(bool on);
 // Look for ISO 14443-A tags (106 kbps): up to `max_targets`, which the chip
-// caps at two. Two, because a jar's tag and an ingredient's can be on the
-// reader together.
+// caps at two. Always asked for **one**: asked for two, the chip found a
+// Flipper's emulation but never a real MIFARE Classic fob (seen on the
+// counter, 2026-12-03). Two tags on the reader at once, a jar's and an
+// ingredient's, are found one at a time: find one, halt it with
+// in_release(), find the other; a field reset (rf_field off, then on) wakes
+// the halted one for the next round.
 Bytes in_list_passive_target(uint8_t max_targets = 1);
+// Let go of the tag(s) found: an ISO 14443-A tag is sent HLTA and stays
+// silent to the next poll until the field is reset. Tg 0 is every target.
+Bytes in_release(uint8_t target = 0);
 
 // The six bytes the reader sends to say a command arrived whole.
 bool is_ack(const uint8_t* frame, size_t len);

@@ -28,12 +28,13 @@ inline void test_command_frames() {
                 pn532::passive_activation_retries(1));
     bytes_equal({0x00, 0x00, 0xFF, 0x04, 0xFC, 0xD4, 0x32, 0x01, 0x01, 0xF8, 0x00}, pn532::rf_field(true));
     bytes_equal({0x00, 0x00, 0xFF, 0x04, 0xFC, 0xD4, 0x32, 0x01, 0x00, 0xF9, 0x00}, pn532::rf_field(false));
+    bytes_equal({0x00, 0x00, 0xFF, 0x03, 0xFD, 0xD4, 0x52, 0x00, 0xDA, 0x00}, pn532::in_release());
 }
 
 inline void test_every_frame_checks_itself() {
     for (const Bytes& f : {pn532::get_firmware_version(), pn532::sam_configuration(),
                            pn532::passive_activation_retries(1), pn532::in_list_passive_target(),
-                           pn532::rf_field(true), pn532::rf_field(false)}) {
+                           pn532::rf_field(true), pn532::rf_field(false), pn532::in_release(1)}) {
         TEST_ASSERT_EQUAL_HEX8(0, static_cast<uint8_t>(f[3] + f[4]));
         uint8_t sum = 0;
         for (size_t i = 5; i + 1 < f.size(); i++) sum += f[i];

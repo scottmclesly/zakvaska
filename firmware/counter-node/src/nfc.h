@@ -8,6 +8,12 @@
 //   {"type":"tag","uid":"04a1b2c3d4e5f6","ts":20533}        on arrival, then every 5 s while it stays
 //   {"type":"tag_gone","uid":"04a1b2c3d4e5f6","ts":41200}
 //   {"type":"nfc","state":"absent","ts":812}                 no reader answered; tried again every 10 s
+//
+// Each round: field off, field on, one poll for one tag; if that found one,
+// halt it and poll once more for a second. Never two in one poll: asked for
+// two, the PN532 found an emulated tag and never a real fob. The field reset
+// is also what a passive tag needs: the chip turns the field off whenever a
+// poll finds nothing, and a tag has to be in the field before it can answer.
 #pragma once
 
 #include <cstdint>

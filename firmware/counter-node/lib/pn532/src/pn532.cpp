@@ -45,6 +45,8 @@ Bytes in_list_passive_target(uint8_t max_targets) {
     return build_frame({CMD_IN_LIST_PASSIVE_TARGET, max_targets, 0x00});  // 106 kbps type A
 }
 
+Bytes in_release(uint8_t target) { return build_frame({CMD_IN_RELEASE, target}); }
+
 bool is_ack(const uint8_t* frame, size_t len) {
     static const uint8_t ACK[6] = {0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00};
     return len >= 6 && memcmp(frame, ACK, 6) == 0;
