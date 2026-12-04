@@ -131,7 +131,7 @@ class TestPeakedNow:
 
         jar_page = client.get(f"/jars/{jar_id}").text
         assert f'action="/jars/{jar_id}/peaked"' in jar_page
-        assert f'href="/jars/{jar_id}/feed"' in jar_page
+        assert f'href="/jars/{jar_id}/feed?typed=1"' in jar_page
         assert f'href="/jars/{jar_id}/observe"' in jar_page
 
     def test_tapping_it_records_a_peak(self, client, session):

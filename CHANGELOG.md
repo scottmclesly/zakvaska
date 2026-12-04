@@ -7,6 +7,43 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.12.3] - 2026-12-03
+
+The feeding station after a real feed: no screen to tap through, a kinder
+voice, a scale that is pressed twice and heard, and a way back from taking
+too much starter out.
+
+### Changed
+
+- **The station no longer opens on a "Tap to start" screen.** Browsers hold
+  sound and speech back until the page is touched, and the station asked
+  for that touch every time, which meant walking back to the computer. It
+  now tries first, and only where the browser really holds something back
+  does a bar along the foot of the page ask for one tap; the feed goes on
+  meanwhile, without that sound.
+- **The voice is softer.** It picks the kindest voice the browser has in
+  the page's language (a downloaded premium or enhanced one, else one of the
+  natural everyday voices, never a novelty or compact one), speaks a little
+  slower and quieter, and says a step as one sentence: "Next, water: 50
+  grams" rather than "Water. 50 grams."
+- **Pressing the scale twice is heard more often.** A quick tap at five
+  readings a second often leaves one reading, well under what a firm tap
+  peaks at, so the bar is lower (25 g); a tap may last two seconds; and the
+  swing under the resting weight as a hand comes off, which a load cell
+  makes, is no longer read as the jar being lifted. Every press, taken or
+  not, is now written on the feeding (`scale_log["presses"]`), so the next
+  adjustment can be made against what the real scale showed.
+- **Too much starter taken out has a way back.** The note says so: scrape
+  some back off the spatula, or carry on with what is there; and the scale
+  pressed twice carries on, so a hand holding a spatula need not reach for
+  the screen. The same press keeps a spoonful too many in a clean jar.
+- **A feed reminder's "Fed it" goes to the scale when the scale is up.**
+  With the counter node reporting, the link opens the station with that
+  jar first and marked "due a feed", still only offered; with nothing on
+  the counter it opens the typed form as before. The jar page's own
+  "Fed it" is always the typed form, since the scale has its own button
+  beside it, and the picker links back to the form.
+
 ## [1.12.2] - 2026-12-03
 
 The tag reader reads passive tags again.

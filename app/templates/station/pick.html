@@ -27,8 +27,11 @@
         is spooned in; the clean jar is weighed as it goes on, so that way
         works for a jar that has never been weighed. -#}
     <form method="post" action="/station/start" class="st-jar-card" data-jar="{{ jar.id }}"
-          {%- if jar.id == known_id %} data-here="1"{% endif %}>
+          {%- if jar.id == known_id %} data-here="1"{% endif %}
+          {%- if jar.id == asked_id %} data-asked="1"{% endif %}>
       <span class="st-jar-here">On the reader</span>
+      {#- The jar a feed reminder was about, come here because the scale is up. -#}
+      {%- if jar.id == asked_id %}<span class="st-jar-asked">Due a feed</span>{% endif %}
       <input type="hidden" name="jar_id" value="{{ jar.id }}">
       {% with art_class = "jar-art-lg", with_label = false %}
         {% include "partials/jar_art.html" %}
@@ -48,6 +51,9 @@
         {%- endif %}
         <button class="btn{% if jar.empty_weight_g is not none %} btn-secondary{% endif %}" type="submit" name="mode" value="clean">Clean jar</button>
       </span>
+      {%- if jar.id == asked_id %}
+      <a class="st-jar-typed" href="/jars/{{ jar.id }}/feed?typed=1">Type it in instead</a>
+      {%- endif %}
     </form>
     {%- endfor %}
   </div>

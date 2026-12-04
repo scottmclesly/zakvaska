@@ -251,6 +251,41 @@ class TestPickingTheJar:
         assert 'name="mode" value="same"' in ways and 'name="mode" value="clean"' in ways
 
 
+class TestAReminderWithTheScaleUp:
+    """A feed reminder's "Fed it" is the typed form when nothing is on
+    the counter, and the station, that jar first, once the node reports."""
+
+    def test_with_no_node_the_link_is_the_typed_form(self, client, jar):
+        answer = client.get(f"/jars/{jar.id}/feed", follow_redirects=False)
+        assert answer.status_code == 200 and "<form" in answer.text
+
+    def test_with_the_node_reporting_it_is_the_station(self, client, counter, jar, session):
+        other = jar_service.create_jar(session, name="Spare", origin=JarOrigin.PURCHASED)
+        session.commit()
+        counter.run(0.4)
+        answer = client.get(f"/jars/{other.id}/feed", follow_redirects=False)
+        assert answer.status_code == 303
+        assert answer.headers["location"] == f"/station?jar={other.id}"
+        page = client.get(answer.headers["location"]).text
+        # That jar first and marked, and still only offered: nothing started.
+        assert page.index(f'data-jar="{other.id}"') < page.index(f'data-jar="{jar.id}"')
+        assert 'data-asked="1"' in page and "Due a feed" in page
+        assert f'href="/jars/{other.id}/feed?typed=1"' in page
+        assert station.current() is None
+
+    def test_a_sleeping_scale_still_counts_as_one_on_the_counter(self, client, counter, jar):
+        counter.run(0.4)
+        counter.t += 2.5
+        assert scale_live.hub.live().link == scale_live.ASLEEP
+        answer = client.get(f"/jars/{jar.id}/feed", follow_redirects=False)
+        assert answer.headers["location"] == f"/station?jar={jar.id}"
+
+    def test_typed_is_the_form_whatever_the_scale_does(self, client, counter, jar):
+        counter.run(0.4)
+        answer = client.get(f"/jars/{jar.id}/feed?typed=1", follow_redirects=False)
+        assert answer.status_code == 200 and "<form" in answer.text
+
+
 class TestTheFlowPage:
     def test_it_carries_every_card_and_the_first_picture(self, client, jar):
         client.post("/station/start", data={"jar_id": jar.id})

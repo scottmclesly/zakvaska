@@ -46,7 +46,7 @@ NOTES: dict[str, str] = {
     "heavy_jar": "{jar} weighs about {usual} empty. Is this one empty?",
     "too_light": "That is lighter than {jar} weighs empty. Is it the right jar?",
     "settling": "Hold still a moment…",
-    "short": "Under by {by}. Carry on with what is there?",
+    "short": "Under by {by}. Scrape some back off the spatula, or carry on with what is there.",
     "over": "Over by {by}.",
     "on": "On target.",
     "lifted": "Jar lifted. Put it back to carry on.",
@@ -70,6 +70,7 @@ ACTIONS: dict[str, str] = {
 KNOCK: dict[str, str] = {
     "done": "Hands full? Press the scale twice.",
     "save": "Or press the scale twice.",
+    "accept": "Or press the scale twice to carry on with this amount.",
 }
 
 #: What the page says when the scale is not sending anything.

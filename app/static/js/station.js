@@ -30,14 +30,15 @@
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
   // --- unlocking sound -------------------------------------------------------
-  // A browser lets a page make a sound, or speak, only once that page itself
-  // has been touched. The tap on the jar was on the page before, and Safari
-  // (so the desktop app's window, and every iPhone) does not count it: an
-  // AudioContext made as this page loads stays "suspended" and plays
-  // nothing, and a feed is run from the scale, so nothing on the screen is
-  // ever touched again. So a feed with any sound on starts with one tap, on
-  // the gate, and that tap makes and starts the sound and says the first
-  // card. Any later tap tries again, in case the browser stopped it since.
+  // A browser may let a page make a sound, or speak, only once that page
+  // itself has been touched. The tap on the jar was on the page before, and
+  // Safari (so the desktop app's window, and every iPhone) does not count
+  // it, while Chrome remembers that this site has been used. So the page
+  // does not ask: it tries. An AudioContext that runs and a silent utterance
+  // that starts mean nothing is wanted of anyone. Only what is really held
+  // back puts up the bar along the foot, which asks for one tap, over
+  // nothing: the feed goes on meanwhile, without that sound. Any tap on
+  // the page tries again, in case the browser stopped it since.
   function wanted() {
     return root.dataset.chime === "1" || root.dataset.tone === "1" || root.dataset.voice === "1";
   }
@@ -49,37 +50,53 @@
       // not silence. Older iPhones are told about the switch instead.
       try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) { /* older */ }
       audio = new Ctx();
+      audio.addEventListener("statechange", drawGate);
     }
     if (audio.state !== "running") audio.resume().catch(function () {});
   }
   function wakeSpeech() {
-    if (speechReady || !window.speechSynthesis) return;
-    // An utterance started inside a tap is what lets the later ones through.
+    if (speechReady || !window.speechSynthesis || root.dataset.voice !== "1") return;
+    // An utterance that starts is what lets the later ones through; one the
+    // browser holds back never starts, and is taken away again.
     var hush = new SpeechSynthesisUtterance(" ");
     hush.volume = 0;
+    hush.onstart = function () { speechReady = true; drawGate(); };
     window.speechSynthesis.speak(hush);
-    speechReady = true;
+    setTimeout(function () {
+      if (!speechReady) window.speechSynthesis.cancel();
+      drawGate();
+    }, 1500);
   }
   function unlock() {
+    unlocked = true;
     wakeAudio();
     wakeSpeech();
-    unlocked = true;
     drawGate();
+  }
+  // What is on and still held back: sound (the tones and the chime) and
+  // the voice are let through separately.
+  function heldBack() {
+    var sound = (root.dataset.chime === "1" || root.dataset.tone === "1") &&
+      !!(window.AudioContext || window.webkitAudioContext) && (!audio || audio.state !== "running");
+    var voice = root.dataset.voice === "1" && !!window.speechSynthesis && !speechReady;
+    return { sound: sound, voice: voice, any: sound || voice };
   }
   function drawGate() {
     var gate = $("st-gate");
     if (!gate) return;
-    show(gate, mode === "feed" && wanted() && !unlocked);
+    var held = heldBack();
+    show(gate, mode === "feed" && wanted() && held.any && !unlocked);
     var what = [];
-    if (root.dataset.voice === "1") what.push("voice");
-    if (root.dataset.tone === "1" || root.dataset.chime === "1") what.push("sound");
+    if (held.voice) what.push("voice");
+    if (held.sound) what.push("sound");
     text("st-gate-what", what.join(" and ") || "sound");
   }
   if (mode === "feed") {
     ["pointerdown", "touchend", "click"].forEach(function (kind) {
-      document.addEventListener(kind, function () { if (unlocked) { wakeAudio(); wakeSpeech(); } },
-        { passive: true, capture: true });
+      document.addEventListener(kind, function () { unlock(); }, { passive: true, capture: true });
     });
+    // Try first, so the bar only comes up where it is needed.
+    if (wanted()) { wakeAudio(); wakeSpeech(); setTimeout(drawGate, 1600); }
   }
 
   // --- sounds ----------------------------------------------------------------
@@ -137,15 +154,54 @@
   function tick() { if (sounds()) notes([[990, 0], [990, 0.11]], 0.09); }
 
   // --- the voice -------------------------------------------------------------
-  // Says the step out loud as its card comes up: "Whole rye. 40 grams."
-  // The words are the server's (`banner.say`).
+  // Says the step out loud as its card comes up: "Next, whole rye: 40
+  // grams." The words are the server's (`banner.say`); the voice is picked
+  // here, since only the browser knows which it has. A system's default
+  // can be an old, tinny one, so the kindest voice it offers in the page's
+  // language is taken instead: a premium or enhanced one where it has been
+  // downloaded, else one of the natural everyday voices by name, never a
+  // novelty or a compact one. Slow and a little quiet, to be company at
+  // the counter rather than orders.
+  var SOFT_VOICES = ["Samantha", "Ava", "Allison", "Susan", "Zoe", "Nicky", "Joelle", "Karen",
+    "Moira", "Tessa", "Fiona", "Serena", "Kate", "Daniel", "Tom", "Google US English",
+    "Google UK English Female", "Microsoft Aria", "Microsoft Jenny", "Microsoft Zira"];
+  var NOVELTY = /compact|eloquence|novelty|albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|fred|good news|hysterical|jester|junior|kathy|organ|ralph|rocko|shelley|superstar|trinoids|whisper|wobble|zarvox|grandma|grandpa|eddy|flo|reed|sandy/i;
+  var voice = null, voicesSeen = false;
+  function pickVoice() {
+    var synth = window.speechSynthesis;
+    var lang = (document.documentElement.lang || "en").slice(0, 2).toLowerCase();
+    var all = synth.getVoices().filter(function (v) {
+      return v.lang && v.lang.slice(0, 2).toLowerCase() === lang;
+    });
+    if (!all.length) return null;
+    voicesSeen = true;
+    function score(v) {
+      var n = v.name, s = 0;
+      if (/premium/i.test(n)) s += 40; else if (/enhanced/i.test(n)) s += 30;
+      else if (/natural|neural/i.test(n)) s += 25;
+      var i = SOFT_VOICES.findIndex(function (p) { return n.indexOf(p) === 0; });
+      if (i >= 0) s += 20 - i * 0.5;
+      if (NOVELTY.test(n)) s -= 50;
+      if (v.localService) s += 1;
+      return s;
+    }
+    all.sort(function (a, b) { return score(b) - score(a); });
+    return all[0];
+  }
+  if (window.speechSynthesis) {
+    window.speechSynthesis.addEventListener("voiceschanged", function () { voice = pickVoice(); });
+  }
   function say(words) {
     if (root.dataset.voice !== "1" || !window.speechSynthesis || !words) return;
     var synth = window.speechSynthesis;
     synth.cancel();
+    if (!voicesSeen) voice = pickVoice();
     var line = new SpeechSynthesisUtterance(words);
     line.lang = document.documentElement.lang || "en";
-    line.rate = 0.95;
+    if (voice) line.voice = voice;
+    line.rate = 0.88;
+    line.pitch = 1.0;
+    line.volume = 0.85;
     synth.speak(line);
   }
 
