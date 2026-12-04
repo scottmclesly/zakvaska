@@ -36,7 +36,7 @@ from sqlalchemy.orm import Session
 
 from app import __version__
 from app.models.ingredient import FIGURES, NAME_MAX
-from app.services import settings_store
+from app.services import settings_store, tls
 
 log = logging.getLogger("zakvaska.lookup")
 
@@ -90,7 +90,9 @@ def http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, by
     Returns the status and the body; raises OSError when there is no answer."""
     request = urllib.request.Request(url, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+        with urllib.request.urlopen(  # noqa: S310
+            request, timeout=timeout, context=tls.context()
+        ) as response:
             return response.status, response.read(MAX_BYTES + 1)
     except urllib.error.HTTPError as exc:
         return exc.code, b""

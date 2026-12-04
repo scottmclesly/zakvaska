@@ -7,6 +7,21 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.12.5] - 2026-12-04
+
+Phone notifications reach the phone again from the desktop app.
+
+### Fixed
+
+- **Phone notifications never arrived from the desktop app.** Every one
+  failed with "certificate verify failed": the server inside the desktop
+  app looked for the list of trusted certificate authorities in a folder
+  that exists only on the machine that built it, so it could not check
+  ntfy's certificate and sent nothing. It now reads the list your system
+  keeps (and keeps up to date) when its own is missing. Barcode lookups
+  went the same way and are fixed with it. A desktop build that cannot
+  check a certificate is now refused before it is published.
+
 ## [1.12.4] - 2026-12-04
 
 The window no longer goes white when you answer an alert.

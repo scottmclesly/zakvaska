@@ -44,7 +44,7 @@ from app.config import get_settings
 from app.models.alert import Alert
 from app.models.enums import AlertKind
 from app.services import alerts as alert_service
-from app.services import settings_store
+from app.services import settings_store, tls
 
 log = logging.getLogger("zakvaska.push")
 
@@ -289,7 +289,9 @@ def http_post(url: str, headers: dict[str, str], body: bytes, timeout: float) ->
     """
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+        with urllib.request.urlopen(  # noqa: S310
+            request, timeout=timeout, context=tls.context()
+        ) as response:
             response.read()
     except urllib.error.HTTPError as exc:
         raise PushError(_http_reason(exc.code, exc.reason)) from None
