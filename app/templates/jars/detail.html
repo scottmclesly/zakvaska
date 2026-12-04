@@ -105,7 +105,8 @@
   </dl>
 
   <div class="row-actions">
-    <a class="btn" href="/jars/{{ jar.id }}/feed">Fed it</a>
+    {#- Typed in, whatever the scale is doing: the other button is the scale's. -#}
+    <a class="btn" href="/jars/{{ jar.id }}/feed?typed=1">Fed it</a>
     {#- The same feed, weighed step by step on the kitchen scale. -#}
     <a class="btn btn-secondary" href="/jars/{{ jar.id }}/station">Feed on the scale</a>
     {#- One tap, because this is the only measurement the app cannot make

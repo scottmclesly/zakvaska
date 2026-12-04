@@ -93,14 +93,22 @@ MIN_JAR_G = 20.0
 
 #: Tapping the scale twice is the button on the card. A tap is the weight
 #: going at least this far over what was resting there (on the real scale a
-#: firm tap on a jar read 70 to 110 g over, a light one under 40)...
-PRESS_MIN_G = 40.0
+#: firm tap on a jar read 70 to 110 g over, a light one under 40; at five
+#: readings a second a quick tap is often caught only on its way up or
+#: down, so the bar is set low enough to take the one reading it leaves)...
+PRESS_MIN_G = 25.0
 #: ...and coming back to within this of it...
 PRESS_BACK_G = 15.0
 #: ...in no longer than this. Longer is something put down, or leaned on.
-PRESS_MAX_S = 1.5
+PRESS_MAX_S = 2.0
 #: The second press has to end within this of the first.
-PRESS_GAP_S = 2.5
+PRESS_GAP_S = 3.0
+#: A scale swings under its rest as a hand comes off it. A dip this long in
+#: the middle of pressing is that swing; one that lasts is the jar lifted.
+PRESS_DIP_S = 0.6
+#: Presses are written on the feeding (`scale_log["presses"]`), so the
+#: detector can be set against what the real scale showed. At most this many.
+PRESS_LOG_MAX = 80
 #: A mix nobody is doing is called for again this often: the card chimes
 #: when it comes up, and then every so long while the jar just sits there.
 CALL_EVERY_S = 20.0
@@ -426,6 +434,8 @@ class Session:
         self._press_floor = 0.0
         self._presses = 0
         self._press_ended = 0.0
+        self._low_since: float | None = None
+        self._press_t0: float | None = None
 
         # Readings, after `_offset`: see `_take`.
         self.g: float | None = None
@@ -613,18 +623,37 @@ class Session:
         jar (too long), a nudge (too light), a jar lifted (the wrong way),
         something put down (it stays). The scale has to be left alone for a
         moment first, which is what makes two taps deliberate.
+
+        Every press, taken or not, is written on the feeding (`_press_log`):
+        the real scale is the only place the detector can be set against.
         """
         if self._presses and self._press_since is None and now - self._press_ended > PRESS_GAP_S:
+            self._press_log(now, "late", n=self._presses)
             self._presses = 0
         rest = self._rest
         if rest is None:
-            self._press_since, self._presses = None, 0
+            self._press_since, self._presses, self._low_since = None, 0, None
             if settled:
                 self._rest = g
             return False
         if g < rest - PRESS_BACK_G:
-            self._rest = None  # lifted, or something taken off
-            return False
+            # Under what was resting there. A scale swings under its rest
+            # as a hand comes off it, so a dip in the middle of pressing is
+            # read as back at rest for a moment; a dip with no press about,
+            # or one that lasts, is the jar lifted or something taken off.
+            pressing = self._press_since is not None or self._presses > 0
+            if not pressing:
+                self._rest = None
+                return False
+            if self._low_since is None:
+                self._low_since = now
+            if now - self._low_since > PRESS_DIP_S:
+                self._press_log(now, "lifted", n=self._presses)
+                self._rest, self._press_since, self._presses, self._low_since = None, None, 0, None
+                return False
+            g = rest
+        else:
+            self._low_since = None
         if self._press_since is None:
             if g > rest + PRESS_BACK_G:
                 self._press_since, self._press_peak, self._press_floor = now, g, rest
@@ -633,6 +662,7 @@ class Session:
             return False
         self._press_peak = max(self._press_peak, g)
         if now - self._press_since > PRESS_MAX_S:
+            self._press_log(now, "long", h=self._press_peak - rest, s=now - self._press_since)
             self._rest = None  # it stayed: put down, not tapped
             return False
         height = self._press_peak - rest
@@ -641,21 +671,36 @@ class Session:
         fresh = self._press_floor == rest
         climbed = self._press_peak - self._press_floor
         tall = height >= PRESS_MIN_G and climbed >= (PRESS_MIN_G if fresh else PRESS_MIN_G / 2)
+        length = now - self._press_since
         if g > rest + PRESS_BACK_G:
             # Not back at rest: whatever comes next starts from here.
             self._press_since, self._press_peak, self._press_floor = now, g, g
         else:
             self._press_since = None
         if not tall:
+            self._press_log(now, "light", h=height, s=length)
             if fresh:
                 self._presses = 0  # a nudge, or a spoon
             return False
         self._presses += 1
         self._press_ended = now
+        self._press_log(now, "press", h=height, s=length, n=self._presses)
         if self._presses < 2:
             return False
         self._presses = 0
         return True
+
+    def _press_log(self, now: float, what: str, **figures: float) -> None:
+        """One line of evidence about a press, on the feeding: seconds from
+        the first line, the step, what it was read as, and its figures."""
+        lines = self.log.setdefault("presses", [])
+        if len(lines) >= PRESS_LOG_MAX:
+            return
+        if self._press_t0 is None:
+            self._press_t0 = now
+        line: dict[str, Any] = {"t": round(now - self._press_t0, 1), "step": self.step.value, "as": what}
+        line.update({k: round(v, 1) for k, v in figures.items()})
+        lines.append(line)
 
     def _knock_done(self, action: str) -> None:
         self.knocks += 1
@@ -731,7 +776,13 @@ class Session:
         if where != "under":
             self.note = where
         # On target and still moves on. Over waits: a spoonful can come back
-        # out, which is not true of water.
+        # out, which is not true of water; or the scale pressed twice keeps it.
+        rest = self._rest
+        if self._knocked(g, settled, now) and rest is not None:
+            if zone(rest - (self._base or 0.0), self.plan.keep_g) == "over":
+                self._knock_done("accept")
+                self._accept_starter(rest, chime=False)
+                return
         if self._held(settled and where == "on", now, HOLD_S):
             self._accept_starter(g, chime=True)
 
@@ -741,6 +792,16 @@ class Session:
         where = zone(g - self.empty_g, self.plan.keep_g)
         if where == "under":
             self.note = "short"
+        # Too much taken out. Some can come back off the spatula, and the
+        # step waits for that; or the scale pressed twice carries on with
+        # what was resting on it, like the button under the note. The
+        # presses themselves read over, so it is the rest that is judged.
+        rest = self._rest
+        if self._knocked(g, settled, now) and rest is not None:
+            if zone(rest - self.empty_g, self.plan.keep_g) == "under":
+                self._knock_done("accept")
+                self._accept_starter(rest, chime=False)
+                return
         if self._held(settled and where == "on", now, HOLD_S):
             self._accept_starter(g, chime=True)
 
@@ -1211,7 +1272,9 @@ class Session:
             "chime": self.chime,
             # The button the scale is standing in for, said under it.
             "knock": (
-                words.KNOCK.get(buttons[0]["id"]) if step in _KNOCK_STEPS and buttons else None
+                words.KNOCK.get(buttons[0]["id"])
+                if buttons and (step in _KNOCK_STEPS or buttons[0]["id"] == "accept")
+                else None
             ),
             "knocks": self.knocks,
             "calls": self.calls,
@@ -1237,14 +1300,16 @@ class Session:
         look = self._look()
         target = self._step_target()
         part = None
+        # Said as one easy sentence, not two clipped ones: "Next, water:
+        # 50 grams" rather than "Water. 50 grams."
         if target is None:
-            amount, say = None, f"{look['name']}. {lead}"
+            amount, say = None, f"Next, {look['name']}. {lead}"
         elif self.step is Step.DISCARD:
             amount = words.KEEP.format(keep=weigh(target))
-            say = f"{look['name']}. {say_weight(amount).capitalize()}."
+            say = f"Next, {look['name']}, {say_weight(amount).replace('keep ', 'keeping ', 1)}."
         else:
             amount = weigh(target)
-            say = f"{look['name']}. {say_weight(amount)}."
+            say = f"Next, {look['name']}: {say_weight(amount)}."
         if self.step is Step.FLOUR and len(self.flours) > 1:
             part = words.NOTES["wide_flour"].format(n=self.flour_index + 1, of=len(self.flours))
         return {"name": look["name"], "amount": amount, "lead": lead, "say": say,

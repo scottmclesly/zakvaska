@@ -342,7 +342,7 @@ class TestDiscarding:
         rig.run(4.0)
         assert session.step is Step.DISCARD
         view = session.view(grams)
-        assert view["note"] == "Under by 8 g. Carry on with what is there?"
+        assert view["note"] == "Under by 8 g. Scrape some back off the spatula, or carry on with what is there."
         assert view["buttons"] == [{"id": "accept", "label": "Carry on with 22 g"}]
         assert view["gauge"]["zone"] == "over"
         session.press("accept")
@@ -675,8 +675,8 @@ class TestPressingTheScaleTwice:
         rig = Rig()
         session = rig.session()
         feed_up_to_mix(rig, session)
-        press_scale(rig, 30.0)
-        press_scale(rig, 30.0)
+        press_scale(rig, 15.0)
+        press_scale(rig, 15.0)
         assert session.step is Step.MIX
 
     def test_leaning_on_it_is_not_a_press(self):
@@ -791,6 +791,79 @@ class TestQuickTaps:
         readings(rig, [80, 0, 69, 0], every=0.4)
         assert session.step is Step.FLOUR
 
+    def test_a_scale_that_swings_under_its_rest_as_the_hand_comes_off(self):
+        # Load cells overshoot: the reading dips under the rest for a frame
+        # or two after each tap. That is not the jar lifted.
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [70, -22, 0, 65, -18, 0])
+        assert session.step is Step.FLOUR
+
+    def test_a_dip_that_lasts_is_the_jar_lifted(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [70, -300, -300, -300, -300, -300, 0, 70, 0])
+        assert session.step is Step.MIX
+
+    def test_taps_the_scale_only_half_caught(self):
+        # Five readings a second: a quick tap often shows as one reading on
+        # its way up or down, well under what a firm one peaks at.
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [28, 0, 0, 31, 0])
+        assert session.step is Step.FLOUR
+
+    def test_every_press_is_written_on_the_feeding(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [20, 0])                      # a nudge
+        readings(rig, [95, 0, 105, 0])              # the pair
+        lines = session.log["presses"]
+        assert [line["as"] for line in lines] == ["light", "press", "press"]
+        assert all(line["step"] == "mix" for line in lines)
+        assert lines[1]["h"] == 95.0 and lines[2]["n"] == 2
+        assert json.loads(session.scale_log())["presses"] == lines
+
+
+class TestAPressWhereTooMuchCameOut:
+    def test_pressing_twice_carries_on_with_what_is_left(self):
+        rig = Rig()
+        session = rig.session()
+        rig.until(session, Step.JAR_ON)
+        rig.scale.put(EMPTY + 180.0)
+        rig.until(session, Step.DISCARD)
+        rig.scale.lift()
+        rig.run(2.0)
+        rig.scale.put(EMPTY + 21.0)                  # 9 g too much taken out
+        rig.run(2.0)
+        view = session.view(grams)
+        assert view["note"].startswith("Under by 9 g. Scrape some back")
+        assert view["buttons"][0]["id"] == "accept"
+        assert view["knock"] == "Or press the scale twice to carry on with this amount."
+        press_scale(rig)
+        press_scale(rig)
+        assert session.step is Step.WATER and session.starter_g == 21.0
+        assert session.log["knocks"] == ["accept"]
+
+    def test_scraping_some_back_on_target_still_moves_on_by_itself(self):
+        rig = Rig()
+        session = rig.session()
+        rig.until(session, Step.JAR_ON)
+        rig.scale.put(EMPTY + 180.0)
+        rig.until(session, Step.DISCARD)
+        rig.scale.lift()
+        rig.run(2.0)
+        rig.scale.put(EMPTY + 21.0)
+        rig.run(2.0)
+        rig.scale.add(9.0, over=0.4)                 # back off the spatula
+        rig.until(session, Step.WATER)
+        assert session.starter_g == 30.0
+
+
 
 class TestReadingsThatArriveTogether:
     def test_each_is_kept_at_the_moment_it_was_taken(self):
@@ -840,7 +913,7 @@ class TestTheUpNextCard:
         rig.until(session, Step.DISCARD, phase=Phase.BANNER)
         assert session.view(grams)["banner"] == {
             "name": "Discard", "amount": "keep 30 g", "lead": "Take starter out until 30 g is left.",
-            "say": "Discard. Keep 30 grams.", "art": "discard", "part": None,
+            "say": "Next, Discard, keeping 30 grams.", "art": "discard", "part": None,
         }
         rig.run(2.0)
         rig.scale.put(EMPTY + 120.0, over=4.0)   # the jar in a hand, spooning, past 3 s
@@ -915,13 +988,13 @@ class TestTheUpNextCard:
         rig.scale.add(10.0)
         at_banner(rig, session, Step.STIR); card()
         assert said == [
-            ("clear", "Clear the scale. Take everything off. It zeroes itself."),
-            ("jar_on", "Jar on. Put Old Rye on the scale, base on, cover off."),
-            ("water", "Water. 50 grams."),
-            ("mix", "Mix. Dissolve the starter into the water."),
-            ("flour", "Whole rye. 40 grams."),
-            ("flour", "Bread flour. 10 grams."),
-            ("stir", "Stir. Mix the flour in until none of it is dry."),
+            ("clear", "Next, Clear the scale. Take everything off. It zeroes itself."),
+            ("jar_on", "Next, Jar on. Put Old Rye on the scale, base on, cover off."),
+            ("water", "Next, Water: 50 grams."),
+            ("mix", "Next, Mix. Dissolve the starter into the water."),
+            ("flour", "Next, Whole rye: 40 grams."),
+            ("flour", "Next, Bread flour: 10 grams."),
+            ("stir", "Next, Stir. Mix the flour in until none of it is dry."),
         ]
         # The discard was already at what is kept: it went by on its own
         # card and tick, never skipped.

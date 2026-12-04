@@ -121,17 +121,21 @@ def _plan_text(plan: station.Plan) -> str:
 
 
 @router.get("/station", response_class=HTMLResponse)
-def pick(request: Request, ctx: Ctx):
-    """Step 0: which jar. A feed already under way is gone back to."""
+def pick(request: Request, ctx: Ctx, jar: int | None = None):
+    """Step 0: which jar. A feed already under way is gone back to. `jar`
+    is the one a reminder was about: put first, and still only picked."""
     if station.current() is not None:
         return _see_other("/station/feed")
     who = jar_ident.identifier()
     # A jar whose tag is on the reader is put first and marked; which way to
     # feed it is still a person's choice, so nothing starts by itself.
     known = who.identified(ctx.session)
+    candidates = who.candidates(ctx.session)
+    if jar is not None:
+        candidates.sort(key=lambda j: j.id != jar)
     jars = [
-        {"jar": jar, "plan": _plan_text(station.plan_for(ctx.session, jar))}
-        for jar in who.candidates(ctx.session)
+        {"jar": j, "plan": _plan_text(station.plan_for(ctx.session, j))}
+        for j in candidates
     ]
     return render(
         request=request,
@@ -141,6 +145,7 @@ def pick(request: Request, ctx: Ctx):
             "title": "Feeding station",
             "jars": jars,
             "known_id": known.id if known is not None else None,
+            "asked_id": jar,
             "initial": snapshot(ctx.weight_unit),
         },
     )

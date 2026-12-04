@@ -35,6 +35,7 @@ from app.models.enums import (
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.services import box_chart
+from app.services import scale_live
 from app.services import compare as compare_service
 from app.services import alerts as alert_service
 from app.services import (
@@ -529,8 +530,13 @@ def _feed_context(
 
 
 @router.get("/{jar_id}/feed", response_class=HTMLResponse)
-def feed_form(request: Request, ctx: Ctx, jar_id: int) -> HTMLResponse:
+def feed_form(request: Request, ctx: Ctx, jar_id: int, typed: int = 0):
+    """The feed, typed in. With the counter node reporting, a feed is
+    weighed at the station instead, so a reminder's "Fed it" goes there,
+    this jar first; `typed=1` is the way to this form regardless."""
     jar = _load(ctx, jar_id)
+    if not typed and scale_live.hub.live().link != scale_live.OFFLINE:
+        return _see_other(f"/station?jar={jar.id}")
     defaults = jar_service.feeding_defaults(ctx.session, jar)
     return render(
         request=request,
