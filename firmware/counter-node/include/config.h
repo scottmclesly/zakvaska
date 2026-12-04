@@ -91,4 +91,8 @@
 #define NFC_RETRY_MS 10000        // a reader that is not answering is tried again
 #define NFC_STATE_REPEAT_MS 60000 // the reader's own state is said again this often over Wi-Fi
 #define NFC_MAX_FAILURES 5
+
+#ifndef ZK_NO_WIFI_TASK
+#define ZK_NO_WIFI_TASK 0
+#endif
 #define LIVE_EVERY_MS 170          // live lines: every other reading, about 5.5 a second

@@ -678,7 +678,9 @@ void begin() {
     info.networks = (int)store.size();
     info.server_url = server_url;
     info.paired = !token.empty();
+#if !ZK_NO_WIFI_TASK  // a bench build to tell the radio's doing from the rest: never shipped
     xTaskCreate(task, "zk_net", 10240, nullptr, 1, nullptr);
+#endif
 }
 
 bool scan() {
