@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -25,9 +26,43 @@ def _load(ctx: ViewContext, alert_id: int) -> Alert:
     return alert
 
 
-def _back(next_url: str) -> RedirectResponse:
-    # Keep the user where they were; default to the dashboard.
-    return RedirectResponse(next_url or "/", status_code=303)
+#: Addresses that answer with a piece of a page, never a whole one. Sending
+#: a window to one of these leaves it white.
+_NOT_A_PAGE = ("/partials/", "/api/")
+
+
+def _a_page(target: str | None) -> str | None:
+    """The page of this notebook that `target` names, or None.
+
+    Only the path and query are kept, so whatever was written there the
+    answer is somewhere on this site. A partial or an API address is not a
+    page to come back to.
+    """
+    if not target:
+        return None
+    parts = urlsplit(target)
+    path = parts.path
+    if not path.startswith("/") or path.startswith("//"):
+        return None
+    if path.startswith(_NOT_A_PAGE):
+        return None
+    return f"{path}?{parts.query}" if parts.query else path
+
+
+def _back(request: Request, next_url: str) -> RedirectResponse:
+    """Back to the page the banner was answered on; failing that, the
+    dashboard.
+
+    The Referer is the fallback for a banner that was already on screen
+    before its forms learned the page they are on, and still says
+    `/partials/alerts`.
+    """
+    target = (
+        _a_page(next_url)
+        or _a_page(request.headers.get("referer"))
+        or "/"
+    )
+    return RedirectResponse(target, status_code=303)
 
 
 @router.get("/partials/alerts", response_class=HTMLResponse)
@@ -40,9 +75,14 @@ def alerts_partial(request: Request, ctx: Ctx) -> HTMLResponse:
     banner is on every page and re-rendering a dashboard every half minute
     to find out whether a jar wants feeding would be work for nothing.
     """
+    # The banner lands inside whichever page asked for it, so its forms
+    # must come back to that page, not to this address: answered, this
+    # partial is empty, and a window sent here is left white. HTMX names
+    # the page it is asking from.
+    back = _a_page(request.headers.get("HX-Current-URL")) or "/"
     return render(
         request=request, ctx=ctx, name="partials/alerts_live.html",
-        context={},
+        context={"back": back},
     )
 
 
@@ -84,15 +124,19 @@ def alerts_json(ctx: Ctx) -> JSONResponse:
 
 @router.post("/alerts/{alert_id}/ack")
 def acknowledge(
-    ctx: Ctx, alert_id: int, next_url: Annotated[str, Form(alias="next")] = "/"
+    request: Request,
+    ctx: Ctx,
+    alert_id: int,
+    next_url: Annotated[str, Form(alias="next")] = "/",
 ):
     alert_service.acknowledge(ctx.session, _load(ctx, alert_id), ctx.now)
     ctx.session.commit()
-    return _back(next_url)
+    return _back(request, next_url)
 
 
 @router.post("/alerts/{alert_id}/snooze")
 def snooze(
+    request: Request,
     ctx: Ctx,
     alert_id: int,
     minutes: Annotated[str, Form()] = "30",
@@ -109,4 +153,4 @@ def snooze(
         raise HTTPException(status_code=400, detail=str(exc)) from None
 
     ctx.session.commit()
-    return _back(next_url)
+    return _back(request, next_url)
