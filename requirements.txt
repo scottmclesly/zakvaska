@@ -10,6 +10,10 @@ jinja2==3.1.6
 # Required for ANY form parsing, not just file uploads: starlette's
 # request.form() and FastAPI's Form() both hard-fail without it.
 python-multipart==0.0.33
+# Not ours: FastAPI pulls it in for its telemetry. Pinned because 1.46.0
+# changed get_logger() under FastAPI 0.162.0 and every request then fails
+# (the v1.12.4 release run, 2026-12-04). Move it only together with FastAPI.
+opentelemetry-api==1.45.2
 
 # Database
 SQLAlchemy==2.1.6
