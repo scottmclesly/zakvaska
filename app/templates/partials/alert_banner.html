@@ -5,6 +5,11 @@
    controls are identical for both — only the words and where "deal with
    it" leads differ.
 #}
+{#- Where answering it comes back to: the page it is on. Rendered inside a
+    page that is that page; refreshed on its own (`GET /partials/alerts`),
+    the route says which page it is landing in. Never this partial's own
+    address, which is empty once the alert is answered. -#}
+{%- set back_to = back | default(request.url.path) -%}
 {%- set low = alerts | selectattr("is_about_a_supply") | list -%}
 {%- set feeds = alerts | rejectattr("is_about_a_bake") | rejectattr("is_about_a_supply") | list -%}
 {%- set steps = alerts | selectattr("is_about_a_bake") | list -%}
@@ -60,7 +65,7 @@
           {% for minutes, label in snooze_choices %}
           <form method="post" action="/alerts/{{ alert.id }}/snooze">
             <input type="hidden" name="minutes" value="{{ minutes }}">
-            <input type="hidden" name="next" value="{{ request.url.path }}">
+            <input type="hidden" name="next" value="{{ back_to }}">
             <button class="btn btn-small btn-secondary" type="submit">{{ label }}</button>
           </form>
           {% endfor %}
@@ -69,12 +74,12 @@
             <label class="sr-only" for="snooze-{{ alert.id }}">Snooze minutes</label>
             <input id="snooze-{{ alert.id }}" name="minutes" type="number"
                    min="1" step="1" placeholder="min" inputmode="numeric">
-            <input type="hidden" name="next" value="{{ request.url.path }}">
+            <input type="hidden" name="next" value="{{ back_to }}">
             <button class="btn btn-small btn-secondary" type="submit">Snooze</button>
           </form>
 
           <form method="post" action="/alerts/{{ alert.id }}/ack">
-            <input type="hidden" name="next" value="{{ request.url.path }}">
+            <input type="hidden" name="next" value="{{ back_to }}">
             <button class="btn btn-small btn-secondary" type="submit">Dismiss</button>
           </form>
         </div>

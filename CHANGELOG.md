@@ -7,6 +7,22 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.12.4] - 2026-12-04
+
+The window no longer goes white when you answer an alert.
+
+### Fixed
+
+- **Dismissing or snoozing an alert could leave the window white.** An
+  alert that fired while a page was already open arrived in the banner by
+  itself, and that banner's Dismiss and Snooze buttons sent you back to the
+  banner's own address rather than the page you were on. Once the alert
+  was answered that address is empty, so the window showed a blank page
+  while the notebook behind it was fine. It happened only to alerts that
+  came in while you were looking, which is why reloading never showed it.
+  The buttons now come back to the page they were pressed on, and a banner
+  already on screen from before the update finds its way back too.
+
 ## [1.12.3] - 2026-12-03
 
 The feeding station after a real feed: no screen to tap through, a kinder

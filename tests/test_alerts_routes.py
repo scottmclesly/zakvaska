@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 from app.db import get_sessionmaker
@@ -165,6 +166,105 @@ class TestSnoozeRoute:
 
         assert "needs feeding" not in body
         assert "overdue" in body, "the dashboard card should still say so"
+
+
+def _next_fields(html: str) -> set[str]:
+    """Every `next` the banner's forms would send."""
+    return set(re.findall(r'name="next" value="([^"]*)"', html))
+
+
+class TestABannerThatArrivedOnItsOwn:
+    """The white window, the third time.
+
+    A banner that fires while a page is open is fetched from
+    `/partials/alerts` and put into that page. Its forms used to say "come
+    back to `/partials/alerts`", so answering it sent the window to the bare
+    partial, which is empty once the alert is answered: a white page, with
+    the notebook fine behind it.
+    """
+
+    def test_its_forms_come_back_to_the_page_it_is_on(self, client):
+        jar_id = overdue_jar()
+
+        banner = client.get(
+            "/partials/alerts",
+            headers={
+                "HX-Request": "true",
+                "HX-Current-URL": f"http://127.0.0.1:8420/jars/{jar_id}",
+            },
+        ).text
+
+        assert _next_fields(banner) == {f"/jars/{jar_id}"}
+
+    def test_a_bake_page_keeps_its_query(self, client):
+        overdue_jar()
+
+        banner = client.get(
+            "/partials/alerts",
+            headers={
+                "HX-Request": "true",
+                "HX-Current-URL": "http://127.0.0.1:8420/bakes/7?step=3#now",
+            },
+        ).text
+
+        assert _next_fields(banner) == {"/bakes/7?step=3"}
+
+    def test_it_never_names_another_site(self, client):
+        overdue_jar()
+
+        banner = client.get(
+            "/partials/alerts",
+            headers={"HX-Request": "true", "HX-Current-URL": "//evil.example/x"},
+        ).text
+
+        (next_url,) = _next_fields(banner)
+        assert next_url.startswith("/") and not next_url.startswith("//")
+
+    def test_answering_it_lands_on_a_page_not_on_the_partial(self, client):
+        jar_id = overdue_jar()
+        alert_id = first_alert_id(client)
+
+        for action, data in (("ack", {}), ("snooze", {"minutes": "30"})):
+            # What a banner already on screen before this fix still sends.
+            response = client.post(
+                f"/alerts/{alert_id}/{action}",
+                data={**data, "next": "/partials/alerts"},
+                headers={"Referer": f"http://127.0.0.1:8420/jars/{jar_id}"},
+                follow_redirects=False,
+            )
+
+            assert response.status_code == 303
+            assert response.headers["location"] == f"/jars/{jar_id}"
+
+    def test_with_nothing_to_go_on_it_goes_to_the_dashboard(self, client):
+        overdue_jar()
+        alert_id = first_alert_id(client)
+
+        for next_url in ("/partials/alerts", "/api/alerts", "//evil.example", "https://evil.example/"):
+            response = client.post(
+                f"/alerts/{alert_id}/ack", data={"next": next_url},
+                follow_redirects=False,
+            )
+            assert response.headers["location"] == "/", next_url
+
+    def test_followed_through_the_page_is_never_blank(self, client):
+        jar_id = overdue_jar()
+        alert_id = first_alert_id(client)
+        banner = client.get(
+            "/partials/alerts",
+            headers={
+                "HX-Request": "true",
+                "HX-Current-URL": f"http://127.0.0.1:8420/jars/{jar_id}",
+            },
+        ).text
+        (next_url,) = _next_fields(banner)
+
+        landed = client.post(
+            f"/alerts/{alert_id}/ack", data={"next": next_url},
+        )
+
+        assert landed.status_code == 200
+        assert "<main" in landed.text
 
 
 class TestFeedingClearsTheAlert:
