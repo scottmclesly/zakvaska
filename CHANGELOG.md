@@ -7,6 +7,20 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.12.2] - 2026-12-03
+
+The tag reader reads passive tags again.
+
+### Fixed
+
+- **The counter node's reader missed stickers and fobs** (firmware 0.5.3).
+  Only a self-powered emulator, a Flipper or a phone, registered, and a new
+  PN532 module made no difference. The chip switches its RF field off
+  whenever a poll finds no tag, and the node polled four times a second
+  with one retry, so a passive tag, which is powered by the field, had no
+  field to power up in by the time it was asked. The field is now switched
+  back on after every empty poll and a poll makes three tries.
+
 ## [1.12.1] - 2026-12-02
 
 A jar's feeds stay on their usual times.

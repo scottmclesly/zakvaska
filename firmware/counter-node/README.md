@@ -169,7 +169,7 @@ still pending also goes back: that is the bootloader's rule, not this
 firmware's. An image flashed whole by esptool is never pending.
 
 `-e esp32s3_badimage` (and `-e xiao_esp32c5_badimage`) build an image for
-watching that happen: the same firmware, calling itself `0.5.2-bad`, that
+watching that happen: the same firmware, calling itself `0.5.3-bad`, that
 never keeps itself and gives up after 45 s. It is never part of a release.
 
 ## How it behaves
@@ -210,7 +210,12 @@ used. On the ESP32-S3 the node runs on, SDA is GPIO 21 and SCL is GPIO 38;
 the other boards' pins are in `include/pins.h` and have not been tried.
 
 It reads ISO 14443-A tags (NTAG stickers, MIFARE cards) and reports only
-their UID. Two can be on the reader at once, each arriving and leaving on its
+their UID. The RF field is kept on: the chip switches it off whenever a poll
+finds nothing (NXP UM0701, RFConfiguration MaxRetries), and a passive tag in
+a field that is only ever switched on for the poll itself has no time to
+power up and is missed, while a self-powered emulator (a Flipper, a phone)
+still answers. So the field is switched on again after every empty poll, and
+a poll makes three tries, not two. Two can be on the reader at once, each arriving and leaving on its
 own: a jar sitting on it while an ingredient's tag is tapped. Nothing is written to a tag. Build with `-DUSE_NFC=0` to leave
 the reader out.
 

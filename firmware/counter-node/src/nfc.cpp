@@ -15,7 +15,7 @@ namespace {
 
 using pn532::Bytes;
 
-enum class Step { Firmware, Sam, Retries, Poll };
+enum class Step { Firmware, Sam, Retries, Field, Poll };
 enum class Stage { Idle, WaitAck, WaitReply };
 
 Step step = Step::Firmware;
@@ -63,7 +63,8 @@ void start(Step what) {
     switch (what) {
         case Step::Firmware: frame = pn532::get_firmware_version(); break;
         case Step::Sam: frame = pn532::sam_configuration(); break;
-        case Step::Retries: frame = pn532::passive_activation_retries(1); break;
+        case Step::Retries: frame = pn532::passive_activation_retries(NFC_ACTIVATION_RETRIES); break;
+        case Step::Field: frame = pn532::rf_field(true); break;
         case Step::Poll: frame = pn532::in_list_passive_target(pn532::PresenceSet::SLOTS); break;
     }
     if (send(frame)) {
@@ -111,7 +112,12 @@ void on_reply(const Bytes& data, uint32_t now) {
             start(Step::Retries);
             return;
         case Step::Retries:
-            next_at = now;
+            start(Step::Field);
+            return;
+        case Step::Field:
+            // The field is on. The wait before the poll is what gives a
+            // tag that has just come into it time to power up.
+            next_at = now + NFC_POLL_MS;
             step = Step::Poll;
             return;
         case Step::Poll: {
@@ -128,6 +134,13 @@ void on_reply(const Bytes& data, uint32_t now) {
                 pn532::Tag here[pn532::PresenceSet::SLOTS];
                 for (int i = presence.present(here); i-- > 0;) say_tag("tag", here[i]);
                 last_tag_line = now;
+            }
+            if (n == 0) {
+                // Nothing found: the chip has switched its field off
+                // (UM0701, MaxRetries). Back on, so a passive tag put down
+                // now is powered before the next poll asks for it.
+                start(Step::Field);
+                return;
             }
             next_at = now + NFC_POLL_MS;
             return;
