@@ -9,9 +9,9 @@
 #endif
 
 #if ZK_BAD_IMAGE
-#define FW_VERSION "0.5.2-bad"
+#define FW_VERSION "0.5.3-bad"
 #else
-#define FW_VERSION "0.5.2"
+#define FW_VERSION "0.5.3"
 #endif
 
 // The USB receive buffer. It is filled from an interrupt and drops what it
@@ -82,6 +82,9 @@
 #define SILENCE_TIMEOUT_MS 3000   // the scale powers off without disconnecting
 #define HEARTBEAT_MS 10000
 #define NFC_POLL_MS 250           // how often the reader is asked for a tag
+#define NFC_ACTIVATION_RETRIES 2  // tries beyond the first before a poll answers "none" (libnfc's figure)
+#define NFC_FIELD_OFF_MS 10       // the field is off this long between rounds: a halted tag forgets it was
+#define NFC_FIELD_ON_MS 10        // and on this long before the round's first poll: a tag has power to answer
 #define NFC_ACK_MS 100
 #define NFC_REPLY_MS 400
 #define NFC_REPEAT_MS 5000        // a tag that stays is said again this often

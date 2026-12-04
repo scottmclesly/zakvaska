@@ -35,9 +35,17 @@ Bytes passive_activation_retries(uint8_t retries) {
     return build_frame({CMD_RF_CONFIGURATION, 0x05, 0xFF, 0x01, retries});
 }
 
+Bytes rf_field(bool on) {
+    // item 1 (RF field): bit 0 RF on/off, bit 1 AutoRFCA (not wanted: there
+    // is no other reader to give way to)
+    return build_frame({CMD_RF_CONFIGURATION, 0x01, static_cast<uint8_t>(on ? 0x01 : 0x00)});
+}
+
 Bytes in_list_passive_target(uint8_t max_targets) {
     return build_frame({CMD_IN_LIST_PASSIVE_TARGET, max_targets, 0x00});  // 106 kbps type A
 }
+
+Bytes in_release(uint8_t target) { return build_frame({CMD_IN_RELEASE, target}); }
 
 bool is_ack(const uint8_t* frame, size_t len) {
     static const uint8_t ACK[6] = {0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00};

@@ -15,7 +15,10 @@ namespace {
 
 using pn532::Bytes;
 
-enum class Step { Firmware, Sam, Retries, Poll };
+// Setting up: Firmware, Sam, Retries. Then round after round: the field
+// off and on again (so a tag halted last round answers), the first poll,
+// and if that found a tag, halting it and a second poll for another.
+enum class Step { Firmware, Sam, Retries, FieldOff, FieldOn, Poll1, Release, Poll2 };
 enum class Stage { Idle, WaitAck, WaitReply };
 
 Step step = Step::Firmware;
@@ -24,6 +27,8 @@ uint32_t deadline = 0, next_at = 0, last_tag_line = 0;
 uint8_t failures = 0;
 bool ready = false, said_absent = false;
 pn532::PresenceSet presence;
+pn532::Tag round_tags[pn532::PresenceSet::SLOTS];  // what this round has found so far
+int round_n = 0;
 
 void say_state(const char* state, const char* extra = "") {
     out::eventf("{\"type\":\"nfc\",\"state\":\"%s\"%s,\"ts\":%lu}", state, extra, (unsigned long)millis());
@@ -63,8 +68,12 @@ void start(Step what) {
     switch (what) {
         case Step::Firmware: frame = pn532::get_firmware_version(); break;
         case Step::Sam: frame = pn532::sam_configuration(); break;
-        case Step::Retries: frame = pn532::passive_activation_retries(1); break;
-        case Step::Poll: frame = pn532::in_list_passive_target(pn532::PresenceSet::SLOTS); break;
+        case Step::Retries: frame = pn532::passive_activation_retries(NFC_ACTIVATION_RETRIES); break;
+        case Step::FieldOff: frame = pn532::rf_field(false); break;
+        case Step::FieldOn: frame = pn532::rf_field(true); break;
+        case Step::Poll1:
+        case Step::Poll2: frame = pn532::in_list_passive_target(1); break;
+        case Step::Release: frame = pn532::in_release(); break;
     }
     if (send(frame)) {
         stage = Stage::WaitAck;
@@ -94,6 +103,25 @@ void lost(uint32_t now) {
     next_at = now + NFC_RETRY_MS;
 }
 
+// Every tag this round found, as one answer to the presence tracker.
+void end_round(uint32_t now) {
+    pn532::PresenceSet::Change changes[2 * pn532::PresenceSet::SLOTS];
+    const int changed = presence.poll(round_tags, round_n, now, changes);
+    for (int i = 0; i < changed; i++)
+        say_tag(changes[i].kind == pn532::Presence::Event::Arrived ? "tag" : "tag_gone", changes[i].tag);
+    if (changed) last_tag_line = now;
+    // Said again now and then, so a bridge that started late (or a
+    // Zakvaska that restarted) still learns what is here.
+    if (now - last_tag_line >= NFC_REPEAT_MS) {
+        pn532::Tag here[pn532::PresenceSet::SLOTS];
+        for (int i = presence.present(here); i-- > 0;) say_tag("tag", here[i]);
+        last_tag_line = now;
+    }
+    round_n = 0;
+    next_at = now + NFC_POLL_MS;
+    step = Step::FieldOff;
+}
+
 void on_reply(const Bytes& data, uint32_t now) {
     failures = 0;
     switch (step) {
@@ -111,25 +139,29 @@ void on_reply(const Bytes& data, uint32_t now) {
             start(Step::Retries);
             return;
         case Step::Retries:
-            next_at = now;
-            step = Step::Poll;
+            start(Step::FieldOff);
             return;
-        case Step::Poll: {
-            pn532::Tag found[pn532::PresenceSet::SLOTS];
-            const int n = pn532::parse_targets(data, found, pn532::PresenceSet::SLOTS);
-            pn532::PresenceSet::Change changes[2 * pn532::PresenceSet::SLOTS];
-            const int changed = presence.poll(found, n, now, changes);
-            for (int i = 0; i < changed; i++)
-                say_tag(changes[i].kind == pn532::Presence::Event::Arrived ? "tag" : "tag_gone", changes[i].tag);
-            if (changed) last_tag_line = now;
-            // Said again now and then, so a bridge that started late (or a
-            // Zakvaska that restarted) still learns what is here.
-            if (now - last_tag_line >= NFC_REPEAT_MS) {
-                pn532::Tag here[pn532::PresenceSet::SLOTS];
-                for (int i = presence.present(here); i-- > 0;) say_tag("tag", here[i]);
-                last_tag_line = now;
-            }
-            next_at = now + NFC_POLL_MS;
+        case Step::FieldOff:
+            next_at = now + NFC_FIELD_OFF_MS;
+            step = Step::FieldOn;
+            return;
+        case Step::FieldOn:
+            next_at = now + NFC_FIELD_ON_MS;
+            step = Step::Poll1;
+            return;
+        case Step::Poll1: {
+            round_n = pn532::parse_targets(data, round_tags, 1);
+            if (round_n == 0) return end_round(now);
+            start(Step::Release);  // halted, so the next poll can hear another
+            return;
+        }
+        case Step::Release:
+            start(Step::Poll2);
+            return;
+        case Step::Poll2: {
+            pn532::Tag other;
+            if (pn532::parse_targets(data, &other, 1) == 1 && other != round_tags[0]) round_tags[round_n++] = other;
+            end_round(now);
             return;
         }
     }
