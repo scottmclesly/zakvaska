@@ -15,11 +15,14 @@ The tag reader reads passive tags again.
 
 - **The counter node's reader missed stickers and fobs** (firmware 0.5.3).
   Only a self-powered emulator, a Flipper or a phone, registered, and a new
-  PN532 module made no difference. The chip switches its RF field off
-  whenever a poll finds no tag, and the node polled four times a second
-  with one retry, so a passive tag, which is powered by the field, had no
-  field to power up in by the time it was asked. The field is now switched
-  back on after every empty poll and a poll makes three tries.
+  PN532 module made no difference. Since ingredient tags (1.8.0) each poll
+  asked the chip for two tags at once, and asked that way it never found a
+  real MIFARE Classic fob. A poll now asks for one; a second tag on the
+  reader is found by halting the first and polling again. Every round also
+  switches the RF field off and on, since the chip turns it off whenever a
+  poll finds nothing and a passive tag has to sit in the field before it
+  can answer. Checked on the real reader: the jar fob alone, and the fob
+  with a second tag beside it.
 
 ## [1.12.1] - 2026-12-02
 
