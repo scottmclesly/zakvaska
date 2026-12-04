@@ -45,8 +45,22 @@ def _follow_parent(server) -> None:
     threading.Thread(target=wait, name="follow-parent", daemon=True).start()
 
 
+def tls_check() -> int:
+    """`zakvaska-server --tls-check`: say where this program's certificate
+    authorities come from and how many there are, and fail with none.
+    build_server.py runs it with Python's own place for them blanked out,
+    as it is on every machine but the one that built the app."""
+    from app.services import tls
+
+    found = tls.build()
+    print(f"tls: {found.count} certificate authorities from {found.source or 'nowhere'}")
+    return 0 if found.count else 1
+
+
 def main() -> int:
     multiprocessing.freeze_support()
+    if "--tls-check" in sys.argv[1:]:
+        return tls_check()
 
     import uvicorn
 

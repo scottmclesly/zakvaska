@@ -21,6 +21,7 @@ none of esptool, and the esptool beside it has said its version.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -126,6 +127,25 @@ def compiled_owner(path: Path) -> str | None:
     return top
 
 
+def tls_roots(server: Path) -> tuple[bool, str]:
+    """Whether the frozen server can check an https server's certificate
+    (ntfy, the barcode lookups) on a machine that is not this one.
+
+    Python looks for certificate authorities where the build machine keeps
+    them, a place no user's machine has, so that place is pointed at
+    nothing here and the server must find the system's own
+    (app/services/tls.py). On Windows it reads the system store anyway."""
+    nowhere = str(HERE / "build" / "no-such-ca-bundle")
+    env = {**os.environ, "SSL_CERT_FILE": nowhere, "SSL_CERT_DIR": nowhere}
+    try:
+        said = subprocess.run([str(program(server)), "--tls-check"], env=env,
+                              capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)
+    return said.returncode == 0, (said.stdout + said.stderr).strip()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dist", type=Path, default=HERE / "dist")
@@ -151,6 +171,13 @@ def main() -> int:
               *inside[:40], sep="\n  ", file=sys.stderr)
         return 1
 
+    tls_ok, tls_said = tls_roots(server)
+    if not tls_ok:
+        print("\nbuild_server: the server cannot check an https certificate, so "
+              f"phone push and barcode lookups would fail:\n  {tls_said}",
+              file=sys.stderr)
+        return 1
+
     unknown = strangers(tool)
     if unknown:
         print("\nbuild_server: the esptool program holds packages with no notice written "
@@ -166,7 +193,7 @@ def main() -> int:
               file=sys.stderr)
         return 1
 
-    print(f"\nServer frozen into {server}")
+    print(f"\nServer frozen into {server} ({tls_said})")
     print(f"esptool, apart from it, in {tool}: {said.stdout.strip().splitlines()[-1]}")
     return 0
 

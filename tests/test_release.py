@@ -263,3 +263,40 @@ class TestUpdateCheck:
         assert "data-update-check" in page
         assert f'data-current="{app.__version__}"' in page
         assert "api.github.com/repos/scottmclesly/zakvaska/releases/latest" in page
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in server is a shell script")
+class TestTheServerCanCheckCertificates:
+    """build_server.py stops a build whose server holds no certificate
+    authority it can find on a user's machine (every phone push failed)."""
+
+    def _server(self, tmp_path, script: str) -> Path:
+        build = _load("desktop/build_server.py")
+        folder = tmp_path / "zakvaska-server"
+        folder.mkdir()
+        exe = build.program(folder)
+        exe.write_text("#!/bin/sh\n" + script, encoding="ascii")
+        exe.chmod(0o755)
+        return folder
+
+    def test_a_server_with_none_is_refused(self, tmp_path):
+        server = self._server(
+            tmp_path, 'echo "tls: 0 certificate authorities from nowhere"; exit 1\n'
+        )
+        ok, said = _load("desktop/build_server.py").tls_roots(server)
+        assert not ok
+        assert "0 certificate authorities" in said
+
+    def test_pythons_own_place_is_blanked_for_the_check(self, tmp_path):
+        server = self._server(tmp_path, (
+            '[ "$1" = "--tls-check" ] || exit 2\n'
+            '[ -e "$SSL_CERT_FILE" ] && exit 3\n'
+            '[ -e "$SSL_CERT_DIR" ] && exit 4\n'
+            'echo "tls: 1 certificate authorities from /etc/ssl/cert.pem"\n'
+        ))
+        ok, said = _load("desktop/build_server.py").tls_roots(server)
+        assert ok, said
+
+    def test_the_build_asks(self):
+        build = (ROOT / "desktop/build_server.py").read_text(encoding="utf-8")
+        assert "tls_roots(server)" in build
