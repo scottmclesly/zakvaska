@@ -1,0 +1,53 @@
+// The LED stick on the counter: what each of its ten lights shows.
+//
+// Plain C++, tested on the host. The app works out how far a pour has come
+// (app/services/ledbar.py, where the non-linear mapping and the tolerance
+// live) and says it as a host line; this turns that into ten colours, and
+// src/leds.cpp sends them down the wire.
+//
+//   led off                   dark
+//   led pulse                 a slow amber breath: a jar is due for a feed
+//   led bar <0..100> <a|g|r>  that many tenths of the stick lit, amber while
+//                             pouring, green on target, red over
+//
+// Every colour is scaled to `cap` (0..255) last, so nothing this draws is
+// ever brighter than the cap, whatever the line said.
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+namespace ledbar {
+
+constexpr int COUNT = 10;
+// About a quarter of full brightness: ten WS2813s at full white draw 600 mA
+// and are painful to look at across a counter.
+constexpr uint8_t DEFAULT_CAP = 64;
+// One breath of the pulse, in and out.
+constexpr uint32_t PULSE_MS = 3000;
+
+struct Rgb {
+    uint8_t r = 0, g = 0, b = 0;
+    bool operator==(const Rgb& o) const { return r == o.r && g == o.g && b == o.b; }
+};
+
+enum class Mode { Off, Pulse, Bar };
+enum class Colour { Amber, Green, Red };
+
+struct State {
+    Mode mode = Mode::Off;
+    uint8_t tenths = 0;  // Bar: 0..100, tenths of an LED
+    Colour colour = Colour::Amber;
+    bool operator==(const State& o) const { return mode == o.mode && tenths == o.tenths && colour == o.colour; }
+};
+
+// "led ..." -> the state. False for anything else, or a line out of range:
+// the stick keeps what it had.
+bool parse(const std::string& line, State& out);
+
+// Ten colours for `state` at `now_ms`, none brighter than `cap`. The lit
+// part of a bar is full colour; the LED where it ends is faded by how far
+// into it the value is, so 5.3 LEDs is five lit and the sixth at 30 %.
+void render(const State& state, uint32_t now_ms, uint8_t cap, Rgb out[COUNT]);
+
+}  // namespace ledbar

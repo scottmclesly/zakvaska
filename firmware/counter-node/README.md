@@ -25,8 +25,9 @@ node's side of it.
 | | |
 |---|---|
 | Protocol code (`lib/vsv3/`) | 26 host tests pass, and two real captures replay through it with no undecodable frame |
-| Host tests | 83 in all (`pio test -e native`): the scale's protocol, the tag reader, the guard on host lines, and the node protocol's logic (`lib/nodeproto/`) |
-| Builds | `esp32s3` (the counter node), `xiao_esp32c5`, and the two test-only `*_badimage` images. `esp32c3` and `esp32c6` still compile, but their boards have 4 MB of flash and the partition table needs 8 MB. |
+| Host tests | 104 in all (`pio test -e native`): the scale's protocol, the tag reader and its UART framing, the guard on host lines (sticker lines included), NDEF layouts, the LED stick, and the node protocol's logic (`lib/nodeproto/`) |
+| Builds | `esp32s3` (the counter node), `esp32c6` (a XIAO ESP32-C6 on a Grove Base, with its own 4 MB table), `xiao_esp32c5`, and the two test-only `*_badimage` images. `esp32c3` still compiles, but its board has 4 MB of flash and the 8 MB table. |
+| 0.6.0 (tap tag, LED stick, gift stickers, PN532 over UART) | **built and host-tested only.** Not yet run: the C6 at all, the UART reader, the ST25DV64, the stick, writing a sticker. |
 | Run on a board | 0.4.2 on an ESP32-S3 since 2026-11-30: finds the scale, does the handshake, reported a nickel as 5.0 g and the empty platform as 0.0 g, and notices the scale switching off. |
 | 0.5.0 (Wi-Fi, provisioning, OTA, rollback) | **built and host-tested only. None of it has run on a board yet**: not joining a network, not a post, not an update, not a rollback, and not BLE and Wi-Fi sharing the radio. |
 | Bridge to Zakvaska | real readings arrive on the home page |
@@ -195,9 +196,16 @@ never keeps itself and gives up after 45 s. It is never part of a release.
 | `src/out.cpp` | every line the node says, and which route it takes |
 | `src/net.cpp` | the Wi-Fi task: NVS, joining, mDNS, posts, the Wi-Fi update |
 | `src/ota.cpp` | the spare slot, the USB update, keeping or rolling back an image |
-| `src/nfc.cpp` | the PN532 over I2C, never blocking |
-| `partitions_zk.csv` | the partition table. Frozen. |
-| `include/pins.h` | the only board-specific code, the BOOT button's pin included |
+| `src/nfc.cpp` | the PN532, never blocking: polls, presence, and writing a gift sticker |
+| `src/pn532_link.cpp` | how bytes reach the PN532: I2C (the S3) or UART (the C6), per board |
+| `src/bus.cpp` | the I2C bus, and the boot check for the ST25DV64 tap tag |
+| `src/st25dv.cpp` | the phone tap tag: its one link to the notebook's `/tap`, written only where it differs |
+| `src/leds.cpp` | the LED stick (10 x WS2813 on the RMT), capped at `LED_BRIGHTNESS` |
+| `lib/ndef/` | one NDEF link record, laid out for an NTAG215 or an ST25DV. Plain C++. |
+| `lib/ledbar/` | `led ...` lines into ten colours. Plain C++. |
+| `partitions_zk.csv` | the partition table for 8 MB boards. Frozen. |
+| `partitions_zk_4mb.csv` | the table for the 4 MB XIAO C6. Frozen from its first flash. |
+| `include/pins.h`, `include/pins/` | the only board-specific code: one file per target, with the Grove port map for the C6 |
 | `include/config.h` | compile-time switches |
 | `test/test_native/` | host tests |
 | `tools/replay.py` | run a capture from `tools/scale-re` through `lib/vsv3` on this computer |
@@ -216,7 +224,36 @@ a field that is only ever switched on for the poll itself has no time to
 power up and is missed, while a self-powered emulator (a Flipper, a phone)
 still answers. So the field is switched on again after every empty poll, and
 a poll makes three tries, not two. Two can be on the reader at once, each arriving and leaving on its
-own: a jar sitting on it while an ingredient's tag is tapped. Nothing is written to a tag. Build with `-DUSE_NFC=0` to leave
+own: a jar sitting on it while an ingredient's tag is tapped. Build with `-DUSE_NFC=0` to leave
 the reader out.
+
+**On the XIAO ESP32-C6** the reader is a Seeed Grove NFC in its factory UART
+(HSU) mode, unsoldered, on the Grove Base's UART port (D6 TX = GPIO 16, D7 RX =
+GPIO 17, UART1 at 115200, the rate Seeed's own `PN532_HSU` uses). It is woken
+with `55 55 00...` before the first command and after it stops answering. The
+C6's `Serial` is its own USB, so the two never meet; the boot ROM's banner,
+which goes out on GPIO 16 at every reset, is drained by the wake-up. Every
+frame, poll and sticker above the transport is the same code for both.
+
+**A gift sticker** is the one thing ever written by the reader (`sticker`
+lines, from the app). Only to the tag with the UID asked for, only if it
+answers selection as an NTAG (SAK 00, seven-byte UID: never a MIFARE Classic
+fob), only if its capability container says a writeable NTAG215, from page 4,
+never pages 0 to 3 or past 129, never locked, and read back whole before it
+says `ok`.
+
+## The tap tag and the LED stick
+
+The **ST25DV64** (Grove NFC Tag) is alone on the I2C bus on the C6 and may
+share it with the PN532 on the S3. At boot the node checks it answers at 0x53
+and 0x57 and says so (`{"type":"i2c","device":"st25dv64","state":"present"}`
+or `"missing"`); the reader is checked on its own transport. The tag holds one
+NDEF link, `http://<server as last reached>/tap`, written when the address
+changes, only the 4-byte blocks that differ, then read back.
+
+The **LED stick** (Grove RGB LED Stick, 10 x WS2813 Mini) is on the C6's
+Grove port D2 (GPIO 2). It shows what the app's `led` lines say, never brighter
+than `LED_BRIGHTNESS` (64 of 255), and goes dark if no line has come for
+25 s. On the S3 it has no pin yet (`PIN_LED_STICK -1` in `include/pins/esp32s3.h`).
 
 Credit for the protocol: see [NOTICE.md](NOTICE.md).

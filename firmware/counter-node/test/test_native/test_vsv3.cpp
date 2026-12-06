@@ -15,6 +15,7 @@
 #include "test_hostline.h"
 #include "test_nodeproto.h"
 #include "test_pn532.h"
+#include "test_station_extras.h"
 #include "vsv3.h"
 
 using namespace vsv3;
@@ -416,5 +417,6 @@ int main(int, char**) {
     pn532_tests::run_all();
     hostline_tests::run_all();
     nodeproto_tests::run_all();
+    station_extras_tests::run_all();
     return UNITY_END();
 }

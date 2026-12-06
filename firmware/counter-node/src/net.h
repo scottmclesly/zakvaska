@@ -31,4 +31,9 @@ bool networks_stored();
 // through the same guard as USB's. False when there are none.
 bool next_host_line(std::string& line);
 
+// "http://<address>:<port>" of the server as last reached (or as given at
+// provisioning, until it has been), for the tap tag's link. "" when there
+// is none yet.
+std::string server_base();
+
 }  // namespace net

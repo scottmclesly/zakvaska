@@ -41,4 +41,19 @@ struct Parsed {
 // reader keeps; one that reached it was cut off and cannot be trusted.
 Parsed parse_send(const std::string& line, size_t max_len);
 
+// "sticker 04a1b2c3d4e5f6 https://example/loaf/#d=... 5f": write one gift
+// sticker. The UID of the blank NTAG215 it is for (seven bytes, the only
+// size an NTAG has), the link, and the sum of the link's bytes. The node
+// writes only to that tag, only if it answers as an NTAG215 that is blank
+// or already a sticker, and never to anything else on the reader.
+struct Sticker {
+    bool ok = false;
+    uint8_t uid[7] = {};
+    std::string url;
+};
+// Not a sticker line: `ok` false and `ours` false. One of ours that is
+// damaged (bad UID, a character a link cannot hold, a sum that does not
+// add up, cut off): `ok` false and `ours` true, refused out loud.
+Sticker parse_sticker(const std::string& line, size_t max_len, bool& ours);
+
 }  // namespace hostline

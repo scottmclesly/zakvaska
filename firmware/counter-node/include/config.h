@@ -9,9 +9,9 @@
 #endif
 
 #if ZK_BAD_IMAGE
-#define FW_VERSION "0.5.3-bad"
+#define FW_VERSION "0.6.0-bad"
 #else
-#define FW_VERSION "0.5.3"
+#define FW_VERSION "0.6.0"
 #endif
 
 // The USB receive buffer. It is filled from an interrupt and drops what it
@@ -96,3 +96,11 @@
 #define ZK_NO_WIFI_TASK 0
 #endif
 #define LIVE_EVERY_MS 170          // live lines: every other reading, about 5.5 a second
+
+// ---- the weigh station additions ----
+// The LED stick's brightness cap, 0..255: every colour is scaled to it last.
+#ifndef LED_BRIGHTNESS
+#define LED_BRIGHTNESS 64          // about 25 %
+#endif
+#define LED_STALE_MS 25000         // an `led` line not renewed this long: the stick goes dark (a bridge hears the node every 10 s)
+#define STICKER_WAIT_MS 60000      // a sticker job waits this long for its tag to be held to the reader

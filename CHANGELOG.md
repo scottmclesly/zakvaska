@@ -7,6 +7,20 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.13.0] - 2026-12-05
+
+The counter node grows three things for the weigh station: a tag a phone can
+tap, an LED stick that shows the pour, and stickers for loaves given away.
+Counter node firmware 0.6.0.
+
+### Added
+
+- **A second counter node board.** The firmware also builds for a Seeed
+  XIAO ESP32-C6 on a Grove Base, with its own 4 MB partition table. On it the
+  Grove NFC reader works in its factory UART mode, no soldering; the S3
+  node keeps its reader on I2C exactly as before. At start-up the node says
+  plainly whether the reader and the tap tag answered.
+
 ## [1.12.5] - 2026-12-04
 
 Phone notifications reach the phone again from the desktop app.

@@ -54,4 +54,32 @@ Parsed parse_send(const std::string& line, size_t max_len) {
     return out;
 }
 
+Sticker parse_sticker(const std::string& line, size_t max_len, bool& ours) {
+    Sticker out;
+    ours = line.compare(0, 8, "sticker ") == 0;
+    if (!ours || line.size() >= max_len) return out;
+    // "sticker " + 14 hex + " " + url + " " + 2 hex
+    if (line.size() < 8 + 14 + 1 + 1 + 3 || line[22] != ' ') return out;
+    for (int i = 0; i < 7; i++) {
+        const int hi = hex_digit(line[8 + 2 * i]), lo = hex_digit(line[9 + 2 * i]);
+        if (hi < 0 || lo < 0) return out;
+        out.uid[i] = static_cast<uint8_t>(hi << 4 | lo);
+    }
+    const size_t last_space = line.rfind(' ');
+    if (last_space <= 23 || line.size() - last_space - 1 != 2) return out;
+    const int sum_hi = hex_digit(line[last_space + 1]), sum_lo = hex_digit(line[last_space + 2]);
+    if (sum_hi < 0 || sum_lo < 0) return out;
+    const std::string url = line.substr(23, last_space - 23);
+    uint8_t total = 0;
+    for (const char c : url) {
+        if (c <= 0x20 || c >= 0x7F) return out;  // printable ASCII, no spaces
+        total = static_cast<uint8_t>(total + static_cast<uint8_t>(c));
+    }
+    if (total != static_cast<uint8_t>(sum_hi << 4 | sum_lo)) return out;
+    if (url.compare(0, 8, "https://") != 0) return out;  // a sticker only ever leaves the house
+    out.url = url;
+    out.ok = true;
+    return out;
+}
+
 }  // namespace hostline

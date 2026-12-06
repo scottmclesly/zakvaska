@@ -14,11 +14,27 @@
 // two, the PN532 found an emulated tag and never a real fob. The field reset
 // is also what a passive tag needs: the chip turns the field off whenever a
 // poll finds nothing, and a tag has to be in the field before it can answer.
+//
+// A gift sticker is written in the same rounds. `sticker()` takes a job for
+// one tag, by UID; when a poll finds that tag, and it answers as an NTAG
+// (never a MIFARE Classic fob), and its capability container says a
+// writeable NTAG215, the link is written from page 4 one page at a time,
+// read back, and said:
+//
+//   {"type":"sticker","uid":"04a1..","ok":true,"bytes":96,"ts":..}
+//   {"type":"sticker","uid":"04a1..","ok":false,"why":"not_ntag215","ts":..}
+//
+// Pages 0..3 (UID, lock bytes, capability container) and the configuration
+// pages past the user memory are never written: pn532::ntag_write refuses
+// them. Nothing is ever locked.
 #pragma once
 
 #include <cstdint>
 
+#include "hostline.h"
+
 namespace nfc {
 void begin();
 void loop(uint32_t now_ms);
+void sticker(const hostline::Sticker& job);
 }  // namespace nfc

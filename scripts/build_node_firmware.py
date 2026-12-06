@@ -48,6 +48,7 @@ CORE_DIR = ROOT / "firmware" / ".pio-core"
 CHIPS = {
     "esp32s3": "esp32s3",
     "esp32c5": "xiao_esp32c5",
+    "esp32c6": "esp32c6",
 }
 #: Where the firmware says its own version, inside the project.
 VERSION_IN = Path("include") / "config.h"

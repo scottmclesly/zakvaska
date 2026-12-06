@@ -215,7 +215,7 @@ Each release carries, per chip, under `app/firmware_bundle/<node>/<chip>/`:
 (C5's bootloader is at `0x2000`.) `scripts/build_node_firmware.py` builds it
 with PlatformIO; the directory is not in git. Nothing is fetched at run time.
 
-### Partitions (both chips: 8 MB flash, frozen)
+### Partitions (8 MB boards; the C6 has its own 4 MB table)
 
 Both boards have 8 MB (the S3 measured with `esptool flash-id`; the XIAO
 C5 per its board file). **This table is permanent**: an OTA cannot change
@@ -230,7 +230,13 @@ a cable and a full flash for every unit.
     spare    data spiffs 0x620000  0x1D0000
 
 No `factory`. `nvs_ext` and `spare` are unused headroom: a second NVS and
-1.8 MB of data for whatever comes later. No update of any kind erases
+1.8 MB of data for whatever comes later.
+
+The XIAO ESP32-C6 has 4 MB, so it has its own table
+(`partitions_zk_4mb.csv`), as frozen as this one from its first flash: `nvs`
+and `otadata` where they are here, two slots of `0x1F0000` (1.94 MB; the
+0.6.0 image is 1.72 MB) at `0x10000` and `0x200000`, and `nvs_ext` at
+`0x3F0000`. No `spare`: on 4 MB the room goes to the slots. No update of any kind erases
 `nvs`. A node moving to this table from the old one (`huge_app`) needs one
 full flash over USB; treat what was in its NVS as lost.
 
@@ -307,3 +313,30 @@ answered `hello` as some other node (`box-node`).
 
 Updates are started by a person, except that first flash. All of them are
 refused while a guided feeding is in progress.
+
+## 6. The weigh station's devices (firmware 0.6.0)
+
+Lines the node says, on the same route as the rest:
+
+    {"type":"nfc","state":"ready","transport":"uart","fw":"1.6","ts":..}   the reader, on its transport
+    {"type":"i2c","device":"st25dv64","state":"present","found":["53","57"],"missing":[],"ts":..}
+    {"type":"taptag","state":"written","url":"http://192.168.1.20:8421/tap","ts":..}   or same, failed, absent
+    {"type":"leds","state":"ready","count":10,"ts":..}                     or none, failed
+    {"type":"sticker","uid":"04a1b2c3d4e5f6","ok":true,"bytes":96,"ts":..} or ok false with why
+
+`leds` is said again when the route turns to Wi-Fi and once a minute; the
+app sends the stick nothing until it has heard `ready`. A bridge passes the
+device lines to `/api/sensors/scale/live` as `{"line": {...}}`.
+
+Host lines for the node itself (in `commands`, through the bridge's
+`allowed()` too), never passed to the scale:
+
+    led off | led pulse | led bar <0..100> <a|g|r>
+    sticker <14 hex UID> <https link> <2 hex: the link's byte sum>
+
+**The tap tag's link** is the node's own business: `http://<host>:<port>/tap`
+of the server as last reached with a 2xx (or as given at provisioning, if
+that is not a `.local` name), checked once a second and written only when it
+changes. That is the listener phones use too (section 4), so with phone
+access on, a phone that taps it reaches `/tap`: paired, it is sent on;
+unpaired, it may ask, and a person at the notebook allows it.

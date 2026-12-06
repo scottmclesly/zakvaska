@@ -4,9 +4,11 @@
 #include <Wire.h>
 
 #include "config.h"
+#include "ndef.h"
 #include "out.h"
 #include "pins.h"
 #include "pn532.h"
+#include "pn532_link.h"
 
 #if USE_NFC
 
@@ -18,7 +20,7 @@ using pn532::Bytes;
 // Setting up: Firmware, Sam, Retries. Then round after round: the field
 // off and on again (so a tag halted last round answers), the first poll,
 // and if that found a tag, halting it and a second poll for another.
-enum class Step { Firmware, Sam, Retries, FieldOff, FieldOn, Poll1, Release, Poll2 };
+enum class Step { Firmware, Sam, Retries, FieldOff, FieldOn, Poll1, Release, Poll2, ReadCc, WritePage, Verify };
 enum class Stage { Idle, WaitAck, WaitReply };
 
 Step step = Step::Firmware;
@@ -30,36 +32,26 @@ pn532::PresenceSet presence;
 pn532::Tag round_tags[pn532::PresenceSet::SLOTS];  // what this round has found so far
 int round_n = 0;
 
+// A gift sticker to write, and how far it has got.
+struct Job {
+    bool active = false;
+    pn532::Tag tag;
+    ndef::Bytes area;
+    uint32_t until = 0;
+    size_t page = 0;         // pages written so far
+    size_t verified = 0;     // bytes read back so far
+    bool after_poll2 = false;  // where the round carries on from when it is done
+} job;
+
 void say_state(const char* state, const char* extra = "") {
-    out::eventf("{\"type\":\"nfc\",\"state\":\"%s\"%s,\"ts\":%lu}", state, extra, (unsigned long)millis());
+    out::eventf("{\"type\":\"nfc\",\"state\":\"%s\",\"transport\":\"%s\"%s,\"ts\":%lu}", state, pn532link::name(), extra,
+                (unsigned long)millis());
 }
 
 void say_tag(const char* type, const pn532::Tag& tag) {
     char uid[21];
     pn532::uid_hex(tag, uid);
     out::eventf("{\"type\":\"%s\",\"uid\":\"%s\",\"ts\":%lu}", type, uid, (unsigned long)millis());
-}
-
-bool send(const Bytes& frame) {
-    Wire.beginTransmission(pn532::I2C_ADDRESS);
-    Wire.write(frame.data(), frame.size());
-    return Wire.endTransmission() == 0;
-}
-
-// Every read from the PN532 starts with a status byte; bit 0 says a frame
-// is waiting. That is what stands in for the IRQ wire, which is not connected.
-bool frame_waiting() {
-    if (Wire.requestFrom(pn532::I2C_ADDRESS, (uint8_t)1) != 1) return false;
-    return Wire.read() & 0x01;
-}
-
-size_t read_frame(uint8_t* out, size_t want) {
-    const size_t got = Wire.requestFrom(pn532::I2C_ADDRESS, (uint8_t)(want + 1));
-    if (got < 2) return 0;
-    Wire.read();  // the status byte again
-    size_t n = 0;
-    while (Wire.available() && n < want) out[n++] = Wire.read();
-    return n;
 }
 
 void start(Step what) {
@@ -74,8 +66,23 @@ void start(Step what) {
         case Step::Poll1:
         case Step::Poll2: frame = pn532::in_list_passive_target(1); break;
         case Step::Release: frame = pn532::in_release(); break;
+        case Step::ReadCc: frame = pn532::ntag_read(3); break;
+        case Step::WritePage: {
+            const uint8_t page = static_cast<uint8_t>(pn532::NTAG_FIRST_USER_PAGE + job.page);
+            frame = pn532::ntag_write(page, job.area.data() + 4 * job.page);
+            break;
+        }
+        case Step::Verify:
+            frame = pn532::ntag_read(static_cast<uint8_t>(pn532::NTAG_FIRST_USER_PAGE + job.verified / 4));
+            break;
     }
-    if (send(frame)) {
+    if (frame.empty()) {  // a page no sticker may touch: never sent
+        stage = Stage::Idle;
+        failures++;
+        return;
+    }
+    if (what == Step::Firmware) pn532link::wake();
+    if (pn532link::send(frame)) {
         stage = Stage::WaitAck;
         deadline = millis() + NFC_ACK_MS;
     } else {
@@ -122,6 +129,45 @@ void end_round(uint32_t now) {
     step = Step::FieldOff;
 }
 
+void sticker_done(bool ok, const char* why) {
+    char uid[21];
+    pn532::uid_hex(job.tag, uid);
+    if (ok)
+        out::eventf("{\"type\":\"sticker\",\"uid\":\"%s\",\"ok\":true,\"bytes\":%u,\"ts\":%lu}", uid,
+                    (unsigned)job.area.size(), (unsigned long)millis());
+    else
+        out::eventf("{\"type\":\"sticker\",\"uid\":\"%s\",\"ok\":false,\"why\":\"%s\",\"ts\":%lu}", uid, why,
+                    (unsigned long)millis());
+    job.active = false;
+}
+
+// Back to the round where it was left: the release after the first poll,
+// or the end of the round after the second.
+void carry_on(uint32_t now) {
+    if (job.after_poll2) end_round(now);
+    else start(Step::Release);
+}
+
+void sticker_failed(const char* why, uint32_t now) {
+    sticker_done(false, why);
+    carry_on(now);
+}
+
+// A poll found `tag`, now selected as Tg 1. If it is the sticker's tag,
+// the writing starts here and the round waits for it. True if it did.
+bool maybe_write(const pn532::Tag& tag, bool after_poll2, uint32_t now) {
+    if (!job.active || tag != job.tag) return false;
+    job.after_poll2 = after_poll2;
+    // A fob is never written to. A UID of the right length with the wrong
+    // answer to selection is not an NTAG either.
+    if (!tag.ntag_family()) {
+        sticker_failed(tag.mifare_classic() ? "mifare_classic" : "not_ntag", now);
+        return true;
+    }
+    start(Step::ReadCc);
+    return true;
+}
+
 void on_reply(const Bytes& data, uint32_t now) {
     failures = 0;
     switch (step) {
@@ -152,6 +198,7 @@ void on_reply(const Bytes& data, uint32_t now) {
         case Step::Poll1: {
             round_n = pn532::parse_targets(data, round_tags, 1);
             if (round_n == 0) return end_round(now);
+            if (maybe_write(round_tags[0], false, now)) return;
             start(Step::Release);  // halted, so the next poll can hear another
             return;
         }
@@ -160,8 +207,38 @@ void on_reply(const Bytes& data, uint32_t now) {
             return;
         case Step::Poll2: {
             pn532::Tag other;
-            if (pn532::parse_targets(data, &other, 1) == 1 && other != round_tags[0]) round_tags[round_n++] = other;
+            if (pn532::parse_targets(data, &other, 1) == 1 && other != round_tags[0]) {
+                round_tags[round_n++] = other;
+                if (maybe_write(other, true, now)) return;
+            }
             end_round(now);
+            return;
+        }
+        case Step::ReadCc: {
+            Bytes answer;
+            if (!pn532::exchange_ok(data, answer) || answer.size() < 4) return sticker_failed("read", now);
+            if (!ndef::ntag215_cc_ok(answer.data())) return sticker_failed("not_ntag215", now);
+            job.page = 0;
+            start(Step::WritePage);
+            return;
+        }
+        case Step::WritePage: {
+            Bytes answer;
+            if (!pn532::exchange_ok(data, answer)) return sticker_failed("write", now);
+            if (++job.page < job.area.size() / 4) return start(Step::WritePage);
+            job.verified = 0;
+            start(Step::Verify);
+            return;
+        }
+        case Step::Verify: {
+            Bytes answer;
+            if (!pn532::exchange_ok(data, answer) || answer.size() < 16) return sticker_failed("verify", now);
+            const size_t n = std::min<size_t>(16, job.area.size() - job.verified);
+            if (memcmp(answer.data(), job.area.data() + job.verified, n) != 0) return sticker_failed("verify", now);
+            job.verified += n;
+            if (job.verified < job.area.size()) return start(Step::Verify);
+            sticker_done(true, "");
+            carry_on(now);
             return;
         }
     }
@@ -190,22 +267,42 @@ void say_again(uint32_t now) {
 }  // namespace
 
 void begin() {
-    Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
-    Wire.setTimeOut(50);
+    pn532link::begin();  // on I2C the bus itself is started by src/bus.cpp
     next_at = millis() + 500;  // the reader needs a moment after power-up
+}
+
+void sticker(const hostline::Sticker& s) {
+    pn532::Tag tag;
+    tag.uid_len = 7;
+    memcpy(tag.uid, s.uid, 7);
+    if (job.active) {
+        job.tag = tag;  // for sticker_done's UID
+        return sticker_done(false, "busy");
+    }
+    job = Job();
+    job.tag = tag;
+    job.area = ndef::ntag215_area(s.url);
+    if (job.area.empty()) return sticker_done(false, "too_long");
+    if (!ready) return sticker_done(false, "no_reader");
+    job.until = millis() + STICKER_WAIT_MS;
+    job.active = true;
 }
 
 void loop(uint32_t now) {
     uint8_t buf[40];
     say_again(now);
+    if (job.active && stage == Stage::Idle && (int32_t)(now - job.until) >= 0 &&
+        step != Step::ReadCc && step != Step::WritePage && step != Step::Verify)
+        sticker_done(false, "no_tag");
     switch (stage) {
         case Stage::Idle:
             if (failures >= NFC_MAX_FAILURES) return lost(now);
             if ((int32_t)(now - next_at) >= 0) start(step);
             return;
-        case Stage::WaitAck:
-            if (frame_waiting()) {
-                if (read_frame(buf, 6) == 6 && pn532::is_ack(buf, 6)) {
+        case Stage::WaitAck: {
+            const size_t n = pn532link::take(buf, 6);
+            if (n) {
+                if (n == 6 && pn532::is_ack(buf, 6)) {
                     stage = Stage::WaitReply;
                     deadline = now + NFC_REPLY_MS;
                 } else {
@@ -215,10 +312,11 @@ void loop(uint32_t now) {
                 failed();
             }
             return;
-        case Stage::WaitReply:
-            if (frame_waiting()) {
+        }
+        case Stage::WaitReply: {
+            const size_t n = pn532link::take(buf, sizeof buf - 1);
+            if (n) {
                 Bytes data;
-                const size_t n = read_frame(buf, sizeof buf - 1);
                 stage = Stage::Idle;
                 if (pn532::parse_reply(buf, n, data)) on_reply(data, now);
                 else failures++;
@@ -226,6 +324,7 @@ void loop(uint32_t now) {
                 failed();
             }
             return;
+        }
     }
 }
 
@@ -236,6 +335,9 @@ void loop(uint32_t now) {
 namespace nfc {
 void begin() {}
 void loop(uint32_t) {}
+void sticker(const hostline::Sticker&) {
+    out::eventf("{\"type\":\"sticker\",\"ok\":false,\"why\":\"no_reader\",\"ts\":%lu}", (unsigned long)millis());
+}
 }  // namespace nfc
 
 #endif

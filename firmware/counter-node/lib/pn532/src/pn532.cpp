@@ -66,6 +66,62 @@ bool parse_reply(const uint8_t* frame, size_t len, Bytes& data) {
     return true;
 }
 
+Bytes ntag_read(uint8_t page) { return build_frame({CMD_IN_DATA_EXCHANGE, 0x01, NTAG_READ, page}); }
+
+Bytes ntag_write(uint8_t page, const uint8_t data[4]) {
+    if (page < NTAG_FIRST_USER_PAGE || page > NTAG215_LAST_USER_PAGE) return {};
+    return build_frame({CMD_IN_DATA_EXCHANGE, 0x01, NTAG_WRITE, page, data[0], data[1], data[2], data[3]});
+}
+
+bool exchange_ok(const Bytes& data, Bytes& answer) {
+    if (data.size() < 2 || data[0] != CMD_IN_DATA_EXCHANGE + 1 || (data[1] & 0x3F) != 0) return false;
+    answer.assign(data.begin() + 2, data.end());
+    return true;
+}
+
+Bytes hsu_wakeup() {
+    Bytes b{0x55, 0x55};
+    b.resize(16, 0x00);
+    return b;
+}
+
+void Framer::push(uint8_t byte) {
+    if (ready_) return;  // one frame at a time: the caller pops it first
+    if (n_ >= sizeof buf_) n_ = 0;
+    buf_[n_++] = byte;
+    // Find the start code 00 FF; everything before it is dropped.
+    while (n_ >= 2 && !(buf_[0] == 0x00 && buf_[1] == 0xFF)) {
+        memmove(buf_, buf_ + 1, --n_);
+    }
+    if (n_ < 4) return;
+    const uint8_t len = buf_[2], lcs = buf_[3];
+    if (len == 0x00 && lcs == 0xFF) {  // an ACK: 00 FF 00 FF, then its 00
+        if (n_ < 5) return;
+        frame_ = {0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00};
+        ready_ = true;
+        n_ = 0;
+        return;
+    }
+    if (static_cast<uint8_t>(len + lcs) != 0 || len > MAX) {  // not a frame after all
+        memmove(buf_, buf_ + 1, --n_);
+        return;
+    }
+    const size_t whole = 2 + 2 + len + 1 + 1;  // start, len, lcs, data, dcs, postamble
+    if (n_ < whole) return;
+    frame_.assign(1, 0x00);
+    frame_.insert(frame_.end(), buf_, buf_ + whole);
+    n_ = 0;
+    Bytes data;
+    ready_ = parse_reply(frame_.data(), frame_.size(), data);
+}
+
+bool Framer::pop(Bytes& frame) {
+    if (!ready_) return false;
+    frame = frame_;
+    ready_ = false;
+    return true;
+}
+
 bool Tag::operator==(const Tag& other) const {
     return uid_len == other.uid_len && memcmp(uid, other.uid, uid_len) == 0;
 }
@@ -78,6 +134,8 @@ bool parse_target(const Bytes& d, Tag& tag) {
     if (n == 0 || n > sizeof tag.uid || d.size() < 7u + n) return false;
     tag.uid_len = n;
     memcpy(tag.uid, &d[7], n);
+    tag.atqa = static_cast<uint16_t>(d[3] << 8 | d[4]);
+    tag.sak = d[5];
     return true;
 }
 
@@ -93,6 +151,8 @@ int parse_targets(const Bytes& d, Tag* tags, int max) {
         if (len == 0 || len > sizeof tags[n].uid || d.size() < at + 5 + len) break;
         tags[n].uid_len = len;
         memcpy(tags[n].uid, &d[at + 5], len);
+        tags[n].atqa = static_cast<uint16_t>(d[at + 1] << 8 | d[at + 2]);
+        tags[n].sak = sel_res;
         n++;
         at += 5 + len;
         // A card that speaks ISO 14443-4 (bit 5 of SEL_RES) adds its ATS,
