@@ -98,9 +98,9 @@ void Animator::frame(const State& target, uint32_t now_ms, uint8_t cap, Rgb out[
     Rgb want[COUNT];
     render(shown, now_ms, cap, want);
     if (target.mode == Mode::Bar && target.colour == Colour::Amber) {
-        const Rgb track = scale(scale(full(Colour::Amber), cap, 255), 1, TRACK_DIV);
+        const Rgb track = {0, 0, static_cast<uint8_t>(cap / TRACK_DIV)};
         for (int i = 0; i < COUNT; i++)
-            if (want[i].r < track.r && want[i].g <= track.g) want[i] = track;
+            if (want[i] == Rgb()) want[i] = track;  // not yet reached
     }
 
     const float k = started_ ? 1.0f - std::exp(-dt / BLEND_MS) : 1.0f;

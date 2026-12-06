@@ -55,12 +55,13 @@ void render(const State& state, uint32_t now_ms, uint8_t cap, Rgb out[COUNT]);
 // - the fill slides to the new value (FILL_MS to cover most of the way),
 // - every light eases to its new colour (BLEND_MS), so amber turning green,
 //   a one-reading red flash, or the bar going out fade instead of snapping,
-// - an amber bar keeps the lights it has not reached faintly lit (the
-//   track, TRACK of the cap), so an empty bar still reads as "pour here".
+// - an amber bar keeps the lights it has not reached faintly blue (the
+//   track, cap / TRACK_DIV), so an empty bar still reads as "pour here". Blue
+//   because the bar itself never is: amber, green and red all mean something.
 // Never brighter than `cap`, like render().
 constexpr float FILL_MS = 220.0f;
 constexpr float BLEND_MS = 140.0f;
-constexpr uint8_t TRACK_DIV = 14;  // the track is cap / TRACK_DIV
+constexpr uint8_t TRACK_DIV = 10;  // the track is blue at cap / TRACK_DIV
 
 class Animator {
 public:

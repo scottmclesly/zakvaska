@@ -235,14 +235,16 @@ inline void test_an_empty_amber_bar_shows_its_track_and_off_goes_dark() {
     ledbar::Rgb out[ledbar::COUNT];
     ledbar::parse("led bar 0 a", s);
     for (uint32_t t = 0; t < 2000; t += 20) a.frame(s, t, 64, out);
-    for (int i = 0; i < ledbar::COUNT; i++) {
-        TEST_ASSERT_TRUE(out[i].r > 0);
-        TEST_ASSERT_TRUE(out[i].r <= 64 / ledbar::TRACK_DIV + 1);
-    }
+    for (int i = 0; i < ledbar::COUNT; i++)  // a faint blue: no colour the bar itself uses
+        TEST_ASSERT_TRUE((out[i] == ledbar::Rgb{0, 0, 64 / ledbar::TRACK_DIV}));
+    ledbar::parse("led bar 35 a", s);
+    for (uint32_t t = 2000; t < 4000; t += 20) a.frame(s, t, 64, out);
+    TEST_ASSERT_TRUE(out[0].r > 0 && out[0].b == 0);  // reached: amber
+    TEST_ASSERT_TRUE((out[9] == ledbar::Rgb{0, 0, 64 / ledbar::TRACK_DIV}));  // not yet: the track
     ledbar::parse("led off", s);
-    a.frame(s, 2020, 64, out);
-    TEST_ASSERT_TRUE(out[0].r > 0);  // fading, not snapped
-    for (uint32_t t = 2040; t < 4000; t += 20) a.frame(s, t, 64, out);
+    a.frame(s, 4020, 64, out);
+    TEST_ASSERT_TRUE(out[9].b > 0);  // fading, not snapped
+    for (uint32_t t = 4040; t < 6000; t += 20) a.frame(s, t, 64, out);
     for (int i = 0; i < ledbar::COUNT; i++) TEST_ASSERT_TRUE(out[i] == ledbar::Rgb());
 }
 
