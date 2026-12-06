@@ -83,9 +83,15 @@ class TestTheOrder:
         tap_tag(session, "04a1b2c3")
         assert tap_service.destination(session, utcnow()) == f"/jars/{here.id}"
 
-    def test_a_bake_without_a_photo_beats_a_jar_on_the_scale(self, session):
-        a_jar(session, "Control", nfc_uid="04a1b2c3")
+    def test_a_jar_on_the_scale_beats_a_bake_without_a_photo(self, session):
+        here = a_jar(session, "Control", nfc_uid="04a1b2c3")
         tap_tag(session, "04a1b2c3")
+        a_finished_bake(session)
+        assert tap_service.destination(session, utcnow()) == f"/jars/{here.id}"
+
+    def test_a_bake_without_a_photo_beats_the_next_due(self, session):
+        due = a_jar(session, feed_interval_room_h=12)
+        jar_service.log_feeding(session, due, fed_at=utcnow() - timedelta(hours=20), starter_g=20, flour_g=100, water_g=100)
         bake = a_finished_bake(session)
         assert tap_service.destination(session, utcnow()) == f"/bakes/{bake.id}#add-photo"
 

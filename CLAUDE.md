@@ -385,7 +385,7 @@ choose: the counter node and the box node have the same USB id.
   renders them, capped, and goes dark if they stop. `led_bar` switches it off.
 - **`/tap`** (`services/tap.py`, `routes/tap.py`) is the tap tag's one link.
   Its order is fixed and tested: pairing, a supply fob in the last 30 s, a
-  finished bake with no photo, a jar on the scale, the next due jar, home.
+  jar on the scale, a finished bake with no photo, the next due jar, home.
   An unpaired phone may reach `/tap` and `/tap/pair` and nothing else, and
   only **asks**: a person allows it at Settings → Devices (in memory, five
   minutes, three at most). A tap is never consent by itself.

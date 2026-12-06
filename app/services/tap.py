@@ -8,8 +8,9 @@ decides where it lands, first match wins:
    and the pairing requests in `services/devices.py`).
 2. **A supply's fob was read in the last 30 seconds**: that product, with the
    barcode scanner ready (a new bag, about to be logged).
-3. **A bake has finished and has no photo yet**: that bake's "add a photo".
-4. **A jar is on the scale**: its tag on the reader, or the feed in progress.
+3. **A jar is on the scale**: its tag on the reader, or the feed in progress.
+   Something in front of the reader now says more than a loaf from yesterday.
+4. **A bake has finished and has no photo yet**: that bake's "add a photo".
 5. Otherwise **the jar next due for a feed**, or the home page if none is.
 
 Only the first is the route's; this module is 2 to 5, so their order is
@@ -79,12 +80,12 @@ def destination(session: Session, now: datetime) -> str:
     supply = jar_ident.reader.recent_supply(SUPPLY_S)
     if supply is not None and supply.ingredient_id is not None:
         return f"/supplies/{supply.ingredient_id}?scan=1#scan"
-    bake = bake_wanting_photo(session, now)
-    if bake is not None:
-        return f"/bakes/{bake.id}#add-photo"
     jar_id = jar_on_scale()
     if jar_id is not None:
         return f"/jars/{jar_id}"
+    bake = bake_wanting_photo(session, now)
+    if bake is not None:
+        return f"/bakes/{bake.id}#add-photo"
     jar_id = next_due_jar(session, now)
     if jar_id is not None:
         return f"/jars/{jar_id}"

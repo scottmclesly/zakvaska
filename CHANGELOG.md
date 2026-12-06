@@ -30,8 +30,8 @@ Counter node firmware 0.6.0.
   link, which the node writes itself and keeps up to date when the
   notebook's address changes. Holding a paired phone to it opens what the
   counter is busy with: the product whose fob was just read, with the
-  barcode scanner ready; a loaf just baked that has no photo yet; the jar on
-  the scale; or the jar due next. A phone that is not paired can ask to be,
+  barcode scanner ready; the jar on the scale; a loaf just baked that has
+  no photo yet; or the jar due next. A phone that is not paired can ask to be,
   and you allow it in Settings → Devices.
 
 ## [1.12.5] - 2026-12-04
