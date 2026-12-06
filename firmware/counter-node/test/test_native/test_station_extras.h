@@ -197,6 +197,74 @@ inline void test_damaged_sticker_lines_are_refused_out_loud() {
     TEST_ASSERT_FALSE(ours);
 }
 
+// ---------------------------------------------------------------- LED animation
+inline int lit_count(const ledbar::Rgb* out, uint8_t floor) {
+    int n = 0;
+    for (int i = 0; i < ledbar::COUNT; i++) n += (out[i].r > floor || out[i].g > floor) ? 1 : 0;
+    return n;
+}
+
+inline void test_the_fill_slides_and_settles() {
+    ledbar::Animator a;
+    ledbar::State s;
+    ledbar::Rgb out[ledbar::COUNT];
+    ledbar::parse("led bar 0 a", s);
+    a.frame(s, 0, 64, out);
+    ledbar::parse("led bar 100 a", s);
+    a.frame(s, 20, 64, out);
+    const int early = lit_count(out, 8);
+    TEST_ASSERT_TRUE(early < 3);  // not all at once
+    uint32_t t = 20;
+    int last = early;
+    for (; t < 400; t += 20) {
+        a.frame(s, t, 64, out);
+        const int now = lit_count(out, 8);
+        TEST_ASSERT_TRUE(now >= last);  // only ever fills on the way up
+        last = now;
+    }
+    for (; t < 3000; t += 20) a.frame(s, t, 64, out);
+    TEST_ASSERT_EQUAL(ledbar::COUNT, lit_count(out, 8));
+    ledbar::Rgb want[ledbar::COUNT];
+    ledbar::render(s, t, 64, want);
+    for (int i = 0; i < ledbar::COUNT; i++) TEST_ASSERT_TRUE(out[i] == want[i]);  // settles exactly
+}
+
+inline void test_an_empty_amber_bar_shows_its_track_and_off_goes_dark() {
+    ledbar::Animator a;
+    ledbar::State s;
+    ledbar::Rgb out[ledbar::COUNT];
+    ledbar::parse("led bar 0 a", s);
+    for (uint32_t t = 0; t < 2000; t += 20) a.frame(s, t, 64, out);
+    for (int i = 0; i < ledbar::COUNT; i++) {
+        TEST_ASSERT_TRUE(out[i].r > 0);
+        TEST_ASSERT_TRUE(out[i].r <= 64 / ledbar::TRACK_DIV + 1);
+    }
+    ledbar::parse("led off", s);
+    a.frame(s, 2020, 64, out);
+    TEST_ASSERT_TRUE(out[0].r > 0);  // fading, not snapped
+    for (uint32_t t = 2040; t < 4000; t += 20) a.frame(s, t, 64, out);
+    for (int i = 0; i < ledbar::COUNT; i++) TEST_ASSERT_TRUE(out[i] == ledbar::Rgb());
+}
+
+inline void test_a_one_reading_flash_is_softened_and_nothing_passes_the_cap() {
+    ledbar::Animator a;
+    ledbar::State s;
+    ledbar::Rgb out[ledbar::COUNT];
+    ledbar::parse("led bar 40 a", s);
+    for (uint32_t t = 0; t < 2000; t += 20) a.frame(s, t, 64, out);
+    ledbar::parse("led bar 100 r", s);
+    a.frame(s, 2020, 64, out);
+    TEST_ASSERT_TRUE(out[9].r < 32);  // a single frame of red is far from full red
+    for (const char* line : {"led bar 100 g", "led pulse", "led bar 7 a", "led bar 100 r"}) {
+        ledbar::parse(line, s);
+        for (uint32_t t = 0; t < 1500; t += 13) {
+            a.frame(s, 3000 + t, 64, out);
+            for (int i = 0; i < ledbar::COUNT; i++)
+                TEST_ASSERT_TRUE(out[i].r <= 64 && out[i].g <= 64 && out[i].b <= 64);
+        }
+    }
+}
+
 // ---------------------------------------------------------------- tap link line
 inline std::string taplink_line(const std::string& url) {
     unsigned sum = 0;
@@ -310,6 +378,9 @@ inline void run_all() {
     RUN_TEST(test_the_hsu_wakeup);
     RUN_TEST(test_a_sound_sticker_line_is_taken);
     RUN_TEST(test_damaged_sticker_lines_are_refused_out_loud);
+    RUN_TEST(test_the_fill_slides_and_settles);
+    RUN_TEST(test_an_empty_amber_bar_shows_its_track_and_off_goes_dark);
+    RUN_TEST(test_a_one_reading_flash_is_softened_and_nothing_passes_the_cap);
     RUN_TEST(test_a_sound_taplink_line_is_taken);
     RUN_TEST(test_damaged_taplink_lines_are_refused);
     RUN_TEST(test_led_lines);

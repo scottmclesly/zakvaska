@@ -1,5 +1,7 @@
 #include "ledbar.h"
 
+#include <cmath>
+
 namespace ledbar {
 
 namespace {
@@ -76,6 +78,44 @@ void render(const State& state, uint32_t now_ms, uint8_t cap, Rgb out[COUNT]) {
             return;
         }
     }
+}
+
+void Animator::frame(const State& target, uint32_t now_ms, uint8_t cap, Rgb out[COUNT]) {
+    const float goal = target.mode == Mode::Bar ? static_cast<float>(target.tenths) : 0.0f;
+    float dt = started_ ? static_cast<float>(now_ms - last_) : 0.0f;
+    if (dt > 250.0f) dt = 250.0f;  // a long gap is one frame's worth of movement, not a jump
+    last_ = now_ms;
+
+    if (!started_) {
+        level_ = goal;
+    } else {
+        level_ += (goal - level_) * (1.0f - std::exp(-dt / FILL_MS));
+        if (std::fabs(goal - level_) < 0.5f) level_ = goal;
+    }
+
+    State shown = target;
+    if (shown.mode == Mode::Bar) shown.tenths = static_cast<uint8_t>(std::lround(level_));
+    Rgb want[COUNT];
+    render(shown, now_ms, cap, want);
+    if (target.mode == Mode::Bar && target.colour == Colour::Amber) {
+        const Rgb track = scale(scale(full(Colour::Amber), cap, 255), 1, TRACK_DIV);
+        for (int i = 0; i < COUNT; i++)
+            if (want[i].r < track.r && want[i].g <= track.g) want[i] = track;
+    }
+
+    const float k = started_ ? 1.0f - std::exp(-dt / BLEND_MS) : 1.0f;
+    for (int i = 0; i < COUNT; i++) {
+        const uint8_t w[3] = {want[i].r, want[i].g, want[i].b};
+        uint8_t o[3];
+        for (int c = 0; c < 3; c++) {
+            px_[i][c] += (w[c] - px_[i][c]) * k;
+            if (std::fabs(w[c] - px_[i][c]) < 0.5f) px_[i][c] = w[c];
+            long v = std::lround(px_[i][c]);
+            o[c] = static_cast<uint8_t>(v < 0 ? 0 : v > cap ? cap : v);
+        }
+        out[i] = {o[0], o[1], o[2]};
+    }
+    started_ = true;
 }
 
 }  // namespace ledbar

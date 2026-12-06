@@ -50,4 +50,27 @@ bool parse(const std::string& line, State& out);
 // into it the value is, so 5.3 LEDs is five lit and the sixth at 30 %.
 void render(const State& state, uint32_t now_ms, uint8_t cap, Rgb out[COUNT]);
 
+// What is actually drawn. The app's lines arrive a few times a second and
+// jump; this turns them into movement:
+// - the fill slides to the new value (FILL_MS to cover most of the way),
+// - every light eases to its new colour (BLEND_MS), so amber turning green,
+//   a one-reading red flash, or the bar going out fade instead of snapping,
+// - an amber bar keeps the lights it has not reached faintly lit (the
+//   track, TRACK of the cap), so an empty bar still reads as "pour here".
+// Never brighter than `cap`, like render().
+constexpr float FILL_MS = 220.0f;
+constexpr float BLEND_MS = 140.0f;
+constexpr uint8_t TRACK_DIV = 14;  // the track is cap / TRACK_DIV
+
+class Animator {
+public:
+    void frame(const State& target, uint32_t now_ms, uint8_t cap, Rgb out[COUNT]);
+
+private:
+    bool started_ = false;
+    uint32_t last_ = 0;
+    float level_ = 0;  // tenths, as shown
+    float px_[COUNT][3] = {};
+};
+
 }  // namespace ledbar

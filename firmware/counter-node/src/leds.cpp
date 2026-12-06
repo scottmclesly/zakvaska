@@ -28,6 +28,7 @@ constexpr uint32_t RMT_HZ = 10000000;
 constexpr int RING = PIN_LED_RING >= 0 ? PIN_LED_RING_COUNT : 0;
 rmt_data_t bits[(ledbar::COUNT > RING ? ledbar::COUNT : RING) * 24];
 ledbar::State state;
+ledbar::Animator animator;  // slides and blends between the lines
 uint32_t renewed = 0, last_draw = 0;
 ledbar::Rgb shown[ledbar::COUNT];
 bool ok = false, drawn_once = false, ring_ok = false;
@@ -109,7 +110,7 @@ void loop(uint32_t now) {
         renewed = 0;
     }
     ledbar::Rgb c[ledbar::COUNT];
-    ledbar::render(state, now, LED_BRIGHTNESS, c);
+    animator.frame(state, now, LED_BRIGHTNESS, c);
     bool same = drawn_once;
     for (int i = 0; i < ledbar::COUNT && same; i++) same = c[i] == shown[i];
     if (same) return;
