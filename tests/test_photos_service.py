@@ -161,6 +161,33 @@ class TestTakenAt:
         assert dict(opened(stored.path).getexif()) == {}
 
 
+class TestMultiPictureJpeg:
+    """What the Mac's Photos exports for many phone shots: a JPEG with a
+    second picture after the first, which Pillow calls MPO."""
+
+    def mpo(self, **kwargs) -> bytes:
+        first = Image.new("RGB", (120, 60), (200, 120, 60))
+        second = Image.new("RGB", (120, 60), (10, 20, 30))
+        buffer = BytesIO()
+        first.save(buffer, "MPO", save_all=True, append_images=[second], **kwargs)
+        data = buffer.getvalue()
+        assert Image.open(BytesIO(data)).format == "MPO"
+        return data
+
+    def test_it_is_taken_as_the_jpeg_it_is(self, frozen_now):
+        data = self.mpo()
+        stored = photo_service.store_bytes(data, now=frozen_now)
+        assert opened(stored.path).format == "JPEG"
+        assert opened(stored.path).size == (120, 60)
+        assert stored.original_path.endswith("_original.jpg")
+        assert photo_service.absolute(stored.original_path).read_bytes() == data
+
+    def test_its_timestamp_is_still_read(self, frozen_now):
+        data = self.mpo(exif=exif_with(**{"306": "2026:03:04 05:06:07"}))
+        stored = photo_service.store_bytes(data, now=frozen_now)
+        assert stored.path.startswith("2026/03/")
+
+
 class TestRefusals:
     def test_an_empty_file(self):
         with pytest.raises(photo_service.PhotoError, match="empty"):

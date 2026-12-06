@@ -57,6 +57,12 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 # both .heic and .heif as HEIF once pillow-heif is registered.
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF", "HEIF"}
 
+# An MPO is a JPEG with more pictures after the first: a depth map, a gain
+# map, the other eye. Phones and cameras write them under a .jpg name, the
+# Mac's Photos hands them over that way, and every JPEG reader shows the
+# first picture. So it is a JPEG here too, and the original keeps all of it.
+FORMAT_ALIASES = {"MPO": "JPEG"}
+
 # What to call the original on disk, by the format Pillow decoded it as.
 ORIGINAL_SUFFIXES = {
     "JPEG": ".jpg",
@@ -168,12 +174,12 @@ def store_bytes(data: bytes, *, now: datetime | None = None) -> Stored:
     except (UnidentifiedImageError, OSError) as exc:
         raise PhotoError("That file is not an image we can read.") from exc
 
-    if image.format not in ALLOWED_FORMATS:
-        raise PhotoError(f"{image.format or 'That format'} is not supported.")
-
     # exif_transpose() and convert() both return an image with no .format,
     # so the name for the original has to be decided while we still know it.
-    source_format = image.format
+    source_format = FORMAT_ALIASES.get(image.format, image.format)
+
+    if source_format not in ALLOWED_FORMATS:
+        raise PhotoError(f"{image.format or 'That format'} is not supported.")
 
     now = now or utcnow()
     taken = _taken_at(image, now)
