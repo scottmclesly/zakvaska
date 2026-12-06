@@ -6,7 +6,10 @@
 // src/leds.cpp sends them down the wire.
 //
 //   led off                   dark
-//   led pulse                 a slow amber breath: a jar is due for a feed
+//   led pulse [rrggbb ...]    a slow breath: a jar is due for a feed. Each
+//                             colour (at most PULSE_COLOURS, lowercase hex)
+//                             is one due jar's lid; one breath each, in turn.
+//                             No colour: amber.
 //   led bar <0..100> <a|g|r>  that many tenths of the stick lit, amber while
 //                             pouring, green on target, red over
 //
@@ -25,6 +28,7 @@ constexpr int COUNT = 10;
 constexpr uint8_t DEFAULT_CAP = 64;
 // One breath of the pulse, in and out.
 constexpr uint32_t PULSE_MS = 3000;
+constexpr int PULSE_COLOURS = 4;
 
 struct Rgb {
     uint8_t r = 0, g = 0, b = 0;
@@ -38,7 +42,14 @@ struct State {
     Mode mode = Mode::Off;
     uint8_t tenths = 0;  // Bar: 0..100, tenths of an LED
     Colour colour = Colour::Amber;
-    bool operator==(const State& o) const { return mode == o.mode && tenths == o.tenths && colour == o.colour; }
+    uint8_t pulses = 0;  // Pulse: how many of `pulse` are given; 0 is amber
+    Rgb pulse[PULSE_COLOURS] = {};
+    bool operator==(const State& o) const {
+        if (mode != o.mode || tenths != o.tenths || colour != o.colour || pulses != o.pulses) return false;
+        for (int i = 0; i < pulses; i++)
+            if (!(pulse[i] == o.pulse[i])) return false;
+        return true;
+    }
 };
 
 // "led ..." -> the state. False for anything else, or a line out of range:

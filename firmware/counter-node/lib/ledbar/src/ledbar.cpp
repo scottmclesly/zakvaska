@@ -15,6 +15,12 @@ Rgb full(Colour c) {
     return {255, 110, 0};
 }
 
+int hex(char ch) {
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+    return -1;
+}
+
 Rgb scale(Rgb c, uint32_t num, uint32_t den) {
     return {static_cast<uint8_t>(c.r * num / den), static_cast<uint8_t>(c.g * num / den),
             static_cast<uint8_t>(c.b * num / den)};
@@ -27,9 +33,21 @@ bool parse(const std::string& line, State& out) {
         out = State();
         return true;
     }
-    if (line == "led pulse") {
-        out = State();
-        out.mode = Mode::Pulse;
+    if (line.compare(0, 9, "led pulse") == 0) {
+        // "led pulse" then up to PULSE_COLOURS of " rrggbb", nothing else.
+        State s;
+        s.mode = Mode::Pulse;
+        size_t at = 9;
+        while (at < line.size()) {
+            if (s.pulses == PULSE_COLOURS || at + 7 > line.size() || line[at] != ' ') return false;
+            int v[6];
+            for (int i = 0; i < 6; i++)
+                if ((v[i] = hex(line[at + 1 + i])) < 0) return false;
+            s.pulse[s.pulses++] = {static_cast<uint8_t>(v[0] * 16 + v[1]), static_cast<uint8_t>(v[2] * 16 + v[3]),
+                                   static_cast<uint8_t>(v[4] * 16 + v[5])};
+            at += 7;
+        }
+        out = s;
         return true;
     }
     // "led bar NNN c"
@@ -66,7 +84,9 @@ void render(const State& state, uint32_t now_ms, uint8_t cap, Rgb out[COUNT]) {
             const uint32_t t = now_ms % PULSE_MS;
             const uint32_t half = PULSE_MS / 2;
             const uint32_t level = 50 + 950 * (t < half ? t : PULSE_MS - t) / half;
-            const Rgb c = scale(scale(full(Colour::Amber), cap, 255), level, 1000);
+            // One colour a breath, changing at the dim end of the breath.
+            const Rgb base = state.pulses ? state.pulse[(now_ms / PULSE_MS) % state.pulses] : full(Colour::Amber);
+            const Rgb c = scale(scale(base, cap, 255), level, 1000);
             for (int i = 0; i < COUNT; i++) out[i] = c;
             return;
         }

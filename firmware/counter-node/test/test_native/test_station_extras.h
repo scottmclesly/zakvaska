@@ -366,6 +366,43 @@ inline void test_the_pulse_breathes() {
     TEST_ASSERT_TRUE(hi[0] == hi[9]);
 }
 
+inline void test_the_pulse_takes_each_due_jars_colour_in_turn() {
+    ledbar::State s;
+    TEST_ASSERT_TRUE(ledbar::parse("led pulse ff0000 0000ff", s));
+    TEST_ASSERT_EQUAL(2, s.pulses);
+    ledbar::Rgb a[ledbar::COUNT], b[ledbar::COUNT], c[ledbar::COUNT];
+    const uint32_t peak = ledbar::PULSE_MS / 2;
+    ledbar::render(s, peak, 255, a);                         // first breath: red
+    ledbar::render(s, ledbar::PULSE_MS + peak, 255, b);      // second: blue
+    ledbar::render(s, 2 * ledbar::PULSE_MS + peak, 255, c);  // and red again
+    TEST_ASSERT_TRUE(a[0].r > 240 && a[0].b == 0);
+    TEST_ASSERT_TRUE(b[0].b > 240 && b[0].r == 0);
+    TEST_ASSERT_TRUE(c[0] == a[0]);
+    // The change comes at the dim end of a breath, never at its height.
+    ledbar::render(s, ledbar::PULSE_MS - 1, 255, a);
+    ledbar::render(s, ledbar::PULSE_MS, 255, b);
+    TEST_ASSERT_TRUE(a[0].r < 30 && b[0].b < 30);
+    // Capped like everything else.
+    ledbar::parse("led pulse ffffff", s);
+    ledbar::render(s, peak, ledbar::DEFAULT_CAP, a);
+    TEST_ASSERT_TRUE(a[0].r <= ledbar::DEFAULT_CAP && a[0].g <= ledbar::DEFAULT_CAP && a[0].b <= ledbar::DEFAULT_CAP);
+    // Bare "led pulse" is still amber.
+    ledbar::parse("led pulse", s);
+    TEST_ASSERT_EQUAL(0, s.pulses);
+}
+
+inline void test_damaged_pulse_lines_are_refused() {
+    ledbar::State kept;
+    ledbar::parse("led bar 40 a", kept);
+    for (const char* bad : {"led pulse ", "led pulse ff000", "led pulse ff00000", "led pulse FF0000",
+                            "led pulse ff00zz", "led pulse  ff0000", "led pulse ff0000 ", "led pulseff0000",
+                            "led pulse 111111 222222 333333 444444 555555"}) {
+        ledbar::State t = kept;
+        TEST_ASSERT_FALSE(ledbar::parse(bad, t));
+        TEST_ASSERT_TRUE(t == kept);
+    }
+}
+
 inline void run_all() {
     RUN_TEST(test_a_link_record_abbreviates_its_prefix);
     RUN_TEST(test_the_tap_tag_area_starts_with_st_s_capability_container);
@@ -389,6 +426,8 @@ inline void run_all() {
     RUN_TEST(test_a_bar_lights_whole_leds_and_fades_the_leading_one);
     RUN_TEST(test_nothing_is_ever_brighter_than_the_cap);
     RUN_TEST(test_the_pulse_breathes);
+    RUN_TEST(test_the_pulse_takes_each_due_jars_colour_in_turn);
+    RUN_TEST(test_damaged_pulse_lines_are_refused);
 }
 
 }  // namespace station_extras_tests
