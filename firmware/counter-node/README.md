@@ -252,7 +252,7 @@ NDEF link, `http://<server as last reached>/tap`, written when the address
 changes, only the 4-byte blocks that differ, then read back.
 
 The **LED stick** (Grove RGB LED Stick, 10 x WS2813 Mini) is on the C6's
-Grove port D2 (GPIO 2). It shows what the app's `led` lines say, never brighter
+Grove port D0 (GPIO 0). It shows what the app's `led` lines say, never brighter
 than `LED_BRIGHTNESS` (64 of 255), and goes dark if no line has come for
 25 s. On the S3 it has no pin yet (`PIN_LED_STICK -1` in `include/pins/esp32s3.h`).
 
