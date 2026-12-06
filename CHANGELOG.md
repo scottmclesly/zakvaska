@@ -7,7 +7,7 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
-## [1.13.0] - 2026-12-05
+## [1.13.0] - 2026-12-06
 
 The counter node grows three things for the weigh station: a tag a phone can
 tap, an LED stick that shows the pour, and stickers for loaves given away.
