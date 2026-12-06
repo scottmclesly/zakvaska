@@ -373,6 +373,13 @@ included when the point is to prove rollback, because a node is always
 recoverable over USB. Chip-id first, name the port, never let an upload
 choose: the counter node and the box node have the same USB id.
 
+**The weigh station's additions** (1.13.0, firmware 0.6.0). Things to hold to:
+- **Two node targets, one codebase.** The S3 keeps its PN532 on I2C; the
+  XIAO C6 on a Grove Base has the Grove NFC unsoldered in UART (HSU) mode
+  and the ST25DV64 alone on I2C. `src/pn532_link.cpp` is the only place
+  that knows which; pins and the Grove port map are in `include/pins/`. The
+  C6 has 4 MB and its own frozen table (`partitions_zk_4mb.csv`).
+
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with
 foreign keys on that cascades through every feeding the jar owns. Add

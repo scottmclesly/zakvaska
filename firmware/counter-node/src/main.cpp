@@ -23,7 +23,9 @@
 #include <NimBLEDevice.h>
 #include <esp_random.h>
 
+#include "bus.h"
 #include "config.h"
+#include "leds.h"
 #include "hostline.h"
 #include "net.h"
 #include "nfc.h"
@@ -31,6 +33,7 @@
 #include "ota.h"
 #include "out.h"
 #include "pins.h"
+#include "st25dv.h"
 #include "vsv3.h"
 
 #ifndef BUILD_EPOCH
@@ -332,13 +335,48 @@ void send_line(const std::string& line) {
 // A plain host line, from USB or from the server's answer to a post: the one
 // way in for both, so both meet the same guard. "tare" zeroes the scale;
 // "send ..." is above. Anything else is ignored. A JSON command is not a
+// The tap link the app last sent, kept until the node restarts.
+std::string given_tap_link;
+
 // host line: the server cannot provision, forget or flash through this.
 void host_line(const std::string& line) {
     if (line == "tare") {
         if (state == State::Ready) write_frame(session.command(vsv3::CMD_TARE));
     } else if (line.compare(0, 5, "send ") == 0) {
         send_line(line);
+    } else if (line.compare(0, 4, "led ") == 0) {
+        leds::line(line);  // the stick only; a bad one is ignored and the stick keeps what it had
+    } else if (line.compare(0, 8, "taplink ") == 0) {
+        bool ours = false;
+        const std::string url = hostline::parse_taplink(line, SERIAL_LINE_MAX, ours);
+        if (url.empty())
+            out::eventf("{\"type\":\"taptag\",\"state\":\"failed\",\"why\":\"bad_line\",\"ts\":%lu}",
+                        (unsigned long)millis());
+        else
+            given_tap_link = url;
+    } else {
+        bool ours = false;
+        const hostline::Sticker job = hostline::parse_sticker(line, SERIAL_LINE_MAX, ours);
+        if (!ours) return;
+        if (!job.ok) {
+            out::eventf("{\"type\":\"sticker\",\"ok\":false,\"why\":\"bad_line\",\"ts\":%lu}", (unsigned long)millis());
+            return;
+        }
+        nfc::sticker(job);
     }
+}
+
+// The tap tag holds the link to the server's /tap: the one the app gave
+// (a `taplink` line, which is how it gets there over USB), else where the
+// node last reached the server. Checked once a second; written only when it
+// changes.
+void keep_tap_link(uint32_t now) {
+    static uint32_t last = 0;
+    if (now - last < 1000) return;
+    last = now;
+    if (!given_tap_link.empty()) return st25dv::set_link(given_tap_link);
+    const std::string base = net::server_base();
+    if (!base.empty()) st25dv::set_link(base + "/tap");
 }
 
 // {"cmd":...} on USB: exactly one reply line each. Those that need the radio
@@ -465,7 +503,10 @@ void setup() {
     }
 
     net::begin();  // its own task from here on: joining, posting and updating never hold this one up
-    nfc::begin();
+    bus::begin();  // I2C, and whether the tap tag answers on it
+    st25dv::begin();
+    nfc::begin();  // the reader, on its own transport (I2C or UART)
+    leds::begin();
 
     rx_queue = xQueueCreate(24, sizeof(Chunk));
     NimBLEDevice::init("");
@@ -484,6 +525,10 @@ void loop() {
     while (net::next_host_line(from_server)) host_line(from_server);
     const uint32_t now = millis();
     nfc::loop(now);
+    bus::loop(now);
+    keep_tap_link(now);
+    st25dv::loop(now);
+    leds::loop(now);
     watch_boot_button(now);
     ota::tick(now);
 

@@ -1,0 +1,11 @@
+# Zakvaska node partition table for 4 MB boards (the XIAO ESP32-C6).
+# FROZEN from the first flash, as the 8 MB table is: an OTA cannot change it.
+# Two 1.9375 MB app slots, as large as 4 MB allows (the image was 1.72 MB at
+# firmware 0.6.0), nvs at the same place as in the 8 MB table, and a second
+# nvs for later. No spare data partition: on 4 MB the room goes to the slots.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000
+otadata,  data, ota,     0xe000,   0x2000
+ota_0,    app,  ota_0,   0x10000,  0x1F0000
+ota_1,    app,  ota_1,   0x200000, 0x1F0000
+nvs_ext,  data, nvs,     0x3F0000, 0x10000

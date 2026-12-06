@@ -23,6 +23,19 @@ constexpr uint8_t CMD_SAM_CONFIGURATION = 0x14;
 constexpr uint8_t CMD_RF_CONFIGURATION = 0x32;
 constexpr uint8_t CMD_IN_LIST_PASSIVE_TARGET = 0x4A;
 constexpr uint8_t CMD_IN_RELEASE = 0x52;
+constexpr uint8_t CMD_IN_DATA_EXCHANGE = 0x40;
+
+// NTAG21x commands, carried inside InDataExchange (NXP NTAG213/215/216 data
+// sheet, section 10). READ answers four pages (16 bytes); WRITE takes one.
+constexpr uint8_t NTAG_READ = 0x30;
+constexpr uint8_t NTAG_WRITE = 0xA2;
+// The first page a gift sticker is written from. Pages 0..3 are the UID,
+// the lock bytes and the capability container: never written, ever.
+constexpr uint8_t NTAG_FIRST_USER_PAGE = 4;
+// NTAG215: 126 pages of user memory, pages 4..129. Its capability container
+// says 0x3E there (0x3E * 8 = 496 bytes for NDEF).
+constexpr uint8_t NTAG215_LAST_USER_PAGE = 129;
+constexpr uint8_t NTAG215_CC_SIZE = 0x3E;
 
 // A normal information frame, host to reader, around `command` and its
 // parameters:  00 00 FF LEN LCS D4 <data> DCS 00
@@ -54,6 +67,15 @@ Bytes in_list_passive_target(uint8_t max_targets = 1);
 // Let go of the tag(s) found: an ISO 14443-A tag is sent HLTA and stays
 // silent to the next poll until the field is reset. Tg 0 is every target.
 Bytes in_release(uint8_t target = 0);
+// NTAG READ of four pages from `page`, to the tag found as Tg 1.
+Bytes ntag_read(uint8_t page);
+// NTAG WRITE of one page (four bytes) at `page`, to Tg 1. Refuses (returns an
+// empty frame) for any page outside an NTAG215's user memory, so no caller can
+// reach the UID, lock or capability bytes, or the configuration pages past it.
+Bytes ntag_write(uint8_t page, const uint8_t data[4]);
+// The data of an InDataExchange reply: its status byte is 0 (success), and
+// what the tag answered follows. False otherwise.
+bool exchange_ok(const Bytes& data, Bytes& answer);
 
 // The six bytes the reader sends to say a command arrived whole.
 bool is_ack(const uint8_t* frame, size_t len);
@@ -67,6 +89,14 @@ bool parse_reply(const uint8_t* frame, size_t len, Bytes& data);
 struct Tag {
     uint8_t uid[10] = {};
     uint8_t uid_len = 0;
+    // What the tag said it is when it was selected. Not part of ==: the
+    // same tag is the same tag. SAK 0x00 with a 7-byte UID is the NTAG /
+    // Ultralight family; SAK 0x08 is a MIFARE Classic 1K (a fob).
+    uint16_t atqa = 0;
+    uint8_t sak = 0xFF;
+    // An NTAG21x (or Ultralight): the only kind a sticker is written to.
+    bool ntag_family() const { return sak == 0x00 && uid_len == 7; }
+    bool mifare_classic() const { return (sak & 0x18) != 0 && uid_len == 4; }
     bool operator==(const Tag& other) const;
     bool operator!=(const Tag& other) const { return !(*this == other); }
 };
@@ -80,6 +110,31 @@ int parse_targets(const Bytes& data, Tag* tags, int max);
 
 // "04a1b2c3d4e5f6": lower-case hex, no separators. `out` needs 21 bytes.
 void uid_hex(const Tag& tag, char* out);
+
+// Over UART (HSU) the PN532's answers are a stream of bytes, not reads of a
+// known size as on I2C. This cuts the stream into frames: an ACK, or an
+// information frame whose length and checksum hold, each given out as
+// 00 00 FF ... (the preamble put back if the chip left it off), so
+// is_ack and parse_reply read them exactly as they read an I2C frame.
+// Bytes before a start code, and frames that do not check, are dropped.
+class Framer {
+  public:
+    static constexpr size_t MAX = 64;
+    void push(uint8_t byte);
+    bool pop(Bytes& frame);
+    void clear() { n_ = 0; ready_ = false; }
+
+  private:
+    uint8_t buf_[MAX + 8] = {};
+    size_t n_ = 0;
+    bool ready_ = false;
+    Bytes frame_;
+};
+
+// What wakes a PN532 in HSU mode that has been asleep (or has never been
+// spoken to): 0x55 0x55, then zeros (Seeed's PN532_HSU::wakeup sends three;
+// NXP's manual wants the line busy long enough, so this sends more).
+Bytes hsu_wakeup();
 
 // Makes one event of a tag arriving and one of it leaving, out of a reader
 // that is asked several times a second and sometimes misses.

@@ -82,6 +82,9 @@ struct Info {
     std::string ssid, ip, server_url;
     int rssi = 0, networks = 0;
 } info;
+// Where the server was last reached ("http://192.168.1.20:8421"), for the
+// tap tag's link. Under info_mutex; written by this task, read by the loop.
+std::string reached_at;
 uint32_t info_at = 0;
 
 void publish() {
@@ -309,7 +312,14 @@ int post(const std::string& body) {
         return -1;
     }
     client_warm = true;
-    return esp_http_client_get_status_code(client);
+    const int status = esp_http_client_get_status_code(client);
+    if (status >= 200 && status < 300) {
+        const std::string base = "http://" + target.host + ":" + std::to_string(target.port);
+        xSemaphoreTake(info_mutex, portMAX_DELAY);
+        reached_at = base;
+        xSemaphoreGive(info_mutex);
+    }
+    return status;
 }
 
 // ---------------------------------------------------------------- the pull
@@ -737,6 +747,20 @@ bool next_host_line(std::string& line) {
     line = std::move(*got);
     delete got;
     return true;
+}
+
+std::string server_base() {
+    xSemaphoreTake(info_mutex, portMAX_DELAY);
+    std::string base = reached_at;
+    if (base.empty()) {
+        // Not reached yet: the address it was given, unless that is a
+        // .local name, which a phone cannot be relied on to find.
+        nodehttp::Url given;
+        if (nodehttp::parse_url(info.server_url, given) && !given.local())
+            base = "http://" + given.host + ":" + std::to_string(given.port);
+    }
+    xSemaphoreGive(info_mutex);
+    return base;
 }
 
 }  // namespace net
