@@ -89,3 +89,76 @@ def destination(session: Session, now: datetime) -> str:
     if jar_id is not None:
         return f"/jars/{jar_id}"
     return "/"
+
+
+# --- the link on the tag --------------------------------------------------------
+
+#: The link is sent again this often, so a node that restarted gets it back.
+LINK_EVERY_S = 60.0
+
+
+def tag_link(session: Session) -> str | None:
+    """Where a phone reaches this notebook's `/tap`, or None if none can.
+
+    By number, not by `zakvaska.local`: every phone can open an address,
+    not every Android can find a `.local` name. The node rewrites the tag
+    when it changes."""
+    from app import lan
+    from app.config import get_settings
+
+    status = lan.phone_status(session)
+    if status.up and status.ip and status.port:
+        return f"http://{status.ip}:{status.port}/tap"
+    if status.main:
+        ip = lan.lan_ip()
+        return f"http://{ip}:{get_settings().port}/tap" if ip else None
+    return None
+
+
+def taplink_line(url: str) -> str:
+    """The host line that gives the node its tag's link (firmware lib/hostline)."""
+    return f"taplink {url} {sum(url.encode()) & 0xFF:02x}"
+
+
+class LinkFeed:
+    """Sends the tap tag's link to a node that has said it has the tag:
+    when it changes, and again every LINK_EVERY_S. Over Wi-Fi the node can
+    work out an address itself; over the USB bridge it cannot, and this is
+    how the tag gets one there."""
+
+    def __init__(self, clock=None) -> None:
+        import threading
+        import time
+
+        self._clock = clock or time.monotonic
+        self._lock = threading.Lock()
+        self.reset()
+
+    def reset(self) -> None:
+        with self._lock:
+            self._tag = False
+            self._sent: str | None = None
+            self._sent_at = 0.0
+
+    def tag(self, present: bool) -> None:
+        with self._lock:
+            self._tag = present
+            if not present:
+                self._sent = None
+
+    def take(self, session: Session) -> list[str]:
+        with self._lock:
+            if not self._tag:
+                return []
+        url = tag_link(session)
+        if url is None:
+            return []
+        now = self._clock()
+        with self._lock:
+            if url == self._sent and now - self._sent_at < LINK_EVERY_S:
+                return []
+            self._sent, self._sent_at = url, now
+        return [taplink_line(url)]
+
+
+link_feed = LinkFeed()

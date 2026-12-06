@@ -27,10 +27,12 @@ def _fresh():
     jar_ident.reader.reset()
     devices.requests.reset()
     devices.pairing.reset()
+    tap_service.link_feed.reset()
     yield
     jar_ident.reader.reset()
     devices.requests.reset()
     devices.pairing.reset()
+    tap_service.link_feed.reset()
 
 
 def a_jar(session, name="Old Rye", **kw):
@@ -195,3 +197,56 @@ class TestFromAPhone:
         secret, _ = requests.ask("p")
         clock[0] += devices.REQUEST_TTL_S + 1
         assert requests.state(secret) == ("none", None)
+
+
+class TestTheTagsLink:
+    """The link on the ST25DV64, sent to the node (over USB there is no other way)."""
+
+    UP = lan.PhoneStatus(wanted=True, main=False, up=True, port=8422, hostname="zakvaska.local", ip="192.168.1.20")
+    OFF = lan.PhoneStatus(wanted=False, main=False, up=False, port=None, hostname=None, ip=None)
+
+    def test_by_number_where_phones_are_let_in(self, session, monkeypatch):
+        monkeypatch.setattr(lan, "phone_status", lambda s: self.UP)
+        assert tap_service.tag_link(session) == "http://192.168.1.20:8422/tap"
+
+    def test_none_while_no_phone_can_reach_it(self, session, monkeypatch):
+        monkeypatch.setattr(lan, "phone_status", lambda s: self.OFF)
+        assert tap_service.tag_link(session) is None
+
+    def test_the_line_carries_the_sum_of_the_link(self):
+        url = "http://192.168.1.20:8422/tap"
+        assert tap_service.taplink_line(url) == f"taplink {url} {sum(url.encode()) & 0xFF:02x}"
+
+    def test_sent_only_to_a_node_with_the_tag_on_change_and_now_and_then(self, session, monkeypatch):
+        from app.services import node_lines
+
+        clock = [100.0]
+        feed = tap_service.LinkFeed(clock=lambda: clock[0])
+        monkeypatch.setattr(tap_service, "link_feed", feed)
+        monkeypatch.setattr(lan, "phone_status", lambda s: self.UP)
+        assert node_lines.counter_commands(session) == []  # no node has said it has the tag
+        node_lines.take_device_line(session, {"type": "i2c", "device": "st25dv64", "state": "present"})
+        line = tap_service.taplink_line("http://192.168.1.20:8422/tap")
+        assert line in node_lines.counter_commands(session)
+        assert line not in node_lines.counter_commands(session)
+        clock[0] += tap_service.LINK_EVERY_S
+        assert line in node_lines.counter_commands(session)
+        monkeypatch.setattr(lan, "phone_status", lambda s: self.OFF)
+        clock[0] += tap_service.LINK_EVERY_S
+        assert not any(c.startswith("taplink") for c in node_lines.counter_commands(session))
+        node_lines.take_device_line(session, {"type": "i2c", "device": "st25dv64", "state": "missing"})
+        monkeypatch.setattr(lan, "phone_status", lambda s: self.UP)
+        assert not any(c.startswith("taplink") for c in node_lines.counter_commands(session))
+
+    def test_the_bridge_passes_it_and_nothing_like_it(self):
+        import importlib.util
+        import pathlib
+
+        path = pathlib.Path(__file__).parent.parent / "tools" / "counter-bridge" / "bridge.py"
+        spec = importlib.util.spec_from_file_location("bridge_for_tap", path)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        assert bridge.allowed(tap_service.taplink_line("http://192.168.1.20:8422/tap"))
+        for bad in ("taplink http://192.168.1.20:8422/settings 00", "taplink http://x/tap\ntare 00",
+                    "taplink ftp://x/tap 00", "taplink http://x/tap"):
+            assert not bridge.allowed(bad)

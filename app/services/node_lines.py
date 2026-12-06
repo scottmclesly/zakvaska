@@ -482,13 +482,17 @@ DEVICE_LINES = frozenset({"i2c", "taptag", "leds", "sticker"})
 def take_device_line(session: Session, obj: dict[str, Any], mac: str | None = None) -> None:
     """The tap tag checked or written, the LED stick. `mac` is the node's
     when it came over Wi-Fi; a bridge's lines have none, and only whether
-    there is a stick matters from there."""
-    from app.services import ledbar
+    there is a stick and a tag matters from there."""
+    from app.services import ledbar, tap
 
     kind = obj.get("type")
     state = obj.get("state") if isinstance(obj.get("state"), str) else None
     if kind == "leds":
         ledbar.feed.stick(state == "ready")
+    if kind == "i2c" and obj.get("device") == "st25dv64":
+        tap.link_feed.tag(state in ("present", "partial"))
+    elif kind == "taptag" and state in ("written", "same"):
+        tap.link_feed.tag(True)
     if mac is None:
         return
     elif kind == "i2c" and obj.get("device") == "st25dv64":
@@ -502,11 +506,11 @@ def take_device_line(session: Session, obj: dict[str, Any], mac: str | None = No
 
 def counter_commands(session: Session, hub: scale_live.Hub | None = None) -> list[str]:
     """Every host line waiting for the counter node: the scale's commands
-    (only while it is reading), and the LED stick's line."""
-    from app.services import ledbar
+    (only while it is reading), the LED stick's line, and the tap tag's link."""
+    from app.services import ledbar, tap
 
     hub = hub or scale_live.hub
-    return hub.take_commands() + ledbar.feed.take(session)
+    return hub.take_commands() + ledbar.feed.take(session) + tap.link_feed.take(session)
 
 
 # --- what the older endpoints do too -------------------------------------------
