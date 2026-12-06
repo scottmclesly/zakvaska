@@ -490,7 +490,7 @@ def take_device_line(session: Session, obj: dict[str, Any], mac: str | None = No
     if kind == "leds":
         ledbar.feed.stick(state == "ready")
     if kind == "i2c" and obj.get("device") == "st25dv64":
-        tap.link_feed.tag(state in ("present", "partial"))
+        tap.link_feed.tag(state in ("present", "partial"), fresh=True)
     elif kind == "taptag" and state in ("written", "same"):
         tap.link_feed.tag(True)
     if mac is None:

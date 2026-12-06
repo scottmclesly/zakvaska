@@ -140,10 +140,12 @@ class LinkFeed:
             self._sent: str | None = None
             self._sent_at = 0.0
 
-    def tag(self, present: bool) -> None:
+    def tag(self, present: bool, *, fresh: bool = False) -> None:
+        """A node said it has the tag. `fresh` when it has just started (its
+        boot check): it has forgotten the link, so it goes again now."""
         with self._lock:
             self._tag = present
-            if not present:
+            if not present or fresh:
                 self._sent = None
 
     def take(self, session: Session) -> list[str]:

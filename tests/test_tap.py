@@ -231,6 +231,9 @@ class TestTheTagsLink:
         assert line not in node_lines.counter_commands(session)
         clock[0] += tap_service.LINK_EVERY_S
         assert line in node_lines.counter_commands(session)
+        # A node that restarted has forgotten it: it goes again at once.
+        node_lines.take_device_line(session, {"type": "i2c", "device": "st25dv64", "state": "present"})
+        assert line in node_lines.counter_commands(session)
         monkeypatch.setattr(lan, "phone_status", lambda s: self.OFF)
         clock[0] += tap_service.LINK_EVERY_S
         assert not any(c.startswith("taplink") for c in node_lines.counter_commands(session))
