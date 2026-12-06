@@ -234,6 +234,12 @@
         </select>
       </label>
     </div>
+    <label class="check">
+      <input type="checkbox" name="led_bar" value="1" {% if led_bar %}checked{% endif %}>
+      <span>Show the pour on the counter node's LED stick</span>
+    </label>
+    <p class="muted small">Ten lights fill as you pour: the first five up to 10 g short, the last five
+      2 g each. Green on target, red over. Between feeds they breathe slowly while a jar is due.</p>
     <div class="row-actions">
       <button class="btn" type="submit">Save</button>
     </div>

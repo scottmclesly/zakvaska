@@ -379,6 +379,10 @@ choose: the counter node and the box node have the same USB id.
   and the ST25DV64 alone on I2C. `src/pn532_link.cpp` is the only place
   that knows which; pins and the Grove port map are in `include/pins/`. The
   C6 has 4 MB and its own frozen table (`partitions_zk_4mb.csv`).
+- **The app decides, the node draws.** The LED stick's mapping and colours
+  are `services/ledbar.py` (LEDs 1-5 up to 10 g short, 6-10 for the last
+  10 g, the station's own `zone()`), sent as `led ...` lines; the node only
+  renders them, capped, and goes dark if they stop. `led_bar` switches it off.
 
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with

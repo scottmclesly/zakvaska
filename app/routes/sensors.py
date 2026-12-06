@@ -75,7 +75,7 @@ def post_scale_live(payload: Annotated[Any, Body()], session: Db) -> JSONRespons
         node_lines.take_live(session, payload)
     except node_lines.LineError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return JSONResponse({"ok": True, "commands": scale_live.hub.take_commands()})
+    return JSONResponse({"ok": True, "commands": node_lines.counter_commands(session)})
 
 
 @router.post("/tag", dependencies=[Guarded])

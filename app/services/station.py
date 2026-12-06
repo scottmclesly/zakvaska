@@ -1125,6 +1125,33 @@ class Session:
                 self._tick(now, reading is not None and reading.settled(now))
             return self._view(weigh)
 
+    def pour(self) -> Any:
+        """How far the weighing step in hand has come, for the LED stick
+        (`services/ledbar.py`), worked out exactly as the gauge is. None at a
+        step with nothing to pour, or while the step is held up (the jar is
+        lifted, the wrong ingredient or jar was tapped)."""
+        from app.services.ledbar import Pour
+
+        with self._lock:
+            if self.paused or self.wrong is not None or self.other_jar is not None:
+                return None
+            step, g = self.step, self.g
+            if g is None:
+                return None
+            if step is Step.DISCARD and self.empty_g is not None:
+                contents = g - self.empty_g
+                target = self.plan.keep_g
+                start = self._started_contents or contents
+                where = zone(contents, target)
+                # Still too much in the jar is still pouring; too much out is over.
+                flipped = {"over": "under", "on": "on", "under": "over"}[where]
+                return Pour(contents - target, max(start - target, 0.0), flipped)
+            if step in (Step.STARTER, Step.WATER, Step.FLOUR) and self._base is not None:
+                target = self.plan.keep_g if step is Step.STARTER else self._target()
+                added = g - self._base
+                return Pour(target - added, target, zone(added, target))
+            return None
+
     def _view(self, weigh: Callable[[float], str]) -> dict[str, Any]:
         step = self.step
         clean = self.mode == CLEAN

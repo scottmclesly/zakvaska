@@ -192,6 +192,9 @@ def live_payload(line: str) -> dict | None:
         return {"ack": obj["op"], "ok": obj.get("ok") is True}
     if obj.get("type") == "food" and isinstance(obj.get("name"), str):
         return {"food": obj["name"]}
+    # A gift sticker written (or refused), and the node's other devices.
+    if obj.get("type") in DEVICE_LINES:
+        return {"line": obj}
     return None
 
 
@@ -303,8 +306,12 @@ def tag_payload(line: str) -> dict | None:
 #: ignored: this writes to a serial port and will not pass on just anything.
 #: `send` carries one of two commands for the scale's screen (0x4440, its
 #: food menu; 0x4444, the food shown), which the node checks again.
-COMMANDS = ("tare",)
+COMMANDS = ("tare", "led off", "led pulse")
 SEND = re.compile(r"^send (4440|4444) [0-9a-f]{0,1400} [0-9a-f]{2}$")
+#: The LED stick's bar. The node checks it again (lib/ledbar); it is not
+#: for the scale.
+LED_BAR = re.compile(r"^led bar (100|[1-9]?[0-9]) [agr]$")
+DEVICE_LINES = ("sticker", "taptag", "i2c", "leds")
 #: A long line is written in pieces with a pause between, and lines are
 #: spaced apart: the board's USB buffer is small and it is busy with the scale.
 WRITE_CHUNK, WRITE_PAUSE_S, LINE_GAP_S = 128, 0.01, 0.15
@@ -320,7 +327,9 @@ def write_line(write, command: str, sleep=time.sleep) -> None:
 
 
 def allowed(command: object) -> bool:
-    return isinstance(command, str) and (command in COMMANDS or bool(SEND.match(command)))
+    return isinstance(command, str) and (
+        command in COMMANDS or any(p.match(command) for p in (SEND, LED_BAR))
+    )
 
 
 class LiveLink:

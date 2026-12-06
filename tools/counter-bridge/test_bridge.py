@@ -231,6 +231,21 @@ class TestCommandsForTheScalesScreen:
     def test_nothing_else_does(self, command):
         assert not bridge.allowed(command)
 
+    def test_the_led_stick_passes(self):
+        for line in ("led off", "led pulse", "led bar 0 a", "led bar 57 a", "led bar 100 g", "led bar 100 r"):
+            assert bridge.allowed(line), line
+
+    @pytest.mark.parametrize("command", [
+        "led bar 101 a", "led bar 50 x", "led on", "led bar 50 a\ntare",
+        "sticker 04a1b2c3d4e5f6 https://x.io/loaf/#n=Rye 5f",   # not until the app writes stickers
+    ])
+    def test_and_nothing_like_them(self, command):
+        assert not bridge.allowed(command)
+
+    def test_the_nodes_device_lines_go_to_the_live_endpoint(self):
+        line = '{"type":"leds","state":"ready","count":10,"ts":5}'
+        assert bridge.live_payload(line) == {"line": {"type": "leds", "state": "ready", "count": 10, "ts": 5}}
+
     def test_the_link_hands_them_on(self):
         link = bridge.LiveLink(lambda p: {"commands": ["send 4444 0857 5f", "send a087 01 01", "tare"]},
                                clock=lambda: 0.0, log=lambda m: None)
