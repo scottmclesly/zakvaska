@@ -503,6 +503,25 @@ class TestInterruptions:
         assert session.water_g == 100.0
         assert json.loads(session.scale_log())["rezeroed"] == [EMPTY + 70.0]
 
+    def test_a_dropped_link_with_the_scale_still_on_is_not_a_restart(self):
+        # Seen at the counter: three seconds of Bluetooth silence mid-pour,
+        # the node reconnects, and the scale never switched off or zeroed.
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(40.0, over=2.0)
+        rig.run(4.0)
+
+        rig.hub.node_state("scale_off")
+        rig.scale.add(6.0, over=1.0)               # still pouring, still on
+        rig.t += 4
+        rig.hub.node_state("connecting")
+        rig.hub.node_state("ready")
+        rig.run(3.0)
+        view = session.view(grams)
+        assert view["big"] == "46 g" and not view["paused"]
+        assert "rezeroed" not in json.loads(session.scale_log())
+
     def test_a_hiccup_in_the_readings_is_not_mistaken_for_a_restart(self):
         rig = Rig()
         session = rig.session()

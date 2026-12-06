@@ -501,10 +501,13 @@ class Session:
                 self._knock_done("save")
                 self.save_asked = True
             return
-        # A new connection means the scale was off. A scale zeroes itself as
-        # it switches on, jar and all, so the first still reading after it is
-        # taken to be the weight that was there before, and the difference
-        # is carried from then on.
+        # A new connection may mean the scale was off. A scale zeroes itself
+        # as it switches on, jar and all, so the first still reading after it
+        # is taken to be the weight that was there before, and the difference
+        # is carried from then on. But the link also drops with the scale
+        # still on (a few seconds of Bluetooth silence), and then nothing was
+        # zeroed: a reading nearer what it read before than nearer zero is
+        # that, and is taken as it is.
         if self._epoch is not None and r.link_epoch != self._epoch:
             if self.step in _JAR_STEPS and self._last_settled is not None:
                 self._resuming = True
@@ -517,7 +520,9 @@ class Session:
                 self.g, self.settled = g, False
                 return
             shift = self._last_settled - g
-            if abs(shift) > TOLERANCE_G:
+            before = self._last_settled - self._offset  # what the scale itself read then
+            zeroed = abs(r.g) < abs(r.g - before)
+            if zeroed and abs(shift) > TOLERANCE_G:
                 self._offset += shift
                 g += shift
                 self.log.setdefault("rezeroed", []).append(round(shift, 1))
