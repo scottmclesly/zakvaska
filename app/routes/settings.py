@@ -34,7 +34,7 @@ from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.services import busy as busy_service
 from app import lan as lan_service
-from app.services import ledbar, measures
+from app.services import gift_photo, ledbar, measures
 from app.services import push as push_service
 from app.services import settings_store
 from app.services import station as station_service
@@ -91,6 +91,8 @@ def _page_context(ctx: ViewContext, errors: list[str] | None = None) -> dict:
         "banner_s": round(station_service.banner_seconds(session)),
         "led_bar": ledbar.enabled(session),
         "banner_choices": BANNER_CHOICES,
+        "gift_photos": gift_photo.enabled(session),
+        "gift_token": gift_photo.token_source(session),
     }
 
 
@@ -233,6 +235,29 @@ def save_station(
     settings_store.set_setting(ctx.session, ledbar.SETTING, "1" if f.checkbox(led_bar) else "0")
     ctx.session.commit()
     return _see_other("/settings#station")
+
+
+@router.post("/gift")
+def save_gift(
+    ctx: Ctx,
+    gift_photos: Annotated[str | None, Form()] = None,
+    token: Annotated[str, Form()] = "",
+    clear_token: Annotated[str | None, Form()] = None,
+):
+    """Whether a gift sticker's loaf photo is published, and the Netlify
+    token it is published with. The token box always arrives empty, because
+    the page never holds the saved one: a blank leaves it as it is, and
+    taking it away is its own tick box."""
+    token = token.strip()
+    if token and (len(token) > 200 or not token.isascii() or any(c.isspace() for c in token)):
+        raise HTTPException(status_code=422, detail="That is not a Netlify token.")
+    settings_store.set_setting(ctx.session, gift_photo.SETTING, "1" if f.checkbox(gift_photos) else "0")
+    if f.checkbox(clear_token):
+        settings_store.set_setting(ctx.session, gift_photo.TOKEN_KEY, "")
+    elif token:
+        settings_store.set_setting(ctx.session, gift_photo.TOKEN_KEY, token)
+    ctx.session.commit()
+    return _see_other("/settings#gift")
 
 
 @router.post("/preheat")

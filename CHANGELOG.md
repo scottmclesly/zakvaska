@@ -7,7 +7,7 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
-## [1.13.0] - 2026-12-05
+## [1.13.0] - 2026-12-06
 
 The counter node grows three things for the weigh station: a tag a phone can
 tap, an LED stick that shows the pour, and stickers for loaves given away.
@@ -20,12 +20,6 @@ Counter node firmware 0.6.0.
   Grove NFC reader works in its factory UART mode, no soldering; the S3
   node keeps its reader on I2C exactly as before. At start-up the node says
   plainly whether the reader and the tap tag answered.
-- **The LED stick.** During a guided feed, ten lights fill as you pour: the
-  first five up to 10 g short of the target, the last five 2 g each. Green
-  on target, red over. Between feeds they breathe slowly while a jar is
-  due, in that jar's lid colour (amber for a jar with none), taking turns
-  when more than one is due. It can be switched off in Settings, next to
-  the station's card time.
 - **The phone tap tag.** A Grove NFC Tag (ST25DV64) on the node holds one
   link, which the node writes itself and keeps up to date when the
   notebook's address changes. Holding a paired phone to it opens what the
@@ -33,6 +27,22 @@ Counter node firmware 0.6.0.
   barcode scanner ready; the jar on the scale; a loaf just baked that has
   no photo yet; or the jar due next. A phone that is not paired can ask to be,
   and you allow it in Settings → Devices.
+- **The LED stick.** During a guided feed, ten lights fill as you pour: the
+  first five up to 10 g short of the target, the last five 2 g each. Green
+  on target, red over. Between feeds they breathe slowly while a jar is
+  due, in that jar's lid colour (amber for a jar with none), taking turns
+  when more than one is due. It can be switched off in Settings, next to
+  the station's card time.
+- **Gift loaf stickers.** On a finished bake, "Write gift sticker": hold a
+  blank NTAG215 to the reader and it gets a link to a small page about the
+  loaf (its name, the day it was baked, its flours). Everything the page
+  shows is in the link itself; nothing is sent anywhere or kept. Jar and
+  supply tags, and fobs, are never written to.
+- **The loaf's photo on its gift page**, if you want it (Settings → Gift
+  stickers, off to begin with). Writing a sticker then publishes the bake's
+  newest photo beside the loaf's page, made smaller and without its camera
+  details, under a name nobody can guess. If it cannot be published, the
+  sticker is written without it and the page says why.
 
 ## [1.12.5] - 2026-12-04
 

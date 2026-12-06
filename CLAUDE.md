@@ -118,12 +118,15 @@ Two install paths, both built by `.github/workflows/release.yml` on a `v*.*.*` t
   name (`is-desktop` on `<html>`), used only to hide the browser-notification offer.
   A link the window should save (an export) needs nothing special; a link that
   leaves `127.0.0.1` opens in the real browser.
-- **The server never calls out**, with three exceptions: the ntfy phone push
+- **The server never calls out**, with four exceptions: the ntfy phone push
   (`app/services/push.py`) and the proofing box's heater plug, which is on the LAN
   and never the internet (`app/services/shelly.py`), each of which the baker
   switches on; and a barcode lookup (`app/services/barcode_lookup.py`), made only
   when the baker scans a barcode the notebook has never seen, carrying only that
-  number, and switched off on the Supplies page (`barcode_lookup`). The update
+  number, and switched off on the Supplies page (`barcode_lookup`); and a gift
+  sticker's loaf photo (`app/services/gift_photo.py`), off by default
+  (`gift_photos`), sent to api.netlify.com only when the baker presses "Write
+  gift sticker" on a bake with a photo, smaller and without its EXIF. The update
   check is the browser asking GitHub, on a button press. Keep it that way.
 - **The heater plug** (a Shelly Plug, switched by `app/services/heater.py` from the
   scheduler tick) is off by default and must never block or break anything: plain
@@ -389,6 +392,19 @@ choose: the counter node and the box node have the same USB id.
   An unpaired phone may reach `/tap` and `/tap/pair` and nothing else, and
   only **asks**: a person allows it at Settings → Devices (in memory, five
   minutes, three at most). A tap is never consent by itself.
+- **Gift stickers** (`services/gift.py`, `site/loaf/`, on Netlify as
+  `zakvaska-loaf`, published by hand with `scripts/deploy_loaf_site.py`): the
+  loaf's day, name and flours travel after the `#` of the link and nowhere
+  else; nothing personal, no server. Never written to a jar's or a supply's
+  tag, never to a fob (four-byte UID, SAK 08), only an NTAG215 whose CC says
+  writeable, pages 4..129, never locked, read back before `ok`. The app
+  checks first and the node checks again. The one exception to "in the
+  link": the loaf's photo, if `gift_photos` is on, published as
+  `loaf/p/<12 random chars>.jpg` (`GiftPhoto`), named by `p=`. A Netlify
+  failure never stops the sticker. The token (`netlify_token`, else
+  `NETLIFY_AUTH_TOKEN`, else the Netlify CLI login) is a `SECRET_SETTINGS`
+  key and never rendered. Netlify deploys whole sites, so both the app and
+  `scripts/deploy_loaf_site.py` deploy by file digest and keep `loaf/p/`.
 
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with

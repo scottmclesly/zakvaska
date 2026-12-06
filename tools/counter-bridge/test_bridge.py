@@ -231,23 +231,27 @@ class TestCommandsForTheScalesScreen:
     def test_nothing_else_does(self, command):
         assert not bridge.allowed(command)
 
-    def test_the_led_stick_passes(self):
+    def test_the_led_stick_and_a_gift_sticker_pass(self):
         for line in ("led off", "led pulse", "led bar 0 a", "led bar 57 a", "led bar 100 g", "led bar 100 r",
-                     "led pulse 4bb2ff", "led pulse ff4c39 4bb2ff ff6e00 ffffff"):
+                     "led pulse 4bb2ff", "led pulse ff4c39 4bb2ff ff6e00 ffffff",
+                     "sticker 04a1b2c3d4e5f6 https://x.io/loaf/#n=Rye 5f"):
             assert bridge.allowed(line), line
 
     @pytest.mark.parametrize("command", [
         "led bar 101 a", "led bar 50 x", "led on", "led bar 50 a\ntare",
         "led pulse FF0000", "led pulse ff000", "led pulse ff0000 ", "led pulse ff0000\ntare",
         "led pulse 111111 222222 333333 444444 555555",
-        "sticker 04a1b2c3d4e5f6 https://x.io/loaf/#n=Rye 5f",   # not until the app writes stickers
+        "sticker deadbeef https://x.io/ 00",               # a fob's four-byte UID
+        "sticker 04a1b2c3d4e5f6 http://192.168.1.2/ 00",   # not a public page
+        "sticker 04a1b2c3d4e5f6 https://x.io/ a b 00",     # a space in the link
     ])
     def test_and_nothing_like_them(self, command):
         assert not bridge.allowed(command)
 
     def test_the_nodes_device_lines_go_to_the_live_endpoint(self):
-        line = '{"type":"leds","state":"ready","count":10,"ts":5}'
-        assert bridge.live_payload(line) == {"line": {"type": "leds", "state": "ready", "count": 10, "ts": 5}}
+        line = '{"type":"sticker","uid":"04a1b2c3d4e5f6","ok":true,"bytes":96,"ts":5}'
+        assert bridge.live_payload(line) == {"line": {"type": "sticker", "uid": "04a1b2c3d4e5f6", "ok": True,
+                                                      "bytes": 96, "ts": 5}}
 
     def test_the_link_hands_them_on(self):
         link = bridge.LiveLink(lambda p: {"commands": ["send 4444 0857 5f", "send a087 01 01", "tare"]},

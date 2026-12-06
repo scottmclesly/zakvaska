@@ -67,10 +67,12 @@ DEFAULT_SETTINGS = {
     "push_token": "",
     "push_base_url": "",
     "lan_access": "0",
+    "gift_photos": "0",
+    "netlify_token": "",
 }
 
 #: Settings that never leave this machine in an export.
-SECRET_SETTINGS = frozenset({"push_token"})
+SECRET_SETTINGS = frozenset({"push_token", "netlify_token"})
 
 #: Offered in the settings form. One or two feeds a day; more is a levain.
 FEEDS_PER_DAY_CHOICES = (1, 2)

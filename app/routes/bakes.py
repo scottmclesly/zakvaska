@@ -22,6 +22,7 @@ from app.services import alerts as alert_service
 from app.services import bakes as bake_service
 from app.services import browse
 from app.services import followalong
+from app.services import gift, gift_photo
 from app.services import ingredients as ingredient_service
 from app.services import jars as jar_service
 from app.services import measures
@@ -31,7 +32,7 @@ from app.services import ribbon as ribbon_service
 from app.services import scaling
 from app.services import supplies
 from app.services.units import temp_to_celsius
-from app.templates_env import render
+from app.templates_env import render, templates
 
 router = APIRouter(prefix="/bakes")
 
@@ -377,9 +378,75 @@ def bake_detail(request: Request, ctx: Ctx, bake_id: int) -> HTMLResponse:
                 if bake.status.is_finished
                 else None
             ),
+            "sticker": _sticker_context(ctx.session, bake),
             **_follow_context(ctx, bake),
         },
     )
+
+
+# --- a gift sticker -------------------------------------------------------------
+
+
+def _sticker_context(session, bake) -> dict:
+    job = gift.writer.job(bake.id)
+    photo_on = gift_photo.enabled(session)
+    has_photo = photo_on and gift_photo.photo_for(session, bake) is not None
+    link = job.link if job is not None else gift.link_for(bake, photo=gift_photo.name_for(session, bake))
+    flours = ", ".join(f"{name} {pct}%" for name, pct in gift.flours_of(bake))
+    day = (bake.finished_at or bake.started_at or bake.created_at)
+    summary = " · ".join(x for x in (bake.version.recipe.name, day.date().isoformat() if day else "", flours,
+                                      "its photo" if has_photo else "") if x)
+    return {
+        "job": job,
+        "link": link,
+        "summary": summary,
+        "blocker": gift.writer.blocker(),
+        "photo": has_photo,
+    }
+
+
+def _sticker_part(request: Request, session, bake) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request=request, name="bakes/parts/sticker.html",
+        context={"bake": bake, "sticker": _sticker_context(session, bake)},
+    )
+
+
+@router.get("/{bake_id}/sticker", response_class=HTMLResponse)
+def sticker_status(request: Request, ctx: Ctx, bake_id: int) -> HTMLResponse:
+    return _sticker_part(request, ctx.session, _load(ctx, bake_id))
+
+
+@router.post("/{bake_id}/sticker")
+def sticker_start(request: Request, ctx: Ctx, bake_id: int):
+    """Wait for a blank sticker on the reader and write this loaf's link to
+    it (services/gift.py). An htmx press gets the panel back; a plain form
+    goes back to the page."""
+    bake = _load(ctx, bake_id)
+    # The photo first, if it is to go: a sticker is written with or
+    # without it, and never waits on Netlify for longer than that takes.
+    photo, note = None, None
+    try:
+        photo = gift_photo.publish(ctx.session, bake)
+        ctx.session.commit()
+    except gift_photo.PublishError as exc:
+        ctx.session.rollback()
+        note = f"The photo was not published: {exc}. The sticker will have everything else."
+    gift.writer.start(bake, photo=photo, note=note)
+    if request.headers.get("HX-Request"):
+        return _sticker_part(request, ctx.session, bake)
+    return RedirectResponse(f"/bakes/{bake_id}#gift-sticker", status_code=303)
+
+
+@router.post("/{bake_id}/sticker/cancel")
+def sticker_cancel(request: Request, ctx: Ctx, bake_id: int):
+    bake = _load(ctx, bake_id)
+    job = gift.writer.job(bake_id)
+    if job is not None and job.state == gift.WAITING:
+        gift.writer.cancel()
+    if request.headers.get("HX-Request"):
+        return _sticker_part(request, ctx.session, bake)
+    return RedirectResponse(f"/bakes/{bake_id}#gift-sticker", status_code=303)
 
 
 @router.post("/{bake_id}/stages/{log_id}/start")

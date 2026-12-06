@@ -19,6 +19,7 @@ from app.models.enums import (
     RecipeCategory,
 )
 from app.models.feeding import Feeding
+from app.models.gift_photo import GiftPhoto
 from app.models.ingredient import Ingredient, IngredientStockEvent
 from app.models.jar import Jar
 from app.models.jar_state_change import JarStateChange
@@ -54,6 +55,7 @@ __all__ = [
     "Device",
     "EquipmentProgram",
     "Feeding",
+    "GiftPhoto",
     "Ingredient",
     "IngredientRole",
     "IngredientStockEvent",

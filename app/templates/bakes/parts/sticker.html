@@ -1,0 +1,37 @@
+{#- A gift sticker for this loaf: the button, then where the writing has
+    got. Polled once a second while it waits for a sticker or for the node.
+    What goes on the sticker is shown, so nobody writes what they have not
+    seen: the day, the loaf's name and its flours, in the link itself, and
+    the photo when that is switched on (services/gift_photo.py). -#}
+<div id="gift-sticker" class="gift-sticker"
+     {% if sticker.job and sticker.job.state in ("waiting", "sent") %}hx-get="/bakes/{{ bake.id }}/sticker" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+  {% set job = sticker.job %}
+  {% if job and job.note %}<p class="gift-failed">{{ job.note }}</p>{% endif %}
+  {% if job and job.state == "waiting" %}
+    <p><strong>Hold a blank sticker to the counter node's reader.</strong></p>
+    {% if sticker.blocker %}<p class="muted small">{{ sticker.blocker }}</p>{% endif %}
+    <form method="post" action="/bakes/{{ bake.id }}/sticker/cancel" hx-post="/bakes/{{ bake.id }}/sticker/cancel"
+          hx-target="#gift-sticker" hx-swap="outerHTML">
+      <button class="btn btn-secondary" type="submit">Cancel</button>
+    </form>
+  {% elif job and job.state == "sent" %}
+    <p><strong>Writing… keep the sticker on the reader.</strong></p>
+  {% else %}
+    {% if job and job.state == "done" %}
+      <p class="gift-ok">Written and checked. A phone held to it opens the loaf's page.</p>
+    {% elif job and job.state == "failed" %}
+      <p class="gift-failed">{{ job.why }}</p>
+    {% endif %}
+    <form method="post" action="/bakes/{{ bake.id }}/sticker" hx-post="/bakes/{{ bake.id }}/sticker"
+          hx-target="#gift-sticker" hx-swap="outerHTML" class="row-actions">
+      <button class="btn btn-secondary" type="submit">{{ "Write another" if job and job.state == "done" else "Write gift sticker" }}</button>
+    </form>
+  {% endif %}
+  <p class="muted small">On the sticker: <a href="{{ sticker.link }}" target="_blank" rel="noopener">{{ sticker.summary }}</a>.
+    {% if sticker.photo -%}
+    The photo is published beside the loaf's page under a name nobody can guess; the rest is in the link
+    itself, and nothing is kept anywhere when it is opened.
+    {%- else -%}
+    Nothing else, and nothing is kept anywhere when it is opened.
+    {%- endif %}</p>
+</div>
