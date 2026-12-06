@@ -11,7 +11,7 @@
 #define PIN_LED_RING -1
 #endif
 #ifndef PIN_LED_RING_COUNT
-#define PIN_LED_RING_COUNT 20
+#define PIN_LED_RING_COUNT 24
 #endif
 
 #if PIN_LED_STICK >= 0
