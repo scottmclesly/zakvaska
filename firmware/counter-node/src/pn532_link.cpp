@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 
+#include "bus.h"
 #include "pins.h"
 
 #if PN532_UART
@@ -55,7 +56,7 @@ const char* name() { return "i2c"; }
 
 void begin() {}  // the bus is started by src/bus.cpp
 
-void wake() {}
+void wake() { bus::recover(); }  // a stuck bus is why a reader stops answering
 
 bool send(const pn532::Bytes& frame) {
     Wire.beginTransmission(pn532::I2C_ADDRESS);

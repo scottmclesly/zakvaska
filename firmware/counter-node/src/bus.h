@@ -16,7 +16,16 @@
 
 #include <cstdint>
 
+// A line held low (a device stopped mid-byte: the HiLetgo PN532 does it,
+// and only a power cut or clocks free it) is cleared with up to nine clocks
+// and a STOP, at boot and whenever the reader is tried again after it
+// stopped answering:
+//
+//   {"type":"i2c","device":"bus","state":"recovered","ts":10840}   (or "stuck")
+//
+// The tap tag is then checked again and said again.
 namespace bus {
 void begin();
+bool recover();  // true if the bus was held and an attempt was made
 void loop(uint32_t now_ms);
 }  // namespace bus
