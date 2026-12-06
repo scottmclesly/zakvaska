@@ -734,19 +734,25 @@ document.addEventListener("input", (event) => {
 // --- A jar's tag on the reader opens that jar -------------------------------
 // The counter node reads the tag on a jar's base. Tapped while nothing is
 // being fed, it is a jar being asked after, so the page on screen goes to
-// it. The feeding station's own pages do not: there a tag marks the jar to
+// it; put on the scale with it, the jar starts its feed, and the page goes
+// there instead. The feeding station's own pages do not: there a tag marks the jar to
 // feed, or is being given to something. Asked once a second, of memory
 // only, and only while the page is showing; with no counter node at all,
 // twice a minute.
 (function () {
   if (document.getElementById("station") || !window.fetch) return;
   var seen = null;
+  var seenFeed = null;
   function ask() {
     if (document.visibilityState !== "visible") { setTimeout(ask, 1000); return; }
     fetch("/api/station/tap", { headers: { Accept: "application/json" } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (tap) {
         if (!tap) { setTimeout(ask, 5000); return; }
+        // A jar on the scale with its tag started its own feed: go to it.
+        var started = seenFeed !== null && tap.feed !== seenFeed;
+        seenFeed = tap.feed;
+        if (started) { window.location.assign("/station/feed"); return; }
         var moved = seen !== null && tap.seq !== seen;
         seen = tap.seq;
         var to = "/jars/" + tap.jar_id;

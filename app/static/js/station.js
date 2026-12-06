@@ -18,6 +18,7 @@
   var lastKnocks = null;
   var lastCalls = null;
   var lastBanners = null;
+  var openingSaid = false;
   var lastDones = null;
   var alarmTimer = null;
   var leaving = false;
@@ -60,7 +61,7 @@
     // browser holds back never starts, and is taken away again.
     var hush = new SpeechSynthesisUtterance(" ");
     hush.volume = 0;
-    hush.onstart = function () { speechReady = true; drawGate(); };
+    hush.onstart = function () { speechReady = true; drawGate(); sayOpening(); };
     window.speechSynthesis.speak(hush);
     setTimeout(function () {
       if (!speechReady) window.speechSynthesis.cancel();
@@ -479,6 +480,8 @@
     fit($("st-bn-name"), banner.name);
     text("st-bn-amount", banner.amount || "");
     text("st-bn-lead", banner.amount ? (banner.part || "") : banner.lead);
+    text("st-bn-opening", banner.opening || "");
+    show($("st-bn-opening"), !!banner.opening);
     document.querySelectorAll("[data-bn-art]").forEach(function (el) {
       el.hidden = el.dataset.bnArt !== banner.art;
     });
@@ -544,9 +547,14 @@
     }
 
     // What the server counted since the last picture, sounded and said.
+    // The opening (a feed its jar's tag started) is said once, as soon as
+    // the browser lets the page speak.
     if (lastBanners !== null && session.banners > lastBanners && phase === "banner") {
       cue();
       say(banner.say);
+      if (banner.opening) openingSaid = true;
+    } else {
+      sayOpening();
     }
     lastBanners = session.banners;
     if (lastDones !== null && session.dones > lastDones && finished) {
@@ -561,10 +569,22 @@
     sing(session);
   }
 
+  function sayOpening() {
+    var session = lastSession;
+    var banner = session && session.banner;
+    if (openingSaid || !banner || !banner.opening || session.phase !== "banner") return;
+    if (root.dataset.voice === "1" && !speechReady) return;  // the gate's tap will say it
+    openingSaid = true;
+    cue();
+    say(banner.say);
+  }
+
   function draw(payload) {
     drawScale(payload.scale);
     payloadTags = payload.tags || [];
     drawTag(payload.tag || null);
+    // On the picker, a feed started by a jar's tag is gone to at once.
+    if (mode === "watch" && payload.session) { window.location.replace("/station/feed"); return; }
     if (mode !== "feed") return;
     if (!payload.session) { window.location.replace("/station"); return; }
     drawSession(payload.session, payload.scale);

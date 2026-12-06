@@ -127,8 +127,9 @@ def pick(request: Request, ctx: Ctx, jar: int | None = None):
     if station.current() is not None:
         return _see_other("/station/feed")
     who = jar_ident.identifier()
-    # A jar whose tag is on the reader is put first and marked; which way to
-    # feed it is still a person's choice, so nothing starts by itself.
+    # A jar whose tag is on the reader is put first and marked. Standing on
+    # the scale, it starts its own feed (`station.start_by_tag`) and this
+    # page goes to it.
     known = who.identified(ctx.session)
     candidates = who.candidates(ctx.session)
     if jar is not None:
@@ -275,10 +276,12 @@ def trace(seconds: float = 120.0):
 def tap():
     """The last jar whose tag was tapped with no feed under way. Every page
     but the station's own asks this while it is on screen and goes to that
-    jar when `seq` moves. `quiet` is no counter node at all: ask rarely."""
+    jar when `seq` moves, or to the feed when `feed` moves: a jar put on the
+    scale with its tag started one. `quiet` is no counter node at all: ask
+    rarely."""
     seq, jar_id = jar_ident.reader.tapped()
     quiet = scale_live.hub.live().link == scale_live.OFFLINE and not jar_ident.reader.all()
-    return JSONResponse({"seq": seq, "jar_id": jar_id, "quiet": quiet})
+    return JSONResponse({"seq": seq, "jar_id": jar_id, "feed": station.tag_starts, "quiet": quiet})
 
 
 @router.get("/station/stream")
