@@ -9,7 +9,12 @@ follows the station's own gauge, so the two never disagree:
   (the node does the fading, from tenths of an LED).
 
 On target, by the station's own tolerance (`station.zone`), the whole stick
-is green; over it, the whole stick is red. A discard counts down to what is
+is green; over it, the whole stick is red. While a feed is held up (the jar
+lifted off the scale to pour from, a wrong tap) the stick keeps the last bar
+it showed instead of going dark, and so it does between steps until the next
+pour begins. The node slides from one value to the next (firmware
+`ledbar::Animator`), so readings arriving a few times a second look like
+one movement. A discard counts down to what is
 kept in the same way, and taking out too much is red, as the page colours it.
 
 Away from a feed: a slow amber pulse while any jar is due for a feed, else
@@ -124,6 +129,7 @@ class Feed:
             self._due: bool | None = None
             self._due_at = 0.0
             self._stick = False
+            self._held: str | None = None
 
     def stick(self, ready: bool) -> None:
         """A node said whether it has a working LED stick. Nothing is sent
@@ -151,6 +157,13 @@ class Feed:
         feed = station.current()
         pour = feed.pour() if feed is not None else None
         feeding = feed is not None and feed.feeding_id is None
+        with self._lock:
+            if not feeding:
+                self._held = None
+            elif pour is not None:
+                self._held = bar_line(pour)
+            elif self._held is not None:
+                return self._held  # held up, or between steps: keep what was shown
         return line_for(pour, feeding=feeding, jar_due=False if feeding else self._jar_due(session))
 
     def take(self, session: DbSession) -> list[str]:

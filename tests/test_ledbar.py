@@ -96,6 +96,29 @@ class TestSending:
         clock[0] += ledbar.REFRESH_S + 0.1
         assert feed.take(session) == ["led off"]
 
+    def test_a_held_up_feed_keeps_the_last_bar(self, session, monkeypatch):
+        class Fake:
+            feeding_id = None
+            now: ledbar.Pour | None = ledbar.Pour(40.0, 100.0, "under")
+
+            def pour(self):
+                return self.now
+
+        fake = Fake()
+        monkeypatch.setattr(station, "current", lambda: fake)
+        feed = ledbar.Feed()
+        assert feed.current(session) == "led bar 33 a"
+        fake.now = None  # the jar lifted off to pour from
+        assert feed.current(session) == "led bar 33 a"
+        fake.now = ledbar.Pour(0.0, 100.0, "on")
+        assert feed.current(session) == "led bar 100 g"
+        fake.now = None  # between steps
+        assert feed.current(session) == "led bar 100 g"
+        fake.feeding_id = 7  # saved: the feed is over
+        assert feed.current(session) == "led off"
+        fake.feeding_id, fake.now = None, None
+        assert feed.current(session) == "led off"  # nothing held from the last feed
+
     def test_the_setting_turns_it_off(self, session):
         from app.services import settings_store
 
