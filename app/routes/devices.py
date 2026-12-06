@@ -87,6 +87,7 @@ def page(request: Request, ctx: ViewContext, *, token: str | None = None,
             "tab": "devices",
             "phone": status,
             "devices": devices.all_devices(ctx.session),
+            "asking": devices.requests.waiting(),
             "pairing": token is not None,
             # The name first; a phone that cannot find a `.local` name
             # (older Android) has the number to fall back on.
@@ -135,6 +136,14 @@ def _device(ctx: ViewContext, device_id: int) -> Device:
     if device is None or device.revoked_at is not None:
         raise HTTPException(status_code=404, detail="No such device")
     return device
+
+
+@router.post(f"{PAGE}/asking/{{key}}/{{answer}}")
+def answer_asking(key: str, answer: str):
+    """Allow or refuse a phone that asked from the counter's tap tag."""
+    if answer not in ("allow", "refuse") or not devices.requests.answer(key, answer == "allow"):
+        raise HTTPException(status_code=404, detail="No such request")
+    return RedirectResponse(PAGE, status_code=303)
 
 
 @router.post(f"{PAGE}/{{device_id}}/revoke")
