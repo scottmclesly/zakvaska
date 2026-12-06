@@ -197,6 +197,43 @@ inline void test_damaged_sticker_lines_are_refused_out_loud() {
     TEST_ASSERT_FALSE(ours);
 }
 
+// ---------------------------------------------------------------- tap link line
+inline std::string taplink_line(const std::string& url) {
+    unsigned sum = 0;
+    for (char c : url) sum += static_cast<uint8_t>(c);
+    char tail[4];
+    snprintf(tail, sizeof tail, "%02x", sum & 0xFF);
+    return "taplink " + url + " " + tail;
+}
+
+inline void test_a_sound_taplink_line_is_taken() {
+    bool ours = false;
+    TEST_ASSERT_EQUAL_STRING("http://192.168.1.20:8421/tap",
+                             hostline::parse_taplink(taplink_line("http://192.168.1.20:8421/tap"), 1400, ours).c_str());
+    TEST_ASSERT_TRUE(ours);
+}
+
+inline void test_damaged_taplink_lines_are_refused() {
+    bool ours = false;
+    std::string bad_sum = taplink_line("http://192.168.1.20:8421/tap");
+    bad_sum[bad_sum.size() - 1] = bad_sum[bad_sum.size() - 1] == '0' ? '1' : '0';
+    for (const std::string& line : {
+             bad_sum,
+             taplink_line("http://192.168.1.20:8421/settings"),  // only ever the tap page
+             taplink_line("ftp://192.168.1.20/tap"),
+             taplink_line("http://x/\x7f/tap"),
+             taplink_line("http://" + std::string(200, 'a') + "/tap"),  // longer than a tag should hold
+             std::string("taplink http://x/tap"),
+         }) {
+        TEST_ASSERT_EQUAL_STRING("", hostline::parse_taplink(line, 1400, ours).c_str());
+        TEST_ASSERT_TRUE(ours);
+    }
+    const std::string good = taplink_line("http://x/tap");
+    TEST_ASSERT_EQUAL_STRING("", hostline::parse_taplink(good, good.size(), ours).c_str());  // cut off
+    hostline::parse_taplink("tare", 1400, ours);
+    TEST_ASSERT_FALSE(ours);
+}
+
 // ---------------------------------------------------------------- LED stick
 inline void test_led_lines() {
     ledbar::State s;
@@ -273,6 +310,8 @@ inline void run_all() {
     RUN_TEST(test_the_hsu_wakeup);
     RUN_TEST(test_a_sound_sticker_line_is_taken);
     RUN_TEST(test_damaged_sticker_lines_are_refused_out_loud);
+    RUN_TEST(test_a_sound_taplink_line_is_taken);
+    RUN_TEST(test_damaged_taplink_lines_are_refused);
     RUN_TEST(test_led_lines);
     RUN_TEST(test_a_bar_lights_whole_leds_and_fades_the_leading_one);
     RUN_TEST(test_nothing_is_ever_brighter_than_the_cap);

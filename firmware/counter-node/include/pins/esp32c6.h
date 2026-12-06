@@ -5,7 +5,7 @@
 //
 //   Grove port   yellow / white    XIAO C6 GPIO   used for
 //   D0 (A0)      D0 / D1           0 / 1          LED stick: DIN on yellow (D0)
-//   D1 (A1)      D1 / D2           1 / 2          free (shares D1 with the port above)
+//   D1 (A1)      D1 / D2           1 / 2          LED ring: DIN on yellow (D1), the same frames as the stick
 //   D2 (A2)      D2 / D3           2 / 21         free
 //   I2C          SDA D4 / SCL D5   22 / 23        ST25DV64 tap tag (0x53, 0x57), alone on the bus
 //   UART         TX D6 / RX D7     16 / 17        Grove NFC (PN532) in its factory UART (HSU) mode
@@ -36,4 +36,5 @@
 #define PIN_PN532_RX 17       // D7: PN532 TX -> XIAO RX
 #define PIN_BOOT 9
 #define PIN_LED_STICK 0       // D0, Grove port D0
+#define PIN_LED_RING 1        // D1, Grove port D1: a Grove RGB LED ring, its first ten LEDs
 #define HAS_TAP_TAG 1

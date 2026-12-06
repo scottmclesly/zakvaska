@@ -56,4 +56,12 @@ struct Sticker {
 // add up, cut off): `ok` false and `ours` true, refused out loud.
 Sticker parse_sticker(const std::string& line, size_t max_len, bool& ours);
 
+// "taplink http://192.168.1.20:8421/tap 5f": the link the tap tag should
+// hold, as the app works it out (where a phone reaches it), and the sum of
+// its bytes. Sent over USB through the bridge, where the node cannot find
+// the address for itself. Only an http(s) link ending in "/tap", printable,
+// at most TAPLINK_MAX bytes. "" if refused; `ours` as for a sticker.
+constexpr size_t TAPLINK_MAX = 200;
+std::string parse_taplink(const std::string& line, size_t max_len, bool& ours);
+
 }  // namespace hostline

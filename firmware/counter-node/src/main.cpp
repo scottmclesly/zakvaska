@@ -335,6 +335,9 @@ void send_line(const std::string& line) {
 // A plain host line, from USB or from the server's answer to a post: the one
 // way in for both, so both meet the same guard. "tare" zeroes the scale;
 // "send ..." is above. Anything else is ignored. A JSON command is not a
+// The tap link the app last sent, kept until the node restarts.
+std::string given_tap_link;
+
 // host line: the server cannot provision, forget or flash through this.
 void host_line(const std::string& line) {
     if (line == "tare") {
@@ -343,6 +346,14 @@ void host_line(const std::string& line) {
         send_line(line);
     } else if (line.compare(0, 4, "led ") == 0) {
         leds::line(line);  // the stick only; a bad one is ignored and the stick keeps what it had
+    } else if (line.compare(0, 8, "taplink ") == 0) {
+        bool ours = false;
+        const std::string url = hostline::parse_taplink(line, SERIAL_LINE_MAX, ours);
+        if (url.empty())
+            out::eventf("{\"type\":\"taptag\",\"state\":\"failed\",\"why\":\"bad_line\",\"ts\":%lu}",
+                        (unsigned long)millis());
+        else
+            given_tap_link = url;
     } else {
         bool ours = false;
         const hostline::Sticker job = hostline::parse_sticker(line, SERIAL_LINE_MAX, ours);
@@ -355,12 +366,15 @@ void host_line(const std::string& line) {
     }
 }
 
-// The tap tag holds the link to the server's /tap, as the node last
-// reached it. Checked once a second; written only when it changes.
+// The tap tag holds the link to the server's /tap: the one the app gave
+// (a `taplink` line, which is how it gets there over USB), else where the
+// node last reached the server. Checked once a second; written only when it
+// changes.
 void keep_tap_link(uint32_t now) {
     static uint32_t last = 0;
     if (now - last < 1000) return;
     last = now;
+    if (!given_tap_link.empty()) return st25dv::set_link(given_tap_link);
     const std::string base = net::server_base();
     if (!base.empty()) st25dv::set_link(base + "/tap");
 }

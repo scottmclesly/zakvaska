@@ -7,6 +7,10 @@
 #include "out.h"
 #include "pins.h"
 
+#ifndef PIN_LED_RING
+#define PIN_LED_RING -1
+#endif
+
 #if PIN_LED_STICK >= 0
 
 namespace leds {
@@ -19,7 +23,7 @@ rmt_data_t bits[ledbar::COUNT * 24];
 ledbar::State state;
 uint32_t renewed = 0, last_draw = 0;
 ledbar::Rgb shown[ledbar::COUNT];
-bool ok = false, drawn_once = false;
+bool ok = false, drawn_once = false, ring_ok = false;
 
 void send(const ledbar::Rgb* c) {
     size_t i = 0;
@@ -36,6 +40,9 @@ void send(const ledbar::Rgb* c) {
             }
     }
     rmtWrite(PIN_LED_STICK, bits, i, RMT_WAIT_FOR_EVER);
+#if PIN_LED_RING >= 0
+    if (ring_ok) rmtWrite(PIN_LED_RING, bits, i, RMT_WAIT_FOR_EVER);
+#endif
 }
 
 }  // namespace
@@ -47,6 +54,9 @@ void say() {
 
 void begin() {
     ok = rmtInit(PIN_LED_STICK, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, RMT_HZ);
+#if PIN_LED_RING >= 0
+    ring_ok = rmtInit(PIN_LED_RING, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, RMT_HZ);
+#endif
     say();
     if (ok) {
         // A moment of the whole stick at the cap, then dark: it is wired.

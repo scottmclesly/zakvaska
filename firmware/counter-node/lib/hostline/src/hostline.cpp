@@ -82,4 +82,24 @@ Sticker parse_sticker(const std::string& line, size_t max_len, bool& ours) {
     return out;
 }
 
+std::string parse_taplink(const std::string& line, size_t max_len, bool& ours) {
+    ours = line.compare(0, 8, "taplink ") == 0;
+    if (!ours || line.size() >= max_len) return {};
+    const size_t last_space = line.rfind(' ');
+    if (last_space <= 8 || line.size() - last_space - 1 != 2) return {};
+    const int sum_hi = hex_digit(line[last_space + 1]), sum_lo = hex_digit(line[last_space + 2]);
+    if (sum_hi < 0 || sum_lo < 0) return {};
+    const std::string url = line.substr(8, last_space - 8);
+    if (url.size() > TAPLINK_MAX) return {};
+    uint8_t total = 0;
+    for (const char c : url) {
+        if (c <= 0x20 || c >= 0x7F) return {};
+        total = static_cast<uint8_t>(total + static_cast<uint8_t>(c));
+    }
+    if (total != static_cast<uint8_t>(sum_hi << 4 | sum_lo)) return {};
+    if (url.compare(0, 7, "http://") != 0 && url.compare(0, 8, "https://") != 0) return {};
+    if (url.size() < 4 || url.compare(url.size() - 4, 4, "/tap") != 0) return {};
+    return url;
+}
+
 }  // namespace hostline
