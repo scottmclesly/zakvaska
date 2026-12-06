@@ -27,6 +27,13 @@ STEPS: dict[str, tuple[str, str]] = {
     "saved": ("Saved", "{jar} is fed. The clock has started again."),
 }
 
+#: Said first when a jar's tag, with the jar on the scale, started its feed:
+#: which way it is being fed, and what on the scale made it so.
+OPENING: dict[str, str] = {
+    "same": "{jar}, with {have} of starter in it. Feeding it in this jar.",
+    "clean": "{jar} is empty. Feeding into it as a clean jar.",
+}
+
 #: What the big number is, under it.
 BIG_LABELS: dict[str, str] = {
     "clear": "on the scale",

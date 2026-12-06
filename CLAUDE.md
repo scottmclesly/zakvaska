@@ -208,8 +208,14 @@ Three things to hold to:
   with a tag (`Jar.nfc_uid`) answers for itself: the node's NFC reader
   reports tags through the bridge to `POST /api/sensors/tag`, held in
   memory like the weight (`jar_ident.reader`) and never stored. A known
-  jar is marked on the picker; it never starts a feed, because the way to
-  feed is a person's choice.
+  jar is marked on the picker. **A jar's tag read with that jar at rest
+  on the scale starts its feed** (`station.start_by_tag`, Scott,
+  2026-12-06): the weight against the jar's empty weight decides the way
+  (`station.judge`: within `EMPTY_BAND_G` is empty, so CLEAN; more is
+  starter, so SAME; lighter than the jar starts nothing, as does a jar
+  never weighed empty). The first card says which, aloud and on screen
+  (`opening`), and stays `OPENING_S` so it is heard. One tap, one feed;
+  never over a feed under way. Open pages go to it (`tag_starts`).
 
 **Ingredients and their tags.** A tag is a jar's (`Jar.nfc_uid`: which
 starter) or an ingredient's (`Ingredient.nfc_uid`: what is in a container),

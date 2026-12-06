@@ -405,6 +405,18 @@
   text-wrap: balance;
 }
 .st-banner-lead:empty { display: none; }
+/* A feed its jar's tag started: which way, said over the first card. */
+.st-banner-opening {
+  max-width: 34ch;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--radius, 0.75rem);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: clamp(var(--text-md, 1.1rem), 3.4vmin, 2rem);
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.st-banner-opening[hidden] { display: none; }
 .st-banner-go {
   position: absolute;
   bottom: max(var(--s-3), env(safe-area-inset-bottom));

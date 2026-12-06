@@ -7,6 +7,23 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.14.0] - 2026-12-06
+
+A jar put on the scale starts its own feed.
+
+### Added
+
+- **Put the jar on the scale, and its feed starts.** When the reader reads
+  a jar's tag and that jar settles on the scale, the feed begins by itself,
+  with no picking. The scale decides the way: a jar with starter in it is
+  fed in that jar, from the discard; a jar that weighs what it weighs empty
+  is fed as a clean jar, with the starter spooned in. The first card says
+  which, out loud and on screen ("Old Rye, with 180 g of starter in it.
+  Feeding it in this jar."), and stays long enough to be heard. Cancel is
+  still there if it chose wrong. A jar that was never weighed empty, or
+  reads lighter than it does empty, starts nothing. Any open page goes to
+  the feed.
+
 ## [1.13.0] - 2026-12-06
 
 The counter node grows three things for the weigh station: a tag a phone can

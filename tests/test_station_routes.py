@@ -117,6 +117,7 @@ def _fresh_station():
     station.cancel()
     scale_live.hub.reset()
     jar_ident.reader.reset()
+    station._tag_seq_used = None  # the reader's tap count starts again with it
     ingredient_service.mark_changed()
     yield
     station.cancel()
@@ -1622,3 +1623,86 @@ class TestSeenFromAcrossTheCounter:
         feed = station.current()
         feed.step = station.Step.FLOUR
         assert counter.view()["look"]["colour"] == "#123456"
+
+
+class TestAJarOnTheScaleStartsItsOwnFeed:
+    """A jar's tag read with that jar standing on the scale starts its feed:
+    starter in it is fed in the jar, an empty jar is fed as a clean one."""
+
+    UID = "04aa11bb22cc33"
+
+    @pytest.fixture
+    def tagged(self, session, jar) -> Jar:
+        jar_ident.assign(session, jar, self.UID)
+        session.commit()
+        return jar
+
+    def put_on_and_read(self, counter: Counter, grams: float) -> None:
+        counter.scale.put(grams)
+        counter.client.post("/api/sensors/tag", json={"uid": self.UID})
+        counter.run(3.0)
+
+    def test_starter_in_it_is_fed_in_the_same_jar(self, client, counter, tagged):
+        before = client.get("/api/station/tap").json()["feed"]
+        self.put_on_and_read(counter, EMPTY + 180.0)
+        view = counter.view()
+        assert view["mode"] == station.SAME and view["step"] == "discard" and view["phase"] == "banner"
+        opening = "Old Rye, with 180 g of starter in it. Feeding it in this jar."
+        assert view["banner"]["opening"] == opening
+        assert view["banner"]["say"].startswith("Old Rye, with 180 grams of starter in it.")
+        assert client.get("/api/station/tap").json()["feed"] == before + 1
+        # The card holds long enough to be heard, then the discard goes on as ever.
+        counter.run(2.0)
+        assert counter.view()["phase"] == "banner"
+        counter.until("discard")
+        assert counter.view()["banner"]["opening"] is None
+        counter.scale.lift()
+        counter.run(2.0)
+        counter.scale.put(EMPTY + 30.0)
+        counter.until("water")
+        assert station.current().starter_g == pytest.approx(30.0, abs=0.5)
+        assert station.current().log["identified_by"] == "tag"
+
+    def test_an_empty_jar_is_fed_as_a_clean_one(self, counter, tagged):
+        self.put_on_and_read(counter, EMPTY + 3.0)
+        view = counter.view()
+        assert view["mode"] == station.CLEAN and view["step"] == "starter"
+        assert view["banner"]["opening"] == "Old Rye is empty. Feeding into it as a clean jar."
+        assert station.current().empty_g == pytest.approx(EMPTY + 3.0)
+
+    def test_the_tag_read_before_the_jar_settles_still_starts_it(self, counter, tagged):
+        counter.client.post("/api/sensors/tag", json={"uid": self.UID})
+        counter.run(2.0)
+        assert station.current() is None          # nothing on the scale yet
+        counter.scale.put(EMPTY + 120.0, over=2.0)
+        counter.run(4.0)
+        assert counter.view()["mode"] == station.SAME
+
+    @pytest.mark.parametrize("grams", [EMPTY - 40.0, 5.0])
+    def test_lighter_than_the_jar_or_nothing_on_the_scale_starts_nothing(self, counter, tagged, grams):
+        self.put_on_and_read(counter, grams)
+        assert station.current() is None
+
+    def test_a_jar_never_weighed_empty_starts_nothing(self, session, counter, tagged):
+        tagged.empty_g = None
+        session.commit()
+        self.put_on_and_read(counter, 600.0)
+        assert station.current() is None
+
+    def test_one_tap_one_feed_and_never_over_one_under_way(self, client, counter, tagged):
+        self.put_on_and_read(counter, EMPTY + 180.0)
+        first = station.current()
+        client.post("/station/cancel")
+        counter.run(3.0)                          # the same tag, still there
+        assert station.current() is None
+        client.post("/api/sensors/tag", json={"uid": self.UID, "present": False})
+        counter.run(0.4)
+        self.put_on_and_read(counter, EMPTY + 180.0)   # lifted and put back: a new tap
+        assert station.current() is not None and station.current() is not first
+        again = station.current()
+        self.put_on_and_read(counter, EMPTY + 180.0)
+        assert station.current() is again
+
+    def test_the_picker_goes_to_it(self, client, counter, tagged):
+        self.put_on_and_read(counter, EMPTY + 180.0)
+        assert client.get("/station", follow_redirects=False).headers["location"] == "/station/feed"

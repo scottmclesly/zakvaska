@@ -21,6 +21,13 @@ How the weights are worked out:
   scale's screen. The wrong one stops the step until the right one is tapped
   or "Use it anyway" is pressed, which is written down. No tap at all still
   works, and the feed is marked unverified.
+- **A jar's tag read with the jar on the scale starts its feed**
+  (`start_by_tag`): no picking. Once the jar is still, its weight is set
+  against its recorded empty weight (`judge`). Starter in it: fed in this
+  jar, from the discard. Empty: fed into it as a clean jar, from the
+  starter spooned in. The first card says which, aloud (`opening`), and
+  holds a little longer so it is heard. A jar never weighed empty, lighter
+  than it weighs empty, or not one that is fed, starts nothing.
 - **Which jar** is checked the same way, the whole feed long: another jar's
   tag tapped, during the feed or in the minute before it was started, stops
   everything, loudly. A tap is a moment, so the stop stays after the tag
@@ -118,6 +125,19 @@ CALL_EVERY_S = 20.0
 #: A jar tapped this long before a feed for another jar was started is
 #: still the jar in the baker's hand.
 JAR_TAP_S = 60.0
+
+#: A jar's tag read with the jar on the scale starts its feed if the jar
+#: comes to rest within this of the tag being read (`start_by_tag`).
+TAG_START_S = 20.0
+#: Within this of the jar's recorded empty weight, the jar on the scale is
+#: empty: a clean-jar feed. More is starter: fed in the jar.
+EMPTY_BAND_G = 8.0
+#: Lighter than its empty weight by more than this is not that jar (or not
+#: all of it): nothing is started.
+TOO_LIGHT_G = 15.0
+#: The first card of a feed started by a tag stays at least this long, so
+#: what was chosen is heard through before anything moves.
+OPENING_S = 6.0
 
 #: The two ways to feed. SAME: discard from the jar until what is kept is
 #: left. CLEAN: spoon what is kept into a fresh jar.
@@ -411,6 +431,9 @@ class Session:
         self._colours = colours or {}
         self.banner_s = min(max(banner_s, BANNER_MIN_S), BANNER_MAX_S)
 
+        #: Said on the first card of a feed its tag started: which way, and why.
+        self.opening: dict[str, Any] | None = None
+        self._opening_banner: int | None = None
         self.step = Step.CLEAR
         # The first step's card is up as the feed starts.
         self.phase = Phase.BANNER
@@ -481,6 +504,31 @@ class Session:
             elif self.step is not Step.SAVED:
                 self.other_jar = {"id": tag.jar_id, "name": tag.jar_name, "uid": tag.uid}
                 self._held_since = None
+
+    def begin_on_scale(self, g: float) -> None:
+        """The jar is already standing on the scale, at `g`: the clear and
+        jar-on steps are done. Into a clean jar it is the clean jar, empty;
+        in the same jar what is in it is starter to discard down from."""
+        with self._lock:
+            self.log["started"] = "tag_on_scale"
+            if self.mode == CLEAN:
+                self.opening = {"mode": CLEAN, "jar_g": round(g, 1)}
+                self._take_clean_jar(g)
+            else:
+                contents = max(0.0, g - (self.empty_g or 0.0))
+                self.opening = {"mode": SAME, "contents_g": round(contents, 1)}
+                self.log["readings"]["jar_on"] = round(g - self._offset, 1)
+                self._started_contents = contents
+                self._go(Step.DISCARD)
+            self._opening_banner = self.banners
+
+    def _opening_card(self) -> bool:
+        """The opening is on the card that is up now."""
+        return (
+            self.opening is not None
+            and self._opening_banner == self.banners
+            and self.phase is Phase.BANNER
+        )
 
     def _take(self, r: Reading) -> None:
         if self.step is Step.SAVED:
@@ -600,11 +648,12 @@ class Session:
         and a card to its step once the scale is still."""
         if self.phase is Phase.DONE and now - self._phase_at >= DONE_S:
             self._enter(Phase.BANNER if self.step in _BANNER_STEPS else Phase.MEASURE, now)
+        hold = max(self.banner_s, OPENING_S) if self._opening_card() else self.banner_s
         if (
             self.phase is Phase.BANNER
             and self.other_jar is None
             and settled
-            and now - self._phase_at >= self.banner_s
+            and now - self._phase_at >= hold
         ):
             self._enter(Phase.MEASURE, now)
 
@@ -1344,8 +1393,19 @@ class Session:
             say = f"Next, {look['name']}: {say_weight(amount)}."
         if self.step is Step.FLOUR and len(self.flours) > 1:
             part = words.NOTES["wide_flour"].format(n=self.flour_index + 1, of=len(self.flours))
+        opening = self.opening_text(weigh) if self._opening_card() else None
+        if opening:
+            say = f"{say_weight(opening)} {say}"
         return {"name": look["name"], "amount": amount, "lead": lead, "say": say,
-                "art": self.step.value, "part": part}
+                "art": self.step.value, "part": part, "opening": opening}
+
+    def opening_text(self, weigh: Callable[[float], str]) -> str | None:
+        """Which way this feed was started, and why, in words."""
+        if self.opening is None:
+            return None
+        if self.opening["mode"] == CLEAN:
+            return words.OPENING["clean"].format(jar=self.jar_name)
+        return words.OPENING["same"].format(jar=self.jar_name, have=weigh(self.opening["contents_g"]))
 
     def _finished_view(self, weigh: Callable[[float], str]) -> dict[str, Any] | None:
         done = self.finished
@@ -1432,8 +1492,11 @@ def start(
     hub: Hub | None = None,
     mode: str = SAME,
     identified_by: str = "hand",
+    on_scale: float | None = None,
 ) -> Session:
-    """Begin a feed for `jar`, replacing any that was under way."""
+    """Begin a feed for `jar`, replacing any that was under way. `on_scale`
+    is the jar already standing on the scale at that weight (a feed started
+    by its tag): the first two steps are done."""
     global _active
     hub = hub or scale_live.hub
     if mode not in (SAME, CLEAN):
@@ -1465,6 +1528,8 @@ def start(
         colours=colours,
         banner_s=banner_seconds(db),
     )
+    if on_scale is not None:
+        session.begin_on_scale(on_scale)
     with _guard:
         _drop()
         _active = session
@@ -1473,6 +1538,54 @@ def start(
     live = hub.live()
     if live.reading is not None:
         session.on_reading(live.reading)
+    return session
+
+
+def judge(empty_g: float, g: float) -> str | None:
+    """The way to feed a jar standing on the scale at `g`, by its empty
+    weight: CLEAN when it is empty, SAME when starter is in it, None when it
+    reads lighter than the jar itself does."""
+    contents = g - empty_g
+    if contents < -TOO_LIGHT_G:
+        return None
+    return CLEAN if contents <= EMPTY_BAND_G else SAME
+
+
+#: The reader's tap count last used to start a feed: one tap, one feed.
+_tag_seq_used: int | None = None
+#: How many feeds a tag has started: the open pages go to the feed when it
+#: moves (GET /api/station/tap).
+tag_starts = 0
+
+
+def start_by_tag(db: DbSession, hub: Hub | None = None) -> Session | None:
+    """Start the feed of the jar whose tag was just read, if that jar is now
+    at rest on the scale and nothing is being fed. Called with each live
+    reading and each tag. Nearly always does nothing; at most once a tap."""
+    global _tag_seq_used, tag_starts
+    from app.services import jar_ident
+
+    hub = hub or scale_live.hub
+    if current() is not None:
+        return None
+    seq, _ = jar_ident.reader.tapped()
+    if seq == _tag_seq_used:
+        return None
+    tag = jar_ident.reader.recent_tap(TAG_START_S)
+    if tag is None or tag.jar_id is None:
+        return None
+    reading = hub.live().reading
+    if reading is None or not reading.settled(hub.now()) or reading.g < MIN_JAR_G:
+        return None  # not on the scale yet, or still moving: asked again with the next reading
+    _tag_seq_used = seq
+    jar = jar_service.get_jar(db, tag.jar_id)
+    if jar is None or jar.archived or not jar.state.wants_feeding or jar.empty_weight_g is None:
+        return None
+    mode = judge(jar.empty_weight_g, reading.g)
+    if mode is None:
+        return None
+    session = start(db, jar, hub=hub, mode=mode, identified_by="tag", on_scale=reading.g)
+    tag_starts += 1
     return session
 
 

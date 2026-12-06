@@ -932,7 +932,7 @@ class TestTheUpNextCard:
         rig.until(session, Step.DISCARD, phase=Phase.BANNER)
         assert session.view(grams)["banner"] == {
             "name": "Discard", "amount": "keep 30 g", "lead": "Take starter out until 30 g is left.",
-            "say": "Next, Discard, keeping 30 grams.", "art": "discard", "part": None,
+            "say": "Next, Discard, keeping 30 grams.", "art": "discard", "part": None, "opening": None,
         }
         rig.run(2.0)
         rig.scale.put(EMPTY + 120.0, over=4.0)   # the jar in a hand, spooning, past 3 s
@@ -1182,3 +1182,20 @@ class TestFlourStraightAfterTheMix:
         rig.scale.add(100.0, over=2.0)
         rig.until(session, Step.STIR)
         assert session.flour_g == [100.0]
+
+
+class TestWhichWayByWeight:
+    @pytest.mark.parametrize(
+        "g, way",
+        [
+            (EMPTY, station.CLEAN),            # exactly empty
+            (EMPTY + 8.0, station.CLEAN),      # a smear left in: still empty
+            (EMPTY - 6.0, station.CLEAN),      # the scale or the jar a little off
+            (EMPTY + 8.5, station.SAME),       # starter in it
+            (EMPTY + 250.0, station.SAME),
+            (EMPTY - 15.0, station.CLEAN),
+            (EMPTY - 15.5, None),              # lighter than the jar itself: not it
+        ],
+    )
+    def test_against_the_jars_empty_weight(self, g, way):
+        assert station.judge(EMPTY, g) == way
