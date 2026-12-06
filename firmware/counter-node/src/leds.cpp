@@ -10,6 +10,9 @@
 #ifndef PIN_LED_RING
 #define PIN_LED_RING -1
 #endif
+#ifndef PIN_LED_RING_COUNT
+#define PIN_LED_RING_COUNT 20
+#endif
 
 #if PIN_LED_STICK >= 0
 
@@ -19,16 +22,21 @@ namespace {
 // WS2813 at 800 kHz, timed with the RMT at 10 MHz (100 ns a tick):
 // a 0 is 0.3 us high then 0.9 us low, a 1 is 0.8 us high then 0.4 us low.
 constexpr uint32_t RMT_HZ = 10000000;
-rmt_data_t bits[ledbar::COUNT * 24];
+// The ring is longer than the stick: each of the bar's ten LEDs is drawn on
+// PIN_LED_RING_COUNT / 10 of the ring's, in order, so the same bar goes
+// round it.
+constexpr int RING = PIN_LED_RING >= 0 ? PIN_LED_RING_COUNT : 0;
+rmt_data_t bits[(ledbar::COUNT > RING ? ledbar::COUNT : RING) * 24];
 ledbar::State state;
 uint32_t renewed = 0, last_draw = 0;
 ledbar::Rgb shown[ledbar::COUNT];
 bool ok = false, drawn_once = false, ring_ok = false;
 
-void send(const ledbar::Rgb* c) {
+void write(int pin, const ledbar::Rgb* c, int leds) {
     size_t i = 0;
-    for (int led = 0; led < ledbar::COUNT; led++) {
-        const uint8_t grb[3] = {c[led].g, c[led].r, c[led].b};
+    for (int led = 0; led < leds; led++) {
+        const ledbar::Rgb& px = c[led * ledbar::COUNT / leds];
+        const uint8_t grb[3] = {px.g, px.r, px.b};
         for (uint8_t byte : grb)
             for (int bit = 7; bit >= 0; bit--) {
                 const bool one = byte & (1 << bit);
@@ -39,9 +47,13 @@ void send(const ledbar::Rgb* c) {
                 i++;
             }
     }
-    rmtWrite(PIN_LED_STICK, bits, i, RMT_WAIT_FOR_EVER);
+    rmtWrite(pin, bits, i, RMT_WAIT_FOR_EVER);
+}
+
+void send(const ledbar::Rgb* c) {
+    write(PIN_LED_STICK, c, ledbar::COUNT);
 #if PIN_LED_RING >= 0
-    if (ring_ok) rmtWrite(PIN_LED_RING, bits, i, RMT_WAIT_FOR_EVER);
+    if (ring_ok) write(PIN_LED_RING, c, RING);
 #endif
 }
 
