@@ -17,11 +17,15 @@ pour begins. The node slides from one value to the next (firmware
 one movement. A discard counts down to what is
 kept in the same way, and taking out too much is red, as the page colours it.
 
-Away from a feed: a slow amber pulse while any jar is due for a feed, else
-dark. The bar can be switched off in Settings (`led_bar`); then it is dark
+Away from a feed: a slow pulse while any jar is due for a feed, else dark.
+The pulse breathes in each due jar's lid colour (`Jar.cap_color`), one
+breath each in turn, most overdue first (`due_colours`); a jar with no lid
+colour is amber. A lid colour is made as bright as it can be first
+(`led_colour`): the presets are muted for a screen, and a near-black lid is
+shown white, since an LED cannot show black. The bar can be switched off in Settings (`led_bar`); then it is dark
 always.
 
-What reaches the node is one host line (`led off`, `led pulse`,
+What reaches the node is one host line (`led off`, `led pulse [rrggbb ...]`,
 `led bar <0..100> <a|g|r>`), the same through the Wi-Fi answer and the
 bridge's. It is sent when it changes and again every few seconds, because the
 node lets a line that is not renewed go dark (firmware `LED_STALE_MS`), and
@@ -54,6 +58,10 @@ DUE_EVERY_S = 30.0
 
 OFF, PULSE = "led off", "led pulse"
 AMBER, GREEN, RED = "a", "g", "r"
+#: The pulse for a jar with no lid colour.
+AMBER_HEX = "ff6e00"
+#: How many colours one pulse line carries (firmware `PULSE_COLOURS`).
+PULSE_COLOURS = 4
 
 
 def enabled(session: DbSession) -> bool:
@@ -93,25 +101,50 @@ def bar_line(pour: Pour) -> str:
     return f"led bar {tenths(pour.togo_g, pour.span_g)} {AMBER}"
 
 
-def line_for(pour: Pour | None, *, feeding: bool, jar_due: bool, on: bool = True) -> str:
-    """The one line for the stick now."""
+def led_colour(cap: str | None) -> str:
+    """A lid colour ("#rrggbb") as the pulse shows it: lowercase hex,
+    brightened until its strongest channel is full. None, or one that cannot
+    be read, is amber; a near-black lid is white."""
+    try:
+        value = (cap or "").strip().lstrip("#")
+        r, g, b = (int(value[i:i + 2], 16) for i in (0, 2, 4)) if len(value) == 6 else (None,) * 3
+    except ValueError:
+        r = g = b = None
+    if r is None:
+        return AMBER_HEX
+    top = max(r, g, b)
+    if top < 48:
+        return "ffffff"
+    return "".join(f"{round(c * 255 / top):02x}" for c in (r, g, b))
+
+
+def pulse_line(colours: list[str]) -> str:
+    return " ".join([PULSE, *colours[:PULSE_COLOURS]])
+
+
+def line_for(pour: Pour | None, *, feeding: bool, due: list[str], on: bool = True) -> str:
+    """The one line for the stick now. `due`: the due jars' pulse colours."""
     if not on:
         return OFF
     if pour is not None:
         return bar_line(pour)
     if feeding:
         return OFF  # a step with nothing to pour: the page has the words
-    return PULSE if jar_due else OFF
+    return pulse_line(due) if due else OFF
 
 
-def any_jar_due(session: DbSession, now: datetime) -> bool:
-    """A jar on the counter whose feed is due: active, not resting, overdue."""
+def due_colours(session: DbSession, now: datetime) -> list[str]:
+    """The pulse colour of each jar on the counter whose feed is due
+    (active, not resting, overdue), most overdue first, each colour once."""
     from app.services import jars as jar_service
 
-    return any(
-        card.status.is_overdue and card.jar.state is JarState.ACTIVE
-        for card in jar_service.dashboard(session, now)
-    )
+    colours: list[str] = []
+    for card in jar_service.dashboard(session, now):
+        if card.status.is_overdue and card.jar.state is JarState.ACTIVE:
+            colour = led_colour(card.jar.cap_color)
+            if colour not in colours:
+                colours.append(colour)
+    return colours
 
 
 class Feed:
@@ -126,7 +159,7 @@ class Feed:
         with self._lock:
             self._sent: str | None = None
             self._sent_at = 0.0
-            self._due: bool | None = None
+            self._due: list[str] | None = None
             self._due_at = 0.0
             self._stick = False
             self._held: str | None = None
@@ -139,12 +172,12 @@ class Feed:
             if not ready:
                 self._sent = None
 
-    def _jar_due(self, session: DbSession) -> bool:
+    def _jars_due(self, session: DbSession) -> list[str]:
         now = self._clock()
         with self._lock:
             if self._due is not None and now - self._due_at < DUE_EVERY_S:
                 return self._due
-        due = any_jar_due(session, utcnow())
+        due = due_colours(session, utcnow())
         with self._lock:
             self._due, self._due_at = due, now
         return due
@@ -164,7 +197,7 @@ class Feed:
                 self._held = bar_line(pour)
             elif self._held is not None:
                 return self._held  # held up, or between steps: keep what was shown
-        return line_for(pour, feeding=feeding, jar_due=False if feeding else self._jar_due(session))
+        return line_for(pour, feeding=feeding, due=[] if feeding else self._jars_due(session))
 
     def take(self, session: DbSession) -> list[str]:
         """The line to send with this answer, if one is due: [] or [line]."""

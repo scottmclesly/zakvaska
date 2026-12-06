@@ -311,6 +311,8 @@ SEND = re.compile(r"^send (4440|4444) [0-9a-f]{0,1400} [0-9a-f]{2}$")
 #: The LED stick's bar. The node checks it again (lib/ledbar); it is not
 #: for the scale.
 LED_BAR = re.compile(r"^led bar (100|[1-9]?[0-9]) [agr]$")
+#: The due-jar pulse: up to four lid colours, as lowercase hex.
+LED_PULSE = re.compile(r"^led pulse( [0-9a-f]{6}){1,4}$")
 DEVICE_LINES = ("sticker", "taptag", "i2c", "leds")
 #: A long line is written in pieces with a pause between, and lines are
 #: spaced apart: the board's USB buffer is small and it is busy with the scale.
@@ -328,7 +330,7 @@ def write_line(write, command: str, sleep=time.sleep) -> None:
 
 def allowed(command: object) -> bool:
     return isinstance(command, str) and (
-        command in COMMANDS or any(p.match(command) for p in (SEND, LED_BAR))
+        command in COMMANDS or any(p.match(command) for p in (SEND, LED_BAR, LED_PULSE))
     )
 
 

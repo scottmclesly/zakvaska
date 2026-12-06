@@ -324,6 +324,9 @@ Lines the node says, on the same route as the rest:
     {"type":"leds","state":"ready","count":10,"ts":..}                     or none, failed
     {"type":"sticker","uid":"04a1b2c3d4e5f6","ok":true,"bytes":96,"ts":..} or ok false with why
 
+`led pulse` carries up to four colours as lowercase hex, one breath each in
+turn (bare, it is amber): the due jars' lids, brightened by the app.
+
 `leds` is said again when the route turns to Wi-Fi and once a minute; the
 app sends the stick nothing until it has heard `ready`. A bridge passes the
 device lines to `/api/sensors/scale/live` as `{"line": {...}}`.
@@ -331,7 +334,7 @@ device lines to `/api/sensors/scale/live` as `{"line": {...}}`.
 Host lines for the node itself (in `commands`, through the bridge's
 `allowed()` too), never passed to the scale:
 
-    led off | led pulse | led bar <0..100> <a|g|r>
+    led off | led pulse [<rrggbb> ...] | led bar <0..100> <a|g|r>
     sticker <14 hex UID> <https link> <2 hex: the link's byte sum>
 
 **The tap tag's link** is the node's own business: `http://<host>:<port>/tap`

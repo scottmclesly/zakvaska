@@ -232,11 +232,14 @@ class TestCommandsForTheScalesScreen:
         assert not bridge.allowed(command)
 
     def test_the_led_stick_passes(self):
-        for line in ("led off", "led pulse", "led bar 0 a", "led bar 57 a", "led bar 100 g", "led bar 100 r"):
+        for line in ("led off", "led pulse", "led bar 0 a", "led bar 57 a", "led bar 100 g", "led bar 100 r",
+                     "led pulse 4bb2ff", "led pulse ff4c39 4bb2ff ff6e00 ffffff"):
             assert bridge.allowed(line), line
 
     @pytest.mark.parametrize("command", [
         "led bar 101 a", "led bar 50 x", "led on", "led bar 50 a\ntare",
+        "led pulse FF0000", "led pulse ff000", "led pulse ff0000 ", "led pulse ff0000\ntare",
+        "led pulse 111111 222222 333333 444444 555555",
         "sticker 04a1b2c3d4e5f6 https://x.io/loaf/#n=Rye 5f",   # not until the app writes stickers
     ])
     def test_and_nothing_like_them(self, command):

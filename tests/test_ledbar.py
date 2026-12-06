@@ -42,12 +42,54 @@ class TestTheMapping:
 
 class TestTheLine:
     def test_off_switch_wins(self):
-        assert ledbar.line_for(Pour(5, 100, "under"), feeding=True, jar_due=True, on=False) == "led off"
+        assert ledbar.line_for(Pour(5, 100, "under"), feeding=True, due=["ff0000"], on=False) == "led off"
 
     def test_pulse_only_between_feeds_and_only_when_a_jar_is_due(self):
-        assert ledbar.line_for(None, feeding=False, jar_due=True) == "led pulse"
-        assert ledbar.line_for(None, feeding=False, jar_due=False) == "led off"
-        assert ledbar.line_for(None, feeding=True, jar_due=True) == "led off"
+        assert ledbar.line_for(None, feeding=False, due=["ff0000"]) == "led pulse ff0000"
+        assert ledbar.line_for(None, feeding=False, due=[]) == "led off"
+        assert ledbar.line_for(None, feeding=True, due=["ff0000"]) == "led off"
+
+    def test_a_line_carries_four_colours_at_most(self):
+        line = ledbar.pulse_line([f"{i}{i}0000" for i in range(6)])
+        assert line == "led pulse 000000 110000 220000 330000"
+
+
+class TestTheJarsColours:
+    @pytest.mark.parametrize(
+        "cap, shown",
+        [
+            ("#2f6f9f", "4bb2ff"),   # the blue lid, as bright as it goes
+            ("#C0392B", "ff4c39"),   # upper case is read
+            ("#ffffff", "ffffff"),
+            ("#23252a", "ffffff"),   # the black lid: white, an LED shows no black
+            ("#8c8984", "fffaf0"),   # the grey one, near white too
+            (None, "ff6e00"),        # no lid colour: amber
+            ("teal", "ff6e00"),      # unreadable: amber
+            ("#12345", "ff6e00"),
+        ],
+    )
+    def test_a_lid_as_the_pulse_shows_it(self, cap, shown):
+        assert ledbar.led_colour(cap) == shown
+
+    def test_each_due_jar_in_its_own_colour_most_overdue_first(self, session):
+        from datetime import timedelta
+
+        from app.models.base import utcnow
+        from app.models.enums import JarOrigin, JarState
+        from app.services import jars as jar_service
+
+        now = utcnow()
+        blue = jar_service.create_jar(session, name="Blue", origin=JarOrigin.HOMEMADE, cap_color="#2f6f9f")
+        red = jar_service.create_jar(session, name="Red", origin=JarOrigin.HOMEMADE, cap_color="#c0392b")
+        plain = jar_service.create_jar(session, name="Plain", origin=JarOrigin.HOMEMADE)
+        resting = jar_service.create_jar(session, name="Dormant", origin=JarOrigin.HOMEMADE, cap_color="#4a8f5b")
+        twin = jar_service.create_jar(session, name="Twin", origin=JarOrigin.HOMEMADE, cap_color="#2f6f9f")
+        hours = {blue: 30, red: 40, plain: 20, resting: 50, twin: 25}
+        for jar, h in hours.items():
+            jar_service.log_feeding(session, jar, fed_at=now - timedelta(hours=h), starter_g=50, flour_g=50, water_g=50)
+        resting.state = JarState.DORMANT
+        session.commit()
+        assert ledbar.due_colours(session, now) == ["ff4c39", "4bb2ff", "ff6e00"]
 
 
 class TestFromAFeed:

@@ -23,7 +23,8 @@ Counter node firmware 0.6.0.
 - **The LED stick.** During a guided feed, ten lights fill as you pour: the
   first five up to 10 g short of the target, the last five 2 g each. Green
   on target, red over. Between feeds they breathe slowly while a jar is
-  due. It can be switched off in Settings, next to the station's card time.
+  due, in that jar's lid colour (amber for a jar with none), taking turns
+  when more than one is due. It can be switched off in Settings, next to the station's card time.
 
 ## [1.12.5] - 2026-12-04
 
