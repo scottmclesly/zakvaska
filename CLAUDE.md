@@ -389,7 +389,8 @@ choose: the counter node and the box node have the same USB id.
   An unpaired phone may reach `/tap` and `/tap/pair` and nothing else, and
   only **asks**: a person allows it at Settings → Devices (in memory, five
   minutes, three at most). A tap is never consent by itself.
-- **Gift stickers** (`services/gift.py`, `site/loaf/`, GitHub Pages): the
+- **Gift stickers** (`services/gift.py`, `site/loaf/`, on Netlify as
+  `zakvaska-loaf`, published by hand with `scripts/deploy_loaf_site.py`): the
   loaf's day, name and flours travel after the `#` of the link and nowhere
   else; nothing personal, no server. Never written to a jar's or a supply's
   tag, never to a fob (four-byte UID, SAK 08), only an NTAG215 whose CC says

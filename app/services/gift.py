@@ -1,14 +1,15 @@
 """Gift loaf stickers: a link to a page about the loaf, on an NTAG215.
 
 A loaf given away carries a sticker. A phone held to it opens a static page
-kept in this repository (`site/loaf/`, published by GitHub Pages), and
+kept in this repository (`site/loaf/`, published to Netlify by
+`scripts/deploy_loaf_site.py`), and
 everything the page shows travels **in the link itself**, after the `#`:
 the day it was baked, the loaf's name, and its flours with their share.
-Nothing after a `#` is ever sent to a server, GitHub's included, so there is
+Nothing after a `#` is ever sent to a server, Netlify's included, so there is
 no server, no record of who opened it, and nothing personal in it: no
 names of people, no jars, no notebook address.
 
-    https://scottmclesly.github.io/zakvaska/loaf/#v=1&d=2026-12-05&n=Borodinsky&f=Whole%20rye~85.Bread%20flour~15
+    https://zakvaska-loaf.netlify.app/loaf/#v=1&d=2026-12-05&n=Borodinsky&f=Whole%20rye~85.Bread%20flour~15
 
 `f` is the flours as `name~percent`, joined by `.`; each name is
 percent-encoded, so a `.` or `~` in a name cannot be mistaken for one.
@@ -46,8 +47,10 @@ from app.models.bake import Bake
 from app.models.enums import IngredientRole
 from app.services import jar_ident
 
-#: Where the page is published (GitHub Pages, from `site/`).
-PAGE = "https://scottmclesly.github.io/zakvaska/loaf/"
+#: Where the page is published (Netlify, from `site/`). Until there is a
+#: domain of its own: a sticker already given away keeps the address it was
+#: written with, so a change here should leave this one answering.
+PAGE = "https://zakvaska-loaf.netlify.app/loaf/"
 #: The NDEF short record holds 255 bytes of payload: one for the prefix code,
 #: so 254 after `https://`.
 MAX_AFTER_SCHEME = 254
