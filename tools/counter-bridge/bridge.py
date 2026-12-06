@@ -308,13 +308,14 @@ def tag_payload(line: str) -> dict | None:
 #: food menu; 0x4444, the food shown), which the node checks again.
 COMMANDS = ("tare", "led off", "led pulse")
 SEND = re.compile(r"^send (4440|4444) [0-9a-f]{0,1400} [0-9a-f]{2}$")
-#: The LED stick's bar. The node checks it again (lib/ledbar); it is not
-#: for the scale.
+#: The LED stick's bar, and a gift sticker for one NTAG by its UID. The node
+#: checks each again (lib/ledbar, lib/hostline); these are not for the scale.
 LED_BAR = re.compile(r"^led bar (100|[1-9]?[0-9]) [agr]$")
 #: The due-jar pulse: up to four lid colours, as lowercase hex.
 LED_PULSE = re.compile(r"^led pulse( [0-9a-f]{6}){1,4}$")
 #: The tap tag's link, as the app works out where a phone reaches it.
 TAPLINK = re.compile(r"^taplink https?://[\x21-\x7e]{1,190}/tap [0-9a-f]{2}$")
+STICKER = re.compile(r"^sticker [0-9a-f]{14} https://[\x21-\x7e]{1,300} [0-9a-f]{2}$")
 DEVICE_LINES = ("sticker", "taptag", "i2c", "leds")
 #: A long line is written in pieces with a pause between, and lines are
 #: spaced apart: the board's USB buffer is small and it is busy with the scale.
@@ -332,7 +333,7 @@ def write_line(write, command: str, sleep=time.sleep) -> None:
 
 def allowed(command: object) -> bool:
     return isinstance(command, str) and (
-        command in COMMANDS or any(p.match(command) for p in (SEND, LED_BAR, LED_PULSE, TAPLINK))
+        command in COMMANDS or any(p.match(command) for p in (SEND, LED_BAR, LED_PULSE, TAPLINK, STICKER))
     )
 
 

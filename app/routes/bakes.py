@@ -22,6 +22,7 @@ from app.services import alerts as alert_service
 from app.services import bakes as bake_service
 from app.services import browse
 from app.services import followalong
+from app.services import gift
 from app.services import ingredients as ingredient_service
 from app.services import jars as jar_service
 from app.services import measures
@@ -31,7 +32,7 @@ from app.services import ribbon as ribbon_service
 from app.services import scaling
 from app.services import supplies
 from app.services.units import temp_to_celsius
-from app.templates_env import render
+from app.templates_env import render, templates
 
 router = APIRouter(prefix="/bakes")
 
@@ -377,9 +378,61 @@ def bake_detail(request: Request, ctx: Ctx, bake_id: int) -> HTMLResponse:
                 if bake.status.is_finished
                 else None
             ),
+            "sticker": _sticker_context(bake),
             **_follow_context(ctx, bake),
         },
     )
+
+
+# --- a gift sticker -------------------------------------------------------------
+
+
+def _sticker_context(bake) -> dict:
+    link = gift.link_for(bake)
+    flours = ", ".join(f"{name} {pct}%" for name, pct in gift.flours_of(bake))
+    day = (bake.finished_at or bake.started_at or bake.created_at)
+    summary = " · ".join(x for x in (bake.version.recipe.name, day.date().isoformat() if day else "", flours) if x)
+    return {
+        "job": gift.writer.job(bake.id),
+        "link": link,
+        "summary": summary,
+        "blocker": gift.writer.blocker(),
+    }
+
+
+def _sticker_part(request: Request, bake) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request=request, name="bakes/parts/sticker.html",
+        context={"bake": bake, "sticker": _sticker_context(bake)},
+    )
+
+
+@router.get("/{bake_id}/sticker", response_class=HTMLResponse)
+def sticker_status(request: Request, ctx: Ctx, bake_id: int) -> HTMLResponse:
+    return _sticker_part(request, _load(ctx, bake_id))
+
+
+@router.post("/{bake_id}/sticker")
+def sticker_start(request: Request, ctx: Ctx, bake_id: int):
+    """Wait for a blank sticker on the reader and write this loaf's link to
+    it (services/gift.py). An htmx press gets the panel back; a plain form
+    goes back to the page."""
+    bake = _load(ctx, bake_id)
+    gift.writer.start(bake)
+    if request.headers.get("HX-Request"):
+        return _sticker_part(request, bake)
+    return RedirectResponse(f"/bakes/{bake_id}#gift-sticker", status_code=303)
+
+
+@router.post("/{bake_id}/sticker/cancel")
+def sticker_cancel(request: Request, ctx: Ctx, bake_id: int):
+    bake = _load(ctx, bake_id)
+    job = gift.writer.job(bake_id)
+    if job is not None and job.state == gift.WAITING:
+        gift.writer.cancel()
+    if request.headers.get("HX-Request"):
+        return _sticker_part(request, bake)
+    return RedirectResponse(f"/bakes/{bake_id}#gift-sticker", status_code=303)
 
 
 @router.post("/{bake_id}/stages/{log_id}/start")

@@ -475,15 +475,15 @@ def _take(
 # --- the weigh station's own devices ------------------------------------------
 
 #: Lines about the node's devices other than the scale and the reader's tags.
-#: A `sticker` result is taken too, and passed over until stickers are written.
 DEVICE_LINES = frozenset({"i2c", "taptag", "leds", "sticker"})
 
 
 def take_device_line(session: Session, obj: dict[str, Any], mac: str | None = None) -> None:
-    """The tap tag checked or written, the LED stick. `mac` is the node's
-    when it came over Wi-Fi; a bridge's lines have none, and only whether
-    there is a stick and a tag matters from there."""
-    from app.services import ledbar, tap
+    """The tap tag checked or written, the LED stick, a gift sticker's
+    result. `mac` is the node's when it came over Wi-Fi; a bridge's lines
+    have none, and only the stick, the tag and the sticker's result matter
+    from there."""
+    from app.services import gift, ledbar, tap
 
     kind = obj.get("type")
     state = obj.get("state") if isinstance(obj.get("state"), str) else None
@@ -493,7 +493,9 @@ def take_device_line(session: Session, obj: dict[str, Any], mac: str | None = No
         tap.link_feed.tag(state in ("present", "partial"), fresh=True)
     elif kind == "taptag" and state in ("written", "same"):
         tap.link_feed.tag(True)
-    if mac is None:
+    if kind == "sticker":
+        gift.writer.result(obj)
+    elif mac is None:
         return
     elif kind == "i2c" and obj.get("device") == "st25dv64":
         registry.device_said(mac, taptag=(state or "")[:16] or None)
@@ -506,11 +508,14 @@ def take_device_line(session: Session, obj: dict[str, Any], mac: str | None = No
 
 def counter_commands(session: Session, hub: scale_live.Hub | None = None) -> list[str]:
     """Every host line waiting for the counter node: the scale's commands
-    (only while it is reading), the LED stick's line, and the tap tag's link."""
-    from app.services import ledbar, tap
+    (only while it is reading), the LED stick's line, the tap tag's link,
+    a gift sticker."""
+    from app.services import gift, ledbar, tap
 
     hub = hub or scale_live.hub
-    return hub.take_commands() + ledbar.feed.take(session) + tap.link_feed.take(session)
+    return (
+        hub.take_commands() + ledbar.feed.take(session) + tap.link_feed.take(session) + gift.writer.take_lines()
+    )
 
 
 # --- what the older endpoints do too -------------------------------------------

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>A loaf for you</title>
+<!--
+  The page a gift loaf's sticker opens. Static, and the same for every loaf:
+  what it shows is in the link, after the "#", which a browser never sends to
+  any server. Nothing is loaded from anywhere else and nothing is kept.
+
+    #v=1&d=2026-12-05&n=Borodinsky&f=Whole%20rye~85.Bread%20flour~15
+
+  Written by Zakvaska (app/services/gift.py), which holds the format.
+-->
+<style>
+  :root { --bg:#f6f1e7; --ink:#2b2118; --muted:#7a6a58; --crust:#8a5a2b; --crumb:#e7d3b0; --card:#fffaf1; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1d1814; --ink:#f1e6d6; --muted:#b3a18b; --crust:#d19a5e; --crumb:#4a3a2a; --card:#272019; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.5 Georgia, "Iowan Old Style", serif; }
+  main { max-width:30rem; margin:0 auto; padding:2.5rem 16px 3rem; }
+  svg.loaf { display:block; width:9rem; height:auto; margin:0 auto 1.25rem; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 .25rem; text-align:center; }
+  .when { text-align:center; color:var(--muted); margin:0 0 2rem; }
+  .card { background:var(--card); border-radius:14px; padding:1.25rem 1.25rem .75rem; box-shadow:0 1px 3px rgb(0 0 0 / .08); }
+  h2 { font:600 .8rem/1 system-ui, sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 1rem; }
+  .flour { margin:0 0 .9rem; }
+  .flour-row { display:flex; justify-content:space-between; gap:1rem; }
+  .bar { height:.5rem; border-radius:.25rem; background:var(--crumb); margin-top:.3rem; overflow:hidden; }
+  .bar span { display:block; height:100%; background:var(--crust); }
+  .pct { font-variant-numeric:tabular-nums; color:var(--muted); }
+  footer { margin-top:2rem; text-align:center; color:var(--muted); font:14px/1.4 system-ui, sans-serif; }
+  .empty { text-align:center; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <svg class="loaf" viewBox="0 0 120 80" aria-hidden="true">
+    <path d="M10 62 C10 30 35 14 60 14 C85 14 110 30 110 62 Z" fill="var(--crust)"/>
+    <rect x="10" y="60" width="100" height="10" rx="5" fill="var(--crust)"/>
+    <path d="M38 30 l10 14 M58 24 l10 16 M78 30 l10 14" stroke="var(--crumb)" stroke-width="4" stroke-linecap="round"/>
+  </svg>
+  <h1 id="name">A loaf for you</h1>
+  <p class="when" id="when">Baked at home</p>
+  <section class="card" id="flours" hidden>
+    <h2>What went into it</h2>
+    <div id="flour-list"></div>
+  </section>
+  <p class="empty" id="empty" hidden>Made by hand, with a sourdough starter.</p>
+  <footer>Baked with a sourdough starter and written down in Zakvaska.</footer>
+</main>
+<script>
+// Another loaf's link opened in the same tab changes only the "#": read it again.
+window.addEventListener("hashchange", function () { location.reload(); });
+(function () {
+  "use strict";
+  // The format is app/services/gift.py's: v, d (YYYY-MM-DD), n, and f as
+  // name~percent joined by "." with each name percent-encoded.
+  var params = new URLSearchParams(location.hash.replace(/^#/, ""));
+  function text(id, value) { document.getElementById(id).textContent = value; }
+  function decode(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
+
+  var name = (params.get("n") || "").trim().slice(0, 80);
+  if (name) { text("name", name); document.title = name; }
+
+  var d = params.get("d") || "";
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+  if (m) {
+    var day = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    if (!isNaN(day)) {
+      text("when", "Baked " + day.toLocaleDateString(undefined, { timeZone: "UTC", weekday: "long", year: "numeric", month: "long", day: "numeric" }));
+    }
+  }
+
+  // URLSearchParams has already decoded "%20"-style escapes once; the names
+  // were encoded on their own before joining, so split on the raw value.
+  var raw = (/(?:^|&)f=([^&]*)/.exec(location.hash.replace(/^#/, "")) || [])[1] || "";
+  var flours = raw ? raw.split(".").map(function (part) {
+    var bits = part.split("~");
+    var pct = parseInt(bits[1], 10);
+    return { name: decode(bits[0] || "").trim().slice(0, 60), pct: isNaN(pct) ? null : Math.max(0, Math.min(100, pct)) };
+  }).filter(function (f) { return f.name; }).slice(0, 8) : [];
+
+  if (flours.length) {
+    var list = document.getElementById("flour-list");
+    flours.forEach(function (f) {
+      var row = document.createElement("div"); row.className = "flour";
+      var top = document.createElement("div"); top.className = "flour-row";
+      var label = document.createElement("span"); label.textContent = f.name;
+      var pct = document.createElement("span"); pct.className = "pct"; pct.textContent = f.pct === null ? "" : f.pct + "%";
+      top.appendChild(label); top.appendChild(pct); row.appendChild(top);
+      if (f.pct !== null) {
+        var bar = document.createElement("div"); bar.className = "bar";
+        var fill = document.createElement("span"); fill.style.width = f.pct + "%";
+        bar.appendChild(fill); row.appendChild(bar);
+      }
+      list.appendChild(row);
+    });
+    document.getElementById("flours").hidden = false;
+  } else {
+    document.getElementById("empty").hidden = false;
+  }
+})();
+</script>
+</body>
+</html>
