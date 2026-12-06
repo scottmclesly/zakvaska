@@ -198,6 +198,13 @@ class LiveNode:
     #: and a tag that is simply not there look the same from here.
     reader: str | None = None
     tag_at: datetime | None = None
+    #: How the reader is wired ("i2c", "uart"), the tap tag's state
+    #: ("present", "missing", "written", "same", "failed", "absent") and the
+    #: link it holds, and the LED stick ("ready", "none", "failed").
+    transport: str | None = None
+    taptag: str | None = None
+    taptag_url: str | None = None
+    leds: str | None = None
     seen: float = 0.0
     seen_at: datetime | None = None
     posts: int = 0
@@ -287,6 +294,14 @@ class Registry:
             if tag:
                 live = replace(live, reader="ready", tag_at=utcnow())
             self._nodes[mac] = live
+
+    def device_said(self, mac: str, **about: str | None) -> None:
+        """The node's word on one of its devices: the reader's transport,
+        the tap tag, the LED stick."""
+        with self._lock:
+            live = self._nodes.get(mac)
+            if live is not None:
+                self._nodes[mac] = replace(live, **{k: v for k, v in about.items() if v is not None})
 
     def said(self, mac: str, state: str, obj: dict[str, Any]) -> None:
         """A `status` line about the node itself."""
@@ -401,7 +416,7 @@ def handle(
         ago = (newest - stamp) / 1000.0 if newest is not None and stamp is not None else 0.0
         _take(session, node, obj, hub, ago)
 
-    answer: dict[str, Any] = {"commands": hub.take_commands()}
+    answer: dict[str, Any] = {"commands": counter_commands(session, hub)}
     live = registry.get(node.mac)
     offer = live.offer if live else None
     # Not while a feed is being weighed out: the node restarts into the new
@@ -436,8 +451,12 @@ def _take(
         elif kind in ("tag", "tag_gone") and isinstance(obj.get("uid"), str):
             registry.reader_said(node.mac, tag=kind == "tag")
             take_tag(session, {"uid": obj["uid"], "present": kind == "tag"})
+        elif kind in DEVICE_LINES:
+            take_device_line(session, obj, node.mac)
         elif kind == "nfc" and isinstance(obj.get("state"), str):
             registry.reader_said(node.mac, state=obj["state"][:16])
+            if isinstance(obj.get("transport"), str):
+                registry.device_said(node.mac, transport=obj["transport"][:8])
             if obj["state"] == "absent":
                 take_tag(session, {"present": False})
         elif kind in ("weight", "tare"):
@@ -451,6 +470,43 @@ def _take(
             scale_service.record(session, event)
     except (LineError, scale_service.ScaleError):
         pass  # a line that does not hold up is dropped; the rest still count
+
+
+# --- the weigh station's own devices ------------------------------------------
+
+#: Lines about the node's devices other than the scale and the reader's tags.
+#: A `sticker` result is taken too, and passed over until stickers are written.
+DEVICE_LINES = frozenset({"i2c", "taptag", "leds", "sticker"})
+
+
+def take_device_line(session: Session, obj: dict[str, Any], mac: str | None = None) -> None:
+    """The tap tag checked or written, the LED stick. `mac` is the node's
+    when it came over Wi-Fi; a bridge's lines have none, and only whether
+    there is a stick matters from there."""
+    from app.services import ledbar
+
+    kind = obj.get("type")
+    state = obj.get("state") if isinstance(obj.get("state"), str) else None
+    if kind == "leds":
+        ledbar.feed.stick(state == "ready")
+    if mac is None:
+        return
+    elif kind == "i2c" and obj.get("device") == "st25dv64":
+        registry.device_said(mac, taptag=(state or "")[:16] or None)
+    elif kind == "taptag":
+        url = obj.get("url") if isinstance(obj.get("url"), str) else None
+        registry.device_said(mac, taptag=(state or "")[:16] or None, taptag_url=url[:300] if url else None)
+    elif kind == "leds":
+        registry.device_said(mac, leds=(state or "")[:16] or None)
+
+
+def counter_commands(session: Session, hub: scale_live.Hub | None = None) -> list[str]:
+    """Every host line waiting for the counter node: the scale's commands
+    (only while it is reading), and the LED stick's line."""
+    from app.services import ledbar
+
+    hub = hub or scale_live.hub
+    return hub.take_commands() + ledbar.feed.take(session)
 
 
 # --- what the older endpoints do too -------------------------------------------
@@ -491,8 +547,11 @@ def take_live(
     elif isinstance(payload.get("state"), str):
         if payload["state"] in SCALE_STATES:
             hub.node_state(payload["state"])
+    elif isinstance(payload.get("line"), dict) and payload["line"].get("type") in DEVICE_LINES:
+        # A bridge passing on one of the node's device lines.
+        take_device_line(session, payload["line"])
     else:
-        raise LineError('Send "g", "state", "ack" or "food".')
+        raise LineError('Send "g", "state", "ack", "food" or "line".')
 
 
 def take_tag(session: Session, payload: dict[str, Any]) -> jar_ident.OnReader | None:

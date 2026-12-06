@@ -501,10 +501,13 @@ class Session:
                 self._knock_done("save")
                 self.save_asked = True
             return
-        # A new connection means the scale was off. A scale zeroes itself as
-        # it switches on, jar and all, so the first still reading after it is
-        # taken to be the weight that was there before, and the difference
-        # is carried from then on.
+        # A new connection may mean the scale was off. A scale zeroes itself
+        # as it switches on, jar and all, so the first still reading after it
+        # is taken to be the weight that was there before, and the difference
+        # is carried from then on. But the link also drops with the scale
+        # still on (a few seconds of Bluetooth silence), and then nothing was
+        # zeroed: a reading nearer what it read before than nearer zero is
+        # that, and is taken as it is.
         if self._epoch is not None and r.link_epoch != self._epoch:
             if self.step in _JAR_STEPS and self._last_settled is not None:
                 self._resuming = True
@@ -517,7 +520,9 @@ class Session:
                 self.g, self.settled = g, False
                 return
             shift = self._last_settled - g
-            if abs(shift) > TOLERANCE_G:
+            before = self._last_settled - self._offset  # what the scale itself read then
+            zeroed = abs(r.g) < abs(r.g - before)
+            if zeroed and abs(shift) > TOLERANCE_G:
                 self._offset += shift
                 g += shift
                 self.log.setdefault("rezeroed", []).append(round(shift, 1))
@@ -1124,6 +1129,33 @@ class Session:
                 # need not send anything new.
                 self._tick(now, reading is not None and reading.settled(now))
             return self._view(weigh)
+
+    def pour(self) -> Any:
+        """How far the weighing step in hand has come, for the LED stick
+        (`services/ledbar.py`), worked out exactly as the gauge is. None at a
+        step with nothing to pour, or while the step is held up (the jar is
+        lifted, the wrong ingredient or jar was tapped)."""
+        from app.services.ledbar import Pour
+
+        with self._lock:
+            if self.paused or self.wrong is not None or self.other_jar is not None:
+                return None
+            step, g = self.step, self.g
+            if g is None:
+                return None
+            if step is Step.DISCARD and self.empty_g is not None:
+                contents = g - self.empty_g
+                target = self.plan.keep_g
+                start = self._started_contents or contents
+                where = zone(contents, target)
+                # Still too much in the jar is still pouring; too much out is over.
+                flipped = {"over": "under", "on": "on", "under": "over"}[where]
+                return Pour(contents - target, max(start - target, 0.0), flipped)
+            if step in (Step.STARTER, Step.WATER, Step.FLOUR) and self._base is not None:
+                target = self.plan.keep_g if step is Step.STARTER else self._target()
+                added = g - self._base
+                return Pour(target - added, target, zone(added, target))
+            return None
 
     def _view(self, weigh: Callable[[float], str]) -> dict[str, Any]:
         step = self.step
