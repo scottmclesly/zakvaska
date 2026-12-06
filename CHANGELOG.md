@@ -7,6 +7,18 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.14.1] - 2026-12-06
+
+Photos from the Mac's Photos app upload again.
+
+### Fixed
+
+- **"MPO is not supported."** Many phone photos are a JPEG with a second
+  picture tucked in after the first (a depth map, a brightness map), and
+  the Mac's Photos app hands them over that way under a `.jpg` name. The
+  upload refused them. They are taken as the JPEG they are now: the first
+  picture is what is shown, and the original is kept whole.
+
 ## [1.14.0] - 2026-12-06
 
 A jar put on the scale starts its own feed.
