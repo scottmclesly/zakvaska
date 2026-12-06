@@ -9,6 +9,12 @@ sticker's link, after the "#", which no browser sends to any server. It is
 published by hand, as an approved batch, the way the owner's other Netlify
 site is; nothing here runs on a push.
 
+Netlify publishes a whole site at once, and the site also holds the gift
+photos the notebook publishes (`loaf/p/*.jpg`, app/services/gift_photo.py),
+which are not in site/. So this sends Netlify the list of every file by its
+digest, site/ as it is here plus the photos already up, and uploads only the
+files Netlify does not have. Publishing the page never takes a photo down.
+
 The token is the Netlify CLI's own login (`netlify login`, kept in
 ~/Library/Preferences/netlify/config.json or ~/.config/netlify/config.json),
 or NETLIFY_AUTH_TOKEN. It is only ever sent to api.netlify.com, never printed.
@@ -18,20 +24,21 @@ Plain urllib: no dependency.
 from __future__ import annotations
 
 import argparse
-import io
+import hashlib
 import json
 import os
 import sys
 import time
 import urllib.error
 import urllib.request
-import zipfile
 from pathlib import Path
 
 SITE_ID = "d87b9c34-43af-4d31-a7db-139521ae5c76"  # zakvaska-loaf
 SITE_URL = "https://zakvaska-loaf.netlify.app"
 API = "https://api.netlify.com/api/v1"
 ROOT = Path(__file__).resolve().parent.parent / "site"
+#: Files on the site that are not in site/ and are kept: the gift photos.
+KEPT = "/loaf/p/"
 
 
 def token() -> str:
@@ -47,18 +54,19 @@ def token() -> str:
     sys.exit("No Netlify login: run `netlify login`, or set NETLIFY_AUTH_TOKEN.")
 
 
-def bundle() -> tuple[bytes, list[str]]:
-    names, data = [], io.BytesIO()
-    with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as z:
-        for path in sorted(ROOT.rglob("*")):
-            if path.is_file() and not path.name.startswith("."):
-                name = path.relative_to(ROOT).as_posix()
-                z.write(path, name)
-                names.append(name)
-    return data.getvalue(), names
+def local_files() -> dict[str, Path]:
+    return {
+        "/" + path.relative_to(ROOT).as_posix(): path
+        for path in sorted(ROOT.rglob("*"))
+        if path.is_file() and not path.name.startswith(".")
+    }
 
 
-def call(method: str, path: str, body: bytes | None = None, ctype: str = "application/json") -> dict:
+def sha1(path: Path) -> str:
+    return hashlib.sha1(path.read_bytes()).hexdigest()  # noqa: S324 - Netlify's digest
+
+
+def call(method: str, path: str, body: bytes | None = None, ctype: str = "application/json"):
     req = urllib.request.Request(
         API + path, data=body, method=method,
         headers={"Authorization": "Bearer " + token(), "Content-Type": ctype, "User-Agent": "zakvaska-deploy"},
@@ -74,11 +82,19 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--check", action="store_true", help="list what would be published and stop")
     args = ap.parse_args()
-    data, names = bundle()
-    print(f"{len(names)} files from {ROOT}: {', '.join(names)}")
+    local = local_files()
+    print(f"{len(local)} files from {ROOT}: {', '.join(p.lstrip('/') for p in local)}")
     if args.check:
         return
-    deploy = call("POST", f"/sites/{SITE_ID}/deploys", data, "application/zip")
+    up = call("GET", f"/sites/{SITE_ID}/files")
+    kept = {f["path"]: f["sha"] for f in up if f.get("path", "").startswith(KEPT) and f.get("sha")}
+    files = {**kept, **{path: sha1(file) for path, file in local.items()}}
+    print(f"keeping {len(kept)} published gift photo(s)")
+    deploy = call("POST", f"/sites/{SITE_ID}/deploys", json.dumps({"files": files}).encode())
+    required = set(deploy.get("required") or [])
+    for path, file in local.items():
+        if files[path] in required:
+            call("PUT", f"/deploys/{deploy['id']}/files{path}", file.read_bytes(), "application/octet-stream")
     for _ in range(60):
         if deploy.get("state") in ("ready", "error"):
             break

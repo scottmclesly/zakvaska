@@ -13,6 +13,9 @@ names of people, no jars, no notebook address.
 
 `f` is the flours as `name~percent`, joined by `.`; each name is
 percent-encoded, so a `.` or `~` in a name cannot be mistaken for one.
+`p`, when there is one, is the name of the loaf's photo, published beside
+the page (`services/gift_photo.py`, off by default): the one thing a sticker
+points at that is not in the link itself.
 
 The link is kept to what an NTAG215's NDEF memory holds with room over: the
 record's payload in one short record (at most 254 bytes after `https://`).
@@ -80,12 +83,16 @@ def flours_of(bake: Bake) -> list[tuple[str, int]]:
     return sorted(shares, key=lambda pair: -pair[1])
 
 
-def loaf_link(name: str, baked: date | None, flours: list[tuple[str, int]], page: str = PAGE) -> str:
-    """The sticker's link, kept within what the sticker holds."""
+def loaf_link(name: str, baked: date | None, flours: list[tuple[str, int]], page: str = PAGE,
+              photo: str | None = None) -> str:
+    """The sticker's link, kept within what the sticker holds. The photo's
+    name is never cut: the name and flours give way to it."""
     name = " ".join(name.split())[:NAME_MAX] or "A loaf"
     parts = ["v=1"]
     if baked is not None:
         parts.append(f"d={baked.isoformat()}")
+    if photo:
+        parts.append(f"p={photo}")
 
     def build(name: str, flours: list[tuple[str, int]]) -> str:
         fields = [*parts, f"n={_enc(name)}"]
@@ -107,9 +114,9 @@ def loaf_link(name: str, baked: date | None, flours: list[tuple[str, int]], page
     return link
 
 
-def link_for(bake: Bake, page: str = PAGE) -> str:
+def link_for(bake: Bake, page: str = PAGE, photo: str | None = None) -> str:
     baked = (bake.finished_at or bake.started_at or bake.created_at)
-    return loaf_link(bake.version.recipe.name, baked.date() if baked else None, flours_of(bake), page)
+    return loaf_link(bake.version.recipe.name, baked.date() if baked else None, flours_of(bake), page, photo)
 
 
 def sticker_line(uid: str, link: str) -> str:
@@ -132,6 +139,8 @@ class Job:
     uid: str | None = None
     why: str | None = None
     at: float = 0.0
+    #: Said beside the job: why the photo is not on this sticker, if it was meant to be.
+    note: str | None = None
 
 
 #: The node's reasons, as a person reads them.
@@ -168,9 +177,9 @@ class Writer:
         with self._lock:
             self._job = None
 
-    def start(self, bake: Bake) -> Job:
+    def start(self, bake: Bake, photo: str | None = None, note: str | None = None) -> Job:
         with self._lock:
-            self._job = Job(bake.id, link_for(bake), at=self._clock())
+            self._job = Job(bake.id, link_for(bake, photo=photo), at=self._clock(), note=note)
             return self._job
 
     def cancel(self) -> None:

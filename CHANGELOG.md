@@ -38,6 +38,11 @@ Counter node firmware 0.6.0.
   loaf (its name, the day it was baked, its flours). Everything the page
   shows is in the link itself; nothing is sent anywhere or kept. Jar and
   supply tags, and fobs, are never written to.
+- **The loaf's photo on its gift page**, if you want it (Settings → Gift
+  stickers, off to begin with). Writing a sticker then publishes the bake's
+  newest photo beside the loaf's page, made smaller and without its camera
+  details, under a name nobody can guess. If it cannot be published, the
+  sticker is written without it and the page says why.
 
 ## [1.12.5] - 2026-12-04
 

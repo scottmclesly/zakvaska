@@ -1,10 +1,12 @@
 {#- A gift sticker for this loaf: the button, then where the writing has
     got. Polled once a second while it waits for a sticker or for the node.
     What goes on the sticker is shown, so nobody writes what they have not
-    seen: the day, the loaf's name and its flours, in the link itself. -#}
+    seen: the day, the loaf's name and its flours, in the link itself, and
+    the photo when that is switched on (services/gift_photo.py). -#}
 <div id="gift-sticker" class="gift-sticker"
      {% if sticker.job and sticker.job.state in ("waiting", "sent") %}hx-get="/bakes/{{ bake.id }}/sticker" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   {% set job = sticker.job %}
+  {% if job and job.note %}<p class="gift-failed">{{ job.note }}</p>{% endif %}
   {% if job and job.state == "waiting" %}
     <p><strong>Hold a blank sticker to the counter node's reader.</strong></p>
     {% if sticker.blocker %}<p class="muted small">{{ sticker.blocker }}</p>{% endif %}
@@ -26,5 +28,10 @@
     </form>
   {% endif %}
   <p class="muted small">On the sticker: <a href="{{ sticker.link }}" target="_blank" rel="noopener">{{ sticker.summary }}</a>.
-    Nothing else, and nothing is kept anywhere when it is opened.</p>
+    {% if sticker.photo -%}
+    The photo is published beside the loaf's page under a name nobody can guess; the rest is in the link
+    itself, and nothing is kept anywhere when it is opened.
+    {%- else -%}
+    Nothing else, and nothing is kept anywhere when it is opened.
+    {%- endif %}</p>
 </div>

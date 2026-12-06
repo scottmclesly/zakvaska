@@ -246,6 +246,38 @@
   </form>
 </section>
 
+{# --- Gift stickers ------------------------------------------------- #}
+<section class="card" id="gift">
+  <h2 class="section-title">{{ icon("camera") }}Gift stickers</h2>
+  <p class="muted small">A gift sticker's link holds the loaf's day, name and flours, and nothing is kept
+    anywhere. Its photo cannot travel that way: switched on, writing a sticker publishes the bake's newest
+    photo beside the loaf's page, smaller and without its camera details, under a name nobody can guess.
+    Anyone holding the sticker's link can see that one photo.</p>
+  <form class="form" method="post" action="/settings/gift">
+    <label class="check">
+      <input type="checkbox" name="gift_photos" value="1" {% if gift_photos %}checked{% endif %}>
+      <span>Put the loaf's photo on its gift sticker's page</span>
+    </label>
+    <label>
+      <span>Netlify token</span>
+      <input type="password" name="token" autocomplete="off" spellcheck="false"
+             placeholder="{% if gift_token == 'saved' %}saved; leave blank to keep it{% else %}a personal access token{% endif %}">
+    </label>
+    <p class="muted small">
+      {%- if gift_token == "saved" %}A token is saved here.
+      {%- elif gift_token == "cli" %}None saved: this computer's Netlify login is used.
+      {%- elif gift_token == "env" %}None saved: <code>NETLIFY_AUTH_TOKEN</code> is used.
+      {%- else %}None yet: make one in Netlify under User settings → Applications.{% endif %}
+      It is sent to Netlify and nowhere else, and never leaves this computer in a backup.</p>
+    {% if gift_token == "saved" %}
+    <label class="check"><input type="checkbox" name="clear_token" value="1"><span>Forget the saved token</span></label>
+    {% endif %}
+    <div class="row-actions">
+      <button class="btn" type="submit">Save</button>
+    </div>
+  </form>
+</section>
+
 {# --- Busy blocks --------------------------------------------------- #}
 <section class="card settings-wide">
   <h2 class="section-title">{{ icon("moon") }}When you are busy</h2>
