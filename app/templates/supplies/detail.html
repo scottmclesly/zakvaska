@@ -25,6 +25,15 @@
   <div class="card errors" role="alert"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
   {% endif %}
 
+  {% if scan_ready %}
+  {#- Came here from the counter's tap tag, just after this product's fob:
+      the scanner first, for the barcode on the new bag. -#}
+  <section class="card" id="scan">
+    <h2>Scan the new bag's barcode</h2>
+    <div class="supply-tools">{% include "supplies/_scan.html" %}</div>
+  </section>
+  {% endif %}
+
   <div class="supply-grid">
     <section class="card stack" id="stock">
       <h2>On hand</h2>

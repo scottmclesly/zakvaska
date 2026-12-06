@@ -24,7 +24,15 @@ Counter node firmware 0.6.0.
   first five up to 10 g short of the target, the last five 2 g each. Green
   on target, red over. Between feeds they breathe slowly while a jar is
   due, in that jar's lid colour (amber for a jar with none), taking turns
-  when more than one is due. It can be switched off in Settings, next to the station's card time.
+  when more than one is due. It can be switched off in Settings, next to
+  the station's card time.
+- **The phone tap tag.** A Grove NFC Tag (ST25DV64) on the node holds one
+  link, which the node writes itself and keeps up to date when the
+  notebook's address changes. Holding a paired phone to it opens what the
+  counter is busy with: the product whose fob was just read, with the
+  barcode scanner ready; a loaf just baked that has no photo yet; the jar on
+  the scale; or the jar due next. A phone that is not paired can ask to be,
+  and you allow it in Settings → Devices.
 
 ## [1.12.5] - 2026-12-04
 

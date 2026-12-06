@@ -71,6 +71,23 @@
   </section>
   {% endif %}
 
+  {% if asking %}
+  {#- Phones that tapped the counter's tag and asked to be paired. The code
+      is on the phone's screen too: allow only the one in your hand. -#}
+  <section class="card stack" id="asking"{% if phone.up %} hx-get="/settings/devices" hx-select="#asking" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+    <h2>Asking to pair</h2>
+    <ul class="plain device-list">
+      {%- for key, name, code in asking %}
+      <li class="device-row">
+        <div><strong>{{ name }}</strong><br><span class="muted small">Code on its screen: <strong>{{ code }}</strong></span></div>
+        <form method="post" action="/settings/devices/asking/{{ key }}/allow"><button class="btn btn-small" type="submit">Allow</button></form>
+        <form method="post" action="/settings/devices/asking/{{ key }}/refuse"><button class="btn btn-secondary btn-small" type="submit">Refuse</button></form>
+      </li>
+      {%- endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
   <section class="card stack">
     <h2>Paired</h2>
     {% if devices %}

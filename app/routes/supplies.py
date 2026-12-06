@@ -228,7 +228,7 @@ def _quiet_code(raw: str) -> str | None:
 
 
 def _detail_page(request: Request, ctx: ViewContext, ingredient: Ingredient, errors=None,
-                 status_code: int = 200):
+                 status_code: int = 200, scan_ready: bool = False):
     photo = photo_service.get_photo(ctx.session, ingredient.photo_id) if ingredient.photo_id else None
     return render(
         request=request,
@@ -249,6 +249,8 @@ def _detail_page(request: Request, ctx: ViewContext, ingredient: Ingredient, err
             "photo": photo,
             "now_local": f.utc_to_local_input(ctx.now, ctx.tz),
             "errors": errors or [],
+            "scan_ready": scan_ready,
+            "can_read_photos": barcode_image.available(),
             **_common(ctx),
         },
         status_code=status_code,
@@ -256,8 +258,10 @@ def _detail_page(request: Request, ctx: ViewContext, ingredient: Ingredient, err
 
 
 @router.get("/supplies/{ingredient_id}", response_class=HTMLResponse)
-def supply_detail(request: Request, ctx: Ctx, ingredient_id: int):
-    return _detail_page(request, ctx, _load(ctx, ingredient_id))
+def supply_detail(request: Request, ctx: Ctx, ingredient_id: int, scan: int = 0):
+    """`?scan=1` puts the barcode scanner at the top: a phone sent here by
+    the counter's tap tag, just after this product's fob was read."""
+    return _detail_page(request, ctx, _load(ctx, ingredient_id), scan_ready=bool(scan))
 
 
 @router.post("/supplies/{ingredient_id}")

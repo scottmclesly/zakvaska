@@ -573,6 +573,8 @@ def take_tag(session: Session, payload: dict[str, Any]) -> jar_ident.OnReader | 
     feed = station.current()
     if tapped and tag.kind == jar_ident.JAR and feed is not None:
         feed.see_jar(tag)  # the wrong jar stops the feed; the right one frees it
+    if tapped and tag.kind == jar_ident.INGREDIENT:
+        jar_ident.reader.supply_tap(tag)  # for a phone's /tap in the next half minute
     if tapped and tag.kind == jar_ident.INGREDIENT and feed is not None:
         feed.on_ingredient(tag.ingredient_id, tag.ingredient_name, "tag")
     if tapped and tag.kind == jar_ident.JAR and feed is None:

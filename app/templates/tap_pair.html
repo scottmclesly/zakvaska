@@ -1,0 +1,53 @@
+<!doctype html>
+{#- What an unpaired phone sees when it taps the counter's tag. Complete in
+    itself, like pair.html: until it is paired the phone is served no
+    stylesheet, no script and no other page (app/lan.py). The phone asks;
+    the yes is given at the notebook. -#}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  {% if state == "waiting" %}<meta http-equiv="refresh" content="2">{% endif %}
+  <title>Pair with Zakvaska</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 17px/1.5 system-ui, sans-serif; margin: 0; padding: 2rem 1.25rem; background: #faf7f2; color: #241d16; }
+    main { max-width: 26rem; margin: 0 auto; }
+    h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
+    label { display: block; font-weight: 600; margin: 1.5rem 0 .5rem; }
+    input { width: 100%; box-sizing: border-box; font: inherit; padding: .7rem .8rem; border: 1px solid #c9bba6; border-radius: 10px; background: #fff; color: inherit; }
+    button { margin-top: 1.25rem; width: 100%; font: inherit; font-weight: 600; padding: .8rem; border: 0; border-radius: 10px; background: #7a4a22; color: #fff; }
+    p { color: #6d6054; }
+    .code { font: 700 2.5rem/1 ui-monospace, monospace; letter-spacing: .3em; text-align: center; margin: 1.5rem 0; color: inherit; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #17120e; color: #f1e8dc; }
+      input { background: #221a14; border-color: #4a3d31; }
+      button { background: #e0a060; color: #1c140d; }
+      p { color: #b5a797; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  {% if state == "waiting" %}
+  <h1>Waiting for a yes at the notebook</h1>
+  <p>On the computer Zakvaska runs on, open Settings, then Devices, and allow the phone showing this code:</p>
+  <p class="code">{{ code }}</p>
+  <p>This page carries on by itself once it is allowed.</p>
+  {% elif state == "full" %}
+  <h1>Too many phones are asking</h1>
+  <p>Answer the ones waiting in the notebook's Settings, under Devices, or wait five minutes, then tap again.</p>
+  {% else %}
+  <h1>This phone is not paired yet</h1>
+  <p>Pairing lets this phone open the baking notebook while it is on the same Wi-Fi. A person at the
+    notebook has to allow it, and it can be taken back at any time.</p>
+  <form method="post" action="/tap/pair">
+    <label for="name">What should the notebook call it?</label>
+    <input id="name" name="name" maxlength="40" placeholder="Scott's iPhone" autocomplete="off" autofocus>
+    <button type="submit">Ask to pair</button>
+  </form>
+  {% endif %}
+</main>
+</body>
+</html>

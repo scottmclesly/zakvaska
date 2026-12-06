@@ -183,3 +183,112 @@ pairing = Limiter()
 
 def allow_attempt(who: str | None) -> bool:
     return pairing.allow(who or "?")
+
+
+# --- asking from the phone: a tap on the counter's tag ---------------------------------
+#
+# A phone that is not paired and taps the counter's tag cannot be let in on
+# the strength of the tap: the tag's link is the same for everyone, and
+# anyone on the network can open it. So it *asks*. The phone says what it is
+# called; the request waits, with a short code shown on both screens, until a
+# person at the notebook (Settings → Devices, which no phone is ever served)
+# allows or refuses it. Allowed, the phone's next look spends it for a
+# cookie, exactly as a pairing token is spent, and carries on to where the
+# tap was going. Nothing about a request is stored: it lives in memory for
+# five minutes, and only a few may wait at once.
+
+REQUEST_TTL_S = 5 * 60.0
+REQUESTS_MAX = 3
+REQUEST_COOKIE = "zk_pair_ask"
+
+
+class PairAsk:
+    __slots__ = ("id_sha256", "name", "code", "at", "allowed")
+
+    def __init__(self, id_sha256: str, name: str, code: str, at: float) -> None:
+        self.id_sha256, self.name, self.code, self.at = id_sha256, name, code, at
+        self.allowed = False
+
+
+class Requests:
+    """Pairing asked for from a phone, waiting for a yes at the notebook."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._waiting: dict[str, PairAsk] = {}
+
+    def reset(self) -> None:
+        with self._lock:
+            self._waiting = {}
+
+    def _sweep(self) -> None:
+        now = self._clock()
+        self._waiting = {k: r for k, r in self._waiting.items() if now - r.at <= REQUEST_TTL_S}
+
+    def ask(self, name: str | None) -> tuple[str, str] | None:
+        """A new request. Returns (the phone's secret, the code both
+        screens show), or None when too many are waiting already."""
+        with self._lock:
+            self._sweep()
+            if len(self._waiting) >= REQUESTS_MAX:
+                return None
+            secret = secrets.token_urlsafe(32)
+            code = f"{secrets.randbelow(10000):04d}"
+            key = _hash(secret)
+            self._waiting[key] = PairAsk(key, clean_name(name), code, self._clock())
+            return secret, code
+
+    def waiting(self) -> list[tuple[str, str, str]]:
+        """(key, name, code) of each request not yet answered, oldest first.
+        The key is the hash, never the phone's secret."""
+        with self._lock:
+            self._sweep()
+            return [(k, r.name, r.code) for k, r in sorted(self._waiting.items(), key=lambda kv: kv[1].at)
+                    if not r.allowed]
+
+    def answer(self, key: str, allow: bool) -> bool:
+        with self._lock:
+            self._sweep()
+            request = self._waiting.get(key)
+            if request is None:
+                return False
+            if allow:
+                request.allowed = True
+                request.at = self._clock()  # five more minutes to come back for it
+            else:
+                del self._waiting[key]
+            return True
+
+    def state(self, secret: str | None) -> tuple[str, str | None]:
+        """What the phone holding `secret` is waiting on: ("none", None),
+        ("waiting", code) or ("allowed", code)."""
+        if not _plausible(secret):
+            return "none", None
+        with self._lock:
+            self._sweep()
+            request = self._waiting.get(_hash(secret))
+            if request is None:
+                return "none", None
+            return ("allowed" if request.allowed else "waiting"), request.code
+
+    def spend(self, session: Session, secret: str | None, now: datetime | None = None) -> str | None:
+        """An allowed request becomes a paired device. Returns its cookie,
+        once; None unless the request was allowed. The caller commits."""
+        if not _plausible(secret):
+            return None
+        with self._lock:
+            self._sweep()
+            key = _hash(secret)
+            request = self._waiting.get(key)
+            if request is None or not request.allowed:
+                return None
+            del self._waiting[key]
+        now = now or utcnow()
+        cookie = secrets.token_urlsafe(32)
+        session.add(Device(name=request.name, cookie_sha256=_hash(cookie), last_seen_at=now))
+        session.flush()
+        return cookie
+
+
+requests = Requests()

@@ -39,7 +39,7 @@
 
     {#- The empty square: one more goes here. -#}
     <li class="photo-tile photo-add">
-      <form method="post" action="/photos/upload" enctype="multipart/form-data"
+      <form id="add-photo" method="post" action="/photos/upload" enctype="multipart/form-data"
             data-photo-add>
         <input type="hidden" name="owner_type" value="{{ owner_type }}">
         <input type="hidden" name="owner_id" value="{{ owner_id }}">

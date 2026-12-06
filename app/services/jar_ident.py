@@ -89,11 +89,25 @@ class TagReader:
         # The last jar tapped with no feed under way: how many such taps
         # there have been, and which jar. Pages go to that jar (`tapped`).
         self._tap: tuple[int, OnReader | None, float] = (0, None, 0.0)
+        # The last supply's fob held to the reader, at any time: a phone
+        # tapping the counter's tag just after it goes to that product.
+        self._supply: tuple[OnReader | None, float] = (None, 0.0)
 
     def reset(self) -> None:
         with self._lock:
             self._tags = {}
             self._tap = (0, None, 0.0)
+            self._supply = (None, 0.0)
+
+    def supply_tap(self, tag: OnReader) -> None:
+        """An ingredient's tag arrived on the reader."""
+        with self._lock:
+            self._supply = (tag, self._clock())
+
+    def recent_supply(self, within: float) -> OnReader | None:
+        with self._lock:
+            tag, at = self._supply
+            return tag if tag is not None and self._clock() - at <= within else None
 
     def tap(self, tag: OnReader) -> None:
         """A jar's tag arrived while nothing was being fed."""

@@ -27,27 +27,7 @@
       decoder: not on 32-bit Pi OS (barcode_image.py). The typed field is
       also what a USB scanner types into. -#}
   <div class="supply-tools">
-    {%- if can_read_photos %}
-    <form method="post" action="/supplies/scan" enctype="multipart/form-data" class="scan-camera" data-scan-camera>
-      <label class="btn scan-camera-btn">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"
-             stroke-linecap="round" stroke-linejoin="round" width="22" height="22">
-          <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
-          <path d="M8 9v6M10.5 9v6M13 9v6M16 9v6"/>
-        </svg>
-        <span>Scan a barcode</span>
-        <input class="sr-only" type="file" name="photo" accept="image/*" capture="environment" required>
-      </label>
-      <button class="btn btn-secondary" type="submit" data-scan-send>Read it</button>
-      <span class="muted small" data-scan-busy hidden>Reading the picture…</span>
-    </form>
-    {%- endif %}
-    <form method="post" action="/supplies/scan" class="scan-form">
-      <label class="field field--text"><span>{{ "or type" if can_read_photos else "Type" }} the digits <em>a USB scanner types them for you</em></span>
-        <input type="text" name="code" inputmode="numeric" autocomplete="off"{% if not on_phone(request) %} autofocus{% endif %}
-               pattern="[0-9 \-]{8,20}" placeholder="0 36000 29145 2"></label>
-      <button class="btn btn-secondary" type="submit">Look up</button>
-    </form>
+    {% include "supplies/_scan.html" %}
     <a class="btn" href="/supplies/new">Add a supply</a>
   </div>
 
@@ -118,21 +98,4 @@
   {% endif %}
 </div>
 <script type="application/json" id="station-initial">{{ initial | tojson }}</script>
-<script>
-  // The camera button sends the picture the moment there is one. Without
-  // this script the "Read it" button beside it does the same by hand.
-  (function () {
-    var form = document.querySelector("[data-scan-camera]");
-    if (!form) return;
-    var input = form.querySelector('input[type="file"]');
-    var send = form.querySelector("[data-scan-send]");
-    var busy = form.querySelector("[data-scan-busy]");
-    send.hidden = true;
-    input.addEventListener("change", function () {
-      if (!input.files || !input.files.length) return;
-      busy.hidden = false;
-      form.submit();
-    });
-  })();
-</script>
 {% endblock %}

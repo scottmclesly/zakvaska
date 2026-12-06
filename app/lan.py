@@ -202,6 +202,9 @@ LOCAL_ONLY = (
 )
 #: Where a phone that is not yet paired brings its token.
 _PAIR = re.compile(rb"/pair/[A-Za-z0-9_-]{20,64}")
+#: The counter's tap tag: an unpaired phone may open it and ask from there
+#: (routes/tap.py). Nothing else is served to it.
+_TAP = re.compile(rb"/tap(/pair)?")
 _SAFE_METHODS = ("GET", "HEAD")
 
 _FORBIDDEN = (
@@ -311,6 +314,16 @@ class Door:
                 return 200 if method == "GET" or same_origin(scope) else 403
             device = devices.device_for(session, _cookie(scope, devices.COOKIE))
             if device is None:
+                if _TAP.fullmatch(raw) and method in ("GET", "POST"):
+                    if method == "POST" and raw != b"/tap/pair":
+                        return 404
+                    client = scope.get("client") or ("?", 0)
+                    if method == "POST" and not devices.allow_attempt(str(client[0])):
+                        return 429
+                    if method == "POST" and not same_origin(scope):
+                        return 403
+                    scope["zakvaska.unpaired"] = True
+                    return 200
                 return 404
             if session.dirty:
                 session.commit()   # that it was seen
