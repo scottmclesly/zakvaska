@@ -6,7 +6,16 @@ This file is the contract: the firmware (`firmware/counter-node/`) and the
 app (`app/services/node_*.py`, `app/routes/nodes.py`) are both written to it.
 
 Boards: ESP32-S3 (the counter node today, an Espressif border-router board)
-and XIAO ESP32-C5 (built, not yet run). Both show up on USB as `303a:1001`
+and XIAO ESP32-C5 (built, not yet run).
+
+The box node (`firmware/box-node/`, a XIAO ESP32-S3) speaks the same
+protocol with the same code, and says `"node":"box-node"` in its `hello`.
+Connect pairs whichever node is plugged in, if only one is. Its lines go to
+`app/services/box_node.py`: a `box` line is a reading, and `image`, `chunk`
+and `image_end` lines are a photograph, put back together across posts. The
+answer to its posts carries no `commands` (those are the counter node's),
+only an `ota` offer; its bundle is `app/firmware_bundle/box-node/<chip>/`,
+and an update for it is not held back by a feed in progress. Both show up on USB as `303a:1001`
 (USB-Serial-JTAG), 115200 baud.
 
 ## 1. USB: JSON lines
@@ -306,13 +315,14 @@ No valid `hello` reply within 3 s of asking twice: the app (never the
 browser) runs esptool, pinned in `requirements.txt`: `chip-id` first, and
 only for a chip it has a bundle for, `write-flash` of the four files at
 their offsets. Then it goes on to provisioning. This is the only update
-that happens without being asked for, and it never touches a board that
-answered `hello` as some other node (`box-node`).
+that happens without being asked for, it only ever writes the counter
+node's firmware, and it never touches a board that answered `hello`, or
+named itself as it started, as some other node (`box-node`).
 
 ### When
 
-Updates are started by a person, except that first flash. All of them are
-refused while a guided feeding is in progress.
+Updates are started by a person, except that first flash. All of the
+counter node's are refused while a guided feeding is in progress.
 
 ## 6. The weigh station's devices (firmware 0.6.0)
 

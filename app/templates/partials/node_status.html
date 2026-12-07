@@ -65,6 +65,43 @@
   </p>
   {% endif %}
 
+  {% if node.box %}
+  {#- The proofing box's node: connected with the same button, plugged in
+      on its own. Its readings and photographs are on the Box page. -#}
+  {% set box = node.box %}
+  <p class="small">
+    <strong>Box node:</strong>
+    {% if box.live -%}
+    online{% if box.live.ip %} at {{ box.live.ip }}{% endif %}<span class="muted">
+      {%- if box.fw %}, firmware {{ box.fw }}{% endif %}.</span>
+    {%- elif box.paired -%}
+    <span class="muted">not heard from over Wi-Fi{% if box.node.last_ip %}; it was last at {{ box.node.last_ip }}{% endif %}.</span>
+    {%- else -%}
+    <span class="muted">not paired. Plug it in on its own and press Connect.</span>
+    {%- endif %}
+    {% if box.offer %}
+    {%- if box.offer.state == "asked" %} Asked to fetch firmware {{ box.offer.version }}.
+    {%- elif box.offer.state == "started" %} Fetching firmware {{ box.offer.version }}.
+    {%- elif box.offer.state == "done" %} Updated to {{ box.offer.version }}.
+    {%- else %} <strong>The update to {{ box.offer.version }} did not go through</strong>
+      {%- if box.offer.error == "rollback" %}: it went back to the firmware it had.{% else %}.{% endif %}
+    {%- endif %}
+    {% endif %}
+  </p>
+  {% if box.newer and (box.live or node.usb) and not node.job.running %}
+  <form method="post" action="/settings/node/update"
+        hx-post="/settings/node/update" hx-target="#node-card" hx-swap="outerHTML">
+    <input type="hidden" name="kind" value="box-node">
+    <div class="row-actions">
+      <button class="btn btn-secondary" type="submit"{% if box.offer and box.offer.state in ("asked", "started") %} disabled{% endif %}>
+        Update the box node to {{ box.newer }}
+      </button>
+      <span class="muted small">It is on {{ box.fw }}. It restarts, and misses a reading or two.</span>
+    </div>
+  </form>
+  {% endif %}
+  {% endif %}
+
   {% if node.unpaired_bridge %}
   {#- Something is posting readings and being turned away: the first
       pairing closed the door on a bridge that was already running. -#}

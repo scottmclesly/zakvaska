@@ -25,6 +25,10 @@ from app.models.base import Base, created_at_column
 from app.models.types import UtcDateTime
 
 COUNTER_NODE = "counter-node"
+#: The proofing box's node: readings and photographs, no commands.
+BOX_NODE = "box-node"
+#: The nodes Connect will pair with.
+NODE_KINDS = (COUNTER_NODE, BOX_NODE)
 #: A serial bridge's row, and what its `mac` starts with. With the prefix a
 #: name has ten characters of the column's seventeen.
 BRIDGE = "bridge"
@@ -39,7 +43,7 @@ class Node(Base):
     __tablename__ = "node"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    #: What the board says it is: "counter-node". Or "bridge".
+    #: What the board says it is: "counter-node", "box-node". Or "bridge".
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     #: The Wi-Fi station address, lower case with colons. The node's identity.
     #: For a bridge, "bridge:" and its name.

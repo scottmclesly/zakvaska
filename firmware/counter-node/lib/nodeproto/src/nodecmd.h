@@ -71,6 +71,7 @@ std::string reply_ok(const std::string& re, const std::string& extra_members = "
 std::string reply_error(const std::string& re, const char* error, const std::string& extra_members = "");
 
 struct Hello {
+    std::string node = "counter-node";  // which node this is: the box node says "box-node"
     std::string fw, chip, mac;
     std::string state;        // unprovisioned | connecting | online | idle
     bool route_wifi = false;

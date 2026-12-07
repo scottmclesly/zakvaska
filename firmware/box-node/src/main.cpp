@@ -6,25 +6,36 @@
 //
 //   {"type":"box","device":"box-node","ts":123456,"air_c":24.31,"rh":61.20,"probes":{"28ff641e0f3c4a11":24.06}}
 //
-// Every CAPTURE_EVERY_MS it takes a photograph and sends that too. With
-// USE_WIFI both go straight to Zakvaska; without it both go down USB serial
-// and a bridge forwards them. `ts` is milliseconds since boot: the node has
-// no clock, and whoever receives a reading stamps the real time.
+// Every CAPTURE_EVERY_MS it takes a photograph and sends that too. Both go
+// to Zakvaska over Wi-Fi once it has been given a network (Connect, over USB),
+// or down USB serial for a bridge until then. `ts` is milliseconds since boot:
+// the node has no clock, and whoever receives a reading stamps the real time.
 //
-// It only reports. Nothing here reads the serial port, listens on the
-// network or takes an update over the air, so there is no line anyone can
-// send it that changes what it does. The heater is not its business either:
-// that is a smart plug, driven by Zakvaska.
+// On USB it answers the node protocol's commands (docs/node-protocol.md):
+// hello, scan, provision, forget and an update. Over Wi-Fi it takes an
+// update from Zakvaska when offered one, and nothing else: the lines the
+// server sends back are for the counter node and are ignored here. The heater
+// is not its business: that is a smart plug, driven by Zakvaska.
 #include <Arduino.h>
 
 #include "boxline.h"
 #include "camera.h"
 #include "config.h"
+#include "net.h"
+#include "nodecmd.h"
+#include "ota.h"
+#include "out.h"
 #include "pins.h"
 #include "sensors.h"
 #include "transport.h"
 
 namespace {
+
+char serial_line[nodecmd::MAX_LINE + 2];
+size_t serial_len = 0;
+bool serial_cut = false;
+uint32_t boot_down_since = 0;
+bool boot_fired = false;
 
 uint32_t next_capture_ms = FIRST_CAPTURE_MS;
 uint32_t next_camera_try_ms = CAMERA_RETRY_MS;
@@ -72,14 +83,109 @@ void photograph(uint32_t now) {
     transport::send_image(frame, now);
 }
 
+// {"cmd":...} on USB: exactly one reply line each. Those that need the radio
+// are handed to the Wi-Fi task, which replies when it is done.
+void command(const nodecmd::Command& cmd) {
+    using nodecmd::Kind;
+    // A host is talking to the node (Connect, an update): a photograph holds
+    // this task for seconds, and would leave it unanswered.
+    if (cmd.kind != Kind::NotACommand && !due(next_capture_ms, millis() + HOST_QUIET_MS))
+        next_capture_ms = millis() + HOST_QUIET_MS;
+    switch (cmd.kind) {
+        case Kind::NotACommand:
+            return;
+        case Kind::Unknown:
+            return out::reply(nodecmd::reply_error(cmd.name, "unknown"));
+        case Kind::Hello: {
+            nodecmd::Hello hello;
+            hello.node = NODE_NAME;
+            hello.fw = FW_VERSION;
+            hello.chip = BOARD_NAME;
+            hello.slot = ota::slot();
+            hello.pending = ota::pending();
+            hello.flash_mb = ota::flash_mb();
+            net::fill(hello);
+            out::reply(nodecmd::hello_reply(hello));
+            ota::hello_answered(net::networks_stored());
+            return;
+        }
+        case Kind::Scan:
+            if (!net::scan()) out::reply(nodecmd::reply_error("scan", "busy"));
+            return;
+        case Kind::Provision:
+            // The command is never echoed, whole or in part: it holds a password.
+            if (cmd.bad) out::reply(nodecmd::reply_error("provision", "bad_request"));
+            else if (!net::provision(cmd)) out::reply(nodecmd::reply_error("provision", "busy"));
+            return;
+        case Kind::Forget:
+            if (!net::forget(false)) out::reply(nodecmd::reply_error("forget", "busy"));
+            return;
+        case Kind::OtaBegin: {
+            const std::string reply = ota::usb_begin(cmd, millis());
+            if (!reply.empty()) out::reply(reply);  // empty: said when the slot has been erased
+            return;
+        }
+        case Kind::OtaChunk:
+            return out::reply(ota::usb_chunk(cmd, millis()));
+        case Kind::OtaEnd: {
+            bool restart = false;
+            out::reply(ota::usb_end(restart));
+            if (restart) {
+                delay(400);  // the reply leaves first
+                ESP.restart();
+            }
+            return;
+        }
+    }
+}
+
+// Only command lines mean anything here. Anything else a bridge passes on
+// (the counter node's "led" and "taplink" lines) is ignored.
+void read_serial() {
+    int waiting = Serial.available();
+    while (waiting-- > 0) {
+        const char ch = Serial.read();
+        if (ch != '\n' && ch != '\r') {
+            if (serial_len <= nodecmd::MAX_LINE) serial_line[serial_len++] = ch;
+            else serial_cut = true;
+            continue;
+        }
+        const bool cut = serial_cut || serial_len > nodecmd::MAX_LINE;
+        const size_t len = serial_len;
+        serial_len = 0;
+        serial_cut = false;
+        if (len == 0 || cut || serial_line[0] != '{') continue;
+        command(nodecmd::parse(serial_line, len));
+        if (ota::receiving()) return;  // one piece of an update per pass
+    }
+}
+
+// BOOT held for five seconds: forget the networks, the server and the token.
+void watch_boot_button(uint32_t now) {
+    if (digitalRead(PIN_BOOT) != LOW) {
+        boot_down_since = 0;
+        boot_fired = false;
+        return;
+    }
+    if (!boot_down_since) boot_down_since = now | 1;
+    else if (!boot_fired && now - boot_down_since >= BOOT_HOLD_MS) {
+        boot_fired = true;
+        net::forget(true);
+    }
+}
+
 }  // namespace
 
 void setup() {
+    ota::set_rx_buffer(Serial.setRxBufferSize(USB_RX_BUFFER));
     Serial.setTxBufferSize(8192);  // a chunk of a photograph is a 4 kB line
     Serial.begin(115200);
 #if ARDUINO_USB_CDC_ON_BOOT
     Serial.setTxTimeoutMs(0);  // never stall the sensors because nobody is listening on USB
 #endif
+    pinMode(PIN_BOOT, INPUT_PULLUP);
+    out::begin();
+    ota::begin();
     delay(300);
 
     sensors::begin();
@@ -87,21 +193,27 @@ void setup() {
     air_said = sensors::air_present();
     bus_said = sensors::i2c_bus_ok();
     probes_said = sensors::probe_count();
-    transport::say(boxline::hello_line(NODE_NAME, FW_VERSION, BOARD_NAME, camera_ok, sensors::air_name(), probes_said));
+    out::usb_only(boxline::hello_line(NODE_NAME, FW_VERSION, BOARD_NAME, camera_ok, sensors::air_name(), probes_said).c_str());
     transport::say(boxline::i2c_line(sensors::i2c_found(), millis()));
     if (!bus_said) transport::say(boxline::status_line("i2c_stuck", millis()));
 
-    transport::begin();
+    net::begin();  // its own task from here on: joining, posting and updating never hold this one up
 }
 
 void loop() {
+    read_serial();
+    std::string from_server;
+    while (net::next_host_line(from_server)) {
+    }  // the counter node's lines; nothing here for the box
     const uint32_t now = millis();
+    watch_boot_button(now);
+    ota::tick(now);
     transport::loop(now);
 
     boxline::Reading reading;
     if (sensors::loop(now, reading)) transport::send_reading(reading);
     say_changes(now);
 
-    photograph(millis());
-    delay(5);
+    if (!ota::receiving()) photograph(millis());  // a capture holds this task for seconds
+    delay(ota::receiving() ? 1 : 5);
 }

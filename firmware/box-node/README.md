@@ -4,7 +4,7 @@ A Seeed XIAO ESP32-S3 on a Grove Vision AI V2, inside the proofing box. Every th
 reads the air (temperature and humidity, from whichever Grove sensor is on
 the I2C cable) and five DS18B20 probes
 standing in the jars and the dough; every five minutes it photographs the
-jars. It tells Zakvaska all of it and is told nothing back.
+jars. It tells Zakvaska all of it, and is told nothing back but an update.
 
 ```
  air sensor  --I2C---->
@@ -13,23 +13,25 @@ jars. It tells Zakvaska all of it and is told nothing back.
  (its camera)
 ```
 
-This is station 2. Station 1 is [`../counter-node/`](../counter-node/README.md),
-and the two share a toolchain and a way of doing things, not code.
+This is station 2. Station 1 is [`../counter-node/`](../counter-node/README.md).
+The two share a toolchain, the frozen partition table, and the whole of the
+Wi-Fi side: `src/net.cpp`, `ota.cpp` and `out.cpp` are the counter node's
+(the node protocol, [`docs/node-protocol.md`](../../docs/node-protocol.md)),
+over its pure library `nodeproto`, which is linked from
+`../counter-node/lib`, not copied.
 
 ## Status
 
 | | |
 |---|---|
-| Pure code (`lib/boxnode/`) | 31 host tests pass: the Sensirion checksum against the datasheet's example, each air sensor's conversions, probe names, base64, CRC-32, chunking, and every line and POST body as text |
-| Builds | `xiao_esp32s3`, with Wi-Fi (the default) and with `-DUSE_WIFI=0` |
-| Run on a board | Since 2026-12-07 (0.2.0), on the XIAO ESP32-S3 on its Vision AI V2: photographs (640x480, about 14 kB) come over I2C and down USB whole, CRC checked. The bus is recovered when the Vision AI is left holding it. No air sensor has been read yet (it was on the Vision AI's Grove port) and no probe is wired. |
-| Zakvaska's side | not this folder's business; the two paths it POSTs to are below |
+| Pure code (`lib/boxnode/`) | 33 host tests pass: the Sensirion checksum against the datasheet's example, each air sensor's conversions, probe names, base64, CRC-32, chunking, and every line and POST body as text |
+| Builds | `xiao_esp32s3`, and `xiao_esp32s3_badimage` (test only: an image that never proves itself, to watch a rollback) |
+| Run on a board | Since 2026-12-07 (0.2.0), on the XIAO ESP32-S3 on its Vision AI V2: photographs (640x480, about 14 kB) come over I2C whole, CRC checked. 0.3.1 (2026-12-07): given the home Wi-Fi by Connect, photographs reach Zakvaska over Wi-Fi, and an update over Wi-Fi went through; a bad image sent the same way rolled itself back. No air sensor has been read yet (it was on the Vision AI's Grove port) and no probe is wired. |
+| Zakvaska's side | `app/services/box_node.py`, through `POST /api/nodes/lines` |
 
-What only a board can still show: how long a photograph's POST takes over
-Wi-Fi; that five probes on
+What only a board can still show: that five probes on
 one pin read through whatever length of cable the box needs; that the
-camera's warmth does not reach the air sensor; and that a photograph survives the
-serial line whole.
+camera's warmth does not reach the air sensor.
 
 ## Wiring
 
@@ -79,7 +81,6 @@ PlatformIO, from this folder, with the toolchain counter-node already uses, and 
 ```bash
 python3 -m venv ../.venv && ../.venv/bin/pip install platformio esptool pyserial
 ../.venv/bin/pio test -e native            # the pure code, on this computer
-cp include/secrets.h.example include/secrets.h    # then fill it in
 ../.venv/bin/pio run -e xiao_esp32s3       # build
 ```
 
@@ -97,47 +98,58 @@ it without complaint and take the scale off the air. Always name the port;
 never let the upload pick one. If both are plugged in, unplug the counter
 node, or unplug this board and see which port goes away.
 
-Without Wi-Fi, no `secrets.h` is needed:
+Flashed once over USB, it takes every later update over Wi-Fi from
+Zakvaska (Settings → Connections, "Update the box node"), or over USB from
+the same button when it is plugged in. Its bundle is built with the counter
+node's: `python scripts/build_node_firmware.py --node box-node`.
 
-```bash
-PLATFORMIO_BUILD_FLAGS="-DUSE_WIFI=0" ../.venv/bin/pio run -e xiao_esp32s3
-```
+## Wi-Fi
+
+Plugged into the computer on its own, it is connected by Zakvaska's Connect
+button, as the counter node is: Zakvaska asks it `hello`, has it scan, hands
+it the network and its password, and pairs it with a token. From then on it
+finds Zakvaska on the network by its `server_id` (mDNS `_zakvaska._tcp`) and
+posts its lines to `POST /api/nodes/lines` without a bridge. The password is
+only passed through; it is kept in the node's NVS and nowhere else. Holding
+BOOT for five seconds forgets the networks, the server and the token.
+
+An update proves itself (joins Wi-Fi and gets an answer from Zakvaska, or
+with no network stored answers a `hello` on USB) within five minutes, or the
+board goes back to the image before.
+
+Until it has a network, and whenever Wi-Fi is down long enough, its lines go
+down USB instead, for a bridge (`tools/counter-bridge/bridge.py --node box-node`).
 
 ## What it prints
 
-One JSON object per line, 115200 baud, over the board's own USB port, whether
-or not there is Wi-Fi.
+One JSON object per line, 115200 baud, over the board's own USB port while it
+has no Wi-Fi; the same lines go in Zakvaska's posts when it has.
 
 ```
-{"type":"hello","node":"box-node","fw":"0.2.0","board":"xiao_esp32s3","camera":"ok","air":"sht4x","probes":5}
+{"type":"hello","node":"box-node","fw":"0.3.1","board":"esp32s3","camera":"ok","air":"sht4x","probes":5}
 {"type":"i2c","found":["44"],"ts":488}
 {"type":"box","device":"box-node","ts":1805,"air_c":24.31,"rh":61.20,"probes":{"28ff641e0f3c4a11":24.06,"28ff0a00b201009c":23.90}}
-{"type":"status","state":"wifi_up","ts":2950}
-{"type":"status","state":"posted","what":"reading","code":200,"ts":1870}
-{"type":"status","state":"posted","what":"image","code":200,"ts":16420}
 {"type":"status","state":"probes","count":4,"ts":60012}
 ```
 
-- **hello**: once, at boot, with what was found then. `air` is the sensor's
+- **hello**: once, at boot, on USB only, with what was found then. `air` is the sensor's
   kind from the table above, or `absent`.
 - **i2c**: every address that answered on the air sensor's bus, at boot and
   whenever an air sensor is found later. The first thing to read when the
   sensor will not come up.
 - **box**: one per reading. `air_c` and `rh` are left out if the air sensor
-  did not answer or its checksum was wrong; `co2_ppm` is there only from an
-  SCD4x. `probes` holds only the probes that read:
+  did not answer or its checksum was wrong. `probes` holds only the probes that read:
   one that answers -127 (not there) or exactly 85.00 (its power-on value,
   before a first conversion) is left out. Every figure has two decimals.
-- **status**: for whoever is watching the port. A state is said when it
-  changes, not every time: `wifi_up` / `wifi_down`; `posted` / `post_failed`
-  with `what` (`reading` or `image`) and the HTTP `code` (negative when
-  nothing answered); `air_ok` / `air_absent`; `i2c_stuck` (a line of the bus is held low, so
+- **status**: a state is said when it changes, not every time: the Wi-Fi
+  side's own (`docs/node-protocol.md`: the route, an update starting or
+  failing, a rollback); `air_ok` / `air_absent`; `i2c_stuck` (a line of the bus is held low, so
   no scan is tried: a wiring fault) / `i2c_ok`; `probes` with the new
   `count`; `camera_ok` / `camera_absent`; `image_dropped`.
 - `ts` is milliseconds since the board started. It has no clock; whoever
   receives a reading records the real time.
 
-With `-DUSE_WIFI=0` each photograph goes down the same port:
+Each photograph goes the same way, as lines:
 
 ```
 {"type":"image","id":1,"bytes":183422,"chunks":60}
@@ -147,38 +159,25 @@ With `-DUSE_WIFI=0` each photograph goes down the same port:
 ```
 
 `crc` is the CRC-32 of the raw JPEG (zlib's), eight lower-case hex digits. The
-chunks go out one per pass of the loop so the sensors are not held up, which
-means **a `box` or `status` line can arrive between two chunks**; put the
-photograph together by `id` and `i`, not by what is next on the line. If the
-host stops reading part way, the node gives the photograph up and says
-`image_dropped`: there is no `image_end`, and a new `image` line means the old
-one is not coming.
-
-## What it POSTs
-
-With Wi-Fi (the default), to `ZAKVASKA_URL` from `secrets.h`:
-
-| | |
-|---|---|
-| `POST /api/sensors/box` | `Content-Type: application/json`. The body is the `box` line without `type`: `{"device":"box-node","ts":1805,"air_c":24.31,"rh":61.20,"probes":{"28ff641e0f3c4a11":24.06}}` |
-| `POST /api/sensors/box/image` | `Content-Type: image/jpeg`, `X-Device: box-node`. The body is the JPEG, nothing around it. |
-
-Both carry `X-Device`. Anything in the 200s counts as taken. Nothing is
-queued: a reading that could not be posted is gone (it was still printed), and
-the next one goes in thirty seconds. A photograph is not taken at all while
-Wi-Fi is down, and is taken as soon as it is back.
+chunks go out one per pass of the loop so the sensors are not held up (over
+Wi-Fi, only while the post queue has room), which means **a `box` or `status` line can arrive between two chunks**; put the
+photograph together by `id` and `i`, not by what is next on the line. If no
+piece can go out for a minute (a host that stopped reading, a queue that will
+not drain), the node gives the photograph up and says `image_dropped`: there
+is no `image_end`, and a new `image` line means the old one is not coming.
 
 ## How it behaves
 
-- **It only reports.** There is no command of any kind: the firmware never
-  reads the serial port, runs no web server, takes no update over the air and
-  listens on nothing. The only way to change what it does is to flash it.
+- **It reports, and takes updates.** On USB it answers the node protocol's
+  commands (`hello`, `scan`, `provision`, `forget`, an update); over Wi-Fi it
+  takes an update when Zakvaska offers one. The lines Zakvaska sends back to
+  the counter node are not sent to it, and any that reach it are ignored. It
+  runs no web server and listens on nothing.
 - Nothing waits. The air sensor and the probes are asked together and read 0.8 s
-  later; the loop carries on in between. HTTP gives up after 1.5 s to connect
-  and 2 s for a reading (8 s for a photograph), so a Zakvaska that is switched
-  off costs a few seconds a minute and no readings on the serial port.
-- Wi-Fi comes back by itself, and is asked for again every 20 s if the network
-  was not there at boot.
+  later; the loop carries on in between. Joining, posting and updating are
+  the Wi-Fi task's, on its own core.
+- No photograph is taken within a minute of a USB command, so Connect and
+  an update over USB are never left unanswered behind one.
 - The camera is asked once every five minutes and the frame takes about a
   second over I2C; the readings wait for it. If the Vision AI does not
   answer, the hello line says `"camera":"absent"`, the sensors carry on, and
@@ -198,9 +197,10 @@ Wi-Fi is down, and is taken as soon as it is back.
 | `lib/boxnode/src/sscma.*` | the Vision AI's I2C framing and its replies. Plain C++. |
 | `src/camera_vision.cpp` | the Vision AI over I2C (the box's camera) |
 | `src/camera.cpp` | a Sense board's OV5640 through `esp_camera.h` (`-DCAMERA_VISION_AI=0`) |
-| `src/transport.cpp` | serial lines, Wi-Fi and the two POSTs |
+| `src/transport.cpp` | readings and photographs into lines, paced |
+| `src/out.cpp`, `net.cpp`, `ota.cpp` | the counter node's: where a line goes, Wi-Fi and pairing, updates and rollback |
 | `include/pins.h` | the only board-specific code |
-| `include/config.h` | compile-time switches: intervals, frame size and JPEG quality, `USE_WIFI`, `USE_CAMERA` |
+| `include/config.h` | compile-time switches: intervals, frame size and JPEG quality, `USE_CAMERA`, `USE_AIR_SENSOR` |
 | `test/test_native/` | host tests |
 
 The air sensor drivers are this project's own (one command and one read each). The probes

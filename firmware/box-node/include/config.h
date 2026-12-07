@@ -1,16 +1,46 @@
 // Compile-time switches. Override any of them with -D in platformio.ini.
 #pragma once
 
-#define FW_VERSION "0.2.0"
+// 1 = the image built to fail (env xiao_esp32s3_badimage): the same firmware,
+// but it never marks itself valid and says so in its version, so that a real
+// rollback can be watched. Never part of a release.
+#ifndef ZK_BAD_IMAGE
+#define ZK_BAD_IMAGE 0
+#endif
+
+#if ZK_BAD_IMAGE
+#define FW_VERSION "0.3.1-bad"
+#else
+#define FW_VERSION "0.3.1"
+#endif
 #define NODE_NAME "box-node"
 
-// 1 = POST readings and photographs straight to Zakvaska over Wi-Fi. Needs
-// include/secrets.h (copy secrets.h.example). 0 = USB serial only: readings
-// as lines, and each photograph as base64 chunks for a bridge to put back
-// together. The serial lines are printed either way.
-#ifndef USE_WIFI
-#define USE_WIFI 1
+// ---- Wi-Fi and updates (docs/node-protocol.md), the counter node's own
+// code (src/net.cpp, ota.cpp, out.cpp; lib nodeproto). Given its network over
+// USB from Zakvaska's Connect, then it posts its lines without a bridge.
+#ifndef ZK_NO_WIFI_TASK
+#define ZK_NO_WIFI_TASK 0
 #endif
+// The USB receive buffer: an update's pieces arrive several at a time.
+#ifndef USB_RX_BUFFER
+#define USB_RX_BUFFER 32768
+#endif
+// How long an image written by OTA has to prove itself (join Wi-Fi and get a
+// 2xx from Zakvaska, or with no network stored answer a hello on USB) before
+// the bootloader goes back to the one before.
+#ifndef ROLLBACK_AFTER_MS
+#define ROLLBACK_AFTER_MS 300000UL
+#endif
+#define MDNS_HOSTNAME "zakvaska-box"
+#define BOOT_HOLD_MS 5000          // BOOT held this long forgets the networks
+#define PROVISION_TIMEOUT_MS 20000 // a `provision` gets this long to join
+#define JOIN_TIMEOUT_MS 12000      // a stored network gets this long, each try
+#define SCAN_TIMEOUT_MS 7500       // `scan` answers within 8 s
+#define SCAN_MS_PER_CHANNEL 110
+#define POST_TIMEOUT_MS 4000       // a post can carry 8 kB of photograph
+#define OTA_HTTP_TIMEOUT_MS 5000
+#define MDNS_QUERY_MS 2000
+#define MDNS_BROWSE_MS 2500        // listening for the app's _zakvaska._tcp
 
 // 0 = leave the camera out altogether (a plain XIAO ESP32-S3 with no Sense
 // board says "absent" by itself; this is for not even trying).
@@ -53,6 +83,7 @@
 #define CAPTURE_EVERY_MS 300000
 #endif
 #define FIRST_CAPTURE_MS 15000     // the first photograph, this long after boot
+#define HOST_QUIET_MS 60000        // no photograph within this of a USB command
 // FRAMESIZE_UXGA is 1600x1200. The OV5640 goes up to FRAMESIZE_5MP
 // (2592x1944); smaller ones are FRAMESIZE_SXGA, _XGA, _SVGA, _VGA.
 #ifndef CAMERA_FRAME_SIZE
@@ -68,13 +99,11 @@
 #define CAMERA_RETRY_MS 180000     // a camera that did not start is tried again
 
 // ---- transport
-#define WIFI_RETRY_MS 20000        // nudge a connection that has not come up
-#define HTTP_CONNECT_TIMEOUT_MS 1500
-#define HTTP_READING_TIMEOUT_MS 2000
-#define HTTP_IMAGE_TIMEOUT_MS 8000
 // Raw bytes per chunk line when a photograph goes over serial. A multiple of
 // three, so every chunk but the last is base64 with no padding.
 #define IMAGE_CHUNK_BYTES 3072
-// How long one chunk line may wait for the host to take it before the
-// photograph is given up. Only matters when the host has stopped reading.
+// How long one chunk line may wait on USB for the host to take it, each pass.
 #define SERIAL_CHUNK_WAIT_MS 500
+// A photograph none of whose pieces could go out for this long is given up:
+// a USB host that stopped reading, or a queue for Wi-Fi that will not drain.
+#define IMAGE_STALL_MS 60000

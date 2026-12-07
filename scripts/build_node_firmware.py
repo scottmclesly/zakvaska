@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Build the nodes' firmware and lay it out as the bundle a release carries.
 
-    python scripts/build_node_firmware.py              # every chip in CHIPS
-    python scripts/build_node_firmware.py esp32s3      # one of them
+    python scripts/build_node_firmware.py              # every node, every chip in NODES
+    python scripts/build_node_firmware.py esp32s3      # one chip, for every node that has it
+    python scripts/build_node_firmware.py --node box-node
     python scripts/build_node_firmware.py --no-build   # bundle what is already built
 
-Writes `app/firmware_bundle/counter-node/<chip>/` with `bootloader.bin`,
+Writes `app/firmware_bundle/<node>/<chip>/` with `bootloader.bin`,
 `partitions.bin`, `boot_app0.bin`, `firmware.bin` and `manifest.json`, as
 `docs/node-protocol.md` (section 5) describes and
 `app/services/node_firmware.py` reads. The directory is not in git: run this
@@ -40,16 +41,21 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-NODE = "counter-node"
-PROJECT = ROOT / "firmware" / NODE
 CORE_DIR = ROOT / "firmware" / ".pio-core"
-#: The chip a bundle is for (as the node says it in `hello`, and as esptool's
-#: chip-id comes out normalised) -> the PlatformIO environment that builds it.
-CHIPS = {
-    "esp32s3": "esp32s3",
-    "esp32c5": "xiao_esp32c5",
-    "esp32c6": "esp32c6",
+#: Each node (its project is `firmware/<node>/`), and the chips a bundle is
+#: made for (as the node says it in `hello`, and as esptool's chip-id comes
+#: out normalised) -> the PlatformIO environment that builds it.
+NODES = {
+    "counter-node": {
+        "esp32s3": "esp32s3",
+        "esp32c5": "xiao_esp32c5",
+        "esp32c6": "esp32c6",
+    },
+    "box-node": {
+        "esp32s3": "xiao_esp32s3",
+    },
 }
+CHIPS = sorted({chip for chips in NODES.values() for chip in chips})
 #: Where the firmware says its own version, inside the project.
 VERSION_IN = Path("include") / "config.h"
 #: The four images a bundle is, by the name each has in the build.
@@ -119,10 +125,10 @@ def run(command: list[str], project: Path, **kwargs) -> subprocess.CompletedProc
     return subprocess.run(command, cwd=project, env=env, **kwargs)
 
 
-def bundle_chip(chip: str, env: str, pio: Path, project: Path, out: Path, version: str,
+def bundle_chip(node: str, chip: str, env: str, pio: Path, project: Path, out: Path, version: str,
                 build: bool) -> Path:
     if build:
-        print(f"==> building {NODE} for {chip} ({env})", flush=True)
+        print(f"==> building {node} for {chip} ({env})", flush=True)
         if run([str(pio), "run", "-e", env], project).returncode != 0:
             raise BuildError(f"the build for {env} failed")
     with tempfile.TemporaryDirectory() as tmp:
@@ -169,13 +175,13 @@ def bundle_chip(chip: str, env: str, pio: Path, project: Path, out: Path, versio
             raise BuildError(f"{env}: {name} at {at:#x} would be written over the NVS partition")
         files.append({"name": name, "offset": f"{at:#x}", "sha256": sha256(path), "size": size})
     manifest = {
-        "node": NODE, "chip": chip, "version": version, **settings,
+        "node": node, "chip": chip, "version": version, **settings,
         "files": files,
         "app": {k: v for f in files if f["name"] == "firmware.bin"
                 for k, v in f.items() if k != "offset"},
     }
 
-    target = out / NODE / chip
+    target = out / node / chip
     fresh = target.with_name(chip + ".new")
     shutil.rmtree(fresh, ignore_errors=True)
     fresh.mkdir(parents=True)
@@ -189,12 +195,12 @@ def bundle_chip(chip: str, env: str, pio: Path, project: Path, out: Path, versio
     return target
 
 
-def check(target: Path, chip: str) -> None:
+def check(target: Path, node: str, chip: str) -> None:
     """Read the bundle back the way the app will."""
     sys.path.insert(0, str(ROOT))
     from app.services import node_firmware
 
-    node_firmware.read_manifest(target, NODE, chip)
+    node_firmware.read_manifest(target, node, chip)
 
 
 def main() -> int:
@@ -203,8 +209,8 @@ def main() -> int:
     ap.add_argument("--pio", type=Path, default=default_pio(), help="the project's own PlatformIO")
     ap.add_argument("--out", type=Path, default=ROOT / "app" / "firmware_bundle",
                     help="where the bundle goes")
-    ap.add_argument("--project", type=Path, default=PROJECT,
-                    help="the firmware project (default: firmware/counter-node)")
+    ap.add_argument("--node", action="append", choices=sorted(NODES),
+                    help="which node (default: every one); may be given twice")
     ap.add_argument("--no-build", action="store_true", help="bundle what is already built")
     args = ap.parse_args()
     try:
@@ -215,18 +221,21 @@ def main() -> int:
             raise BuildError(f"{args.pio} is not there. Make it:\n"
                              "  python3 -m venv firmware/.venv && "
                              "firmware/.venv/bin/pip install platformio esptool")
-        wanted = {c: CHIPS[c] for c in (args.chips or CHIPS)}
-        project = args.project.resolve()
-        have = environments(project / "platformio.ini")
-        missing = [f"{env} (for {chip})" for chip, env in wanted.items() if env not in have]
-        if missing:
-            raise BuildError(f"{project / 'platformio.ini'} has no environment "
-                             f"{', '.join(missing)}. It has: {', '.join(have)}. "
-                             "Nothing was built.")
-        version = firmware_version((project / VERSION_IN).read_text(encoding="utf-8"))
-        for chip, env in wanted.items():
-            check(bundle_chip(chip, env, args.pio, project, args.out.resolve(), version,
-                              not args.no_build), chip)
+        plan = []
+        for node in args.node or NODES:
+            project = ROOT / "firmware" / node
+            wanted = {c: e for c, e in NODES[node].items() if not args.chips or c in args.chips}
+            have = environments(project / "platformio.ini")
+            missing = [f"{env} (for {chip})" for chip, env in wanted.items() if env not in have]
+            if missing:
+                raise BuildError(f"{project / 'platformio.ini'} has no environment "
+                                 f"{', '.join(missing)}. It has: {', '.join(have)}. "
+                                 "Nothing was built.")
+            version = firmware_version((project / VERSION_IN).read_text(encoding="utf-8"))
+            plan += [(node, chip, env, project, version) for chip, env in wanted.items()]
+        for node, chip, env, project, version in plan:
+            check(bundle_chip(node, chip, env, args.pio, project, args.out.resolve(), version,
+                              not args.no_build), node, chip)
     except (BuildError, ValueError, OSError) as exc:
         print(f"build_node_firmware: {exc}", file=sys.stderr)
         return 1

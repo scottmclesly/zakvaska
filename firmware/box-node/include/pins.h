@@ -5,7 +5,11 @@
 #error "The box node is a XIAO ESP32-S3. Add another board's pins here before building for it."
 #endif
 
-#define BOARD_NAME "xiao_esp32s3"
+// The chip, as Zakvaska keys a firmware bundle (app/firmware_bundle/box-node/esp32s3/).
+#define BOARD_NAME "esp32s3"
+
+// BOOT held five seconds forgets the Wi-Fi networks, the server and the token.
+#define PIN_BOOT 0
 
 // The air sensor (temperature and humidity; which one is found at boot), on
 // the XIAO's own I2C pads: Grove white to D4, yellow to D5.

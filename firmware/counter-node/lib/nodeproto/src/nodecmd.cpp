@@ -190,7 +190,7 @@ std::string reply_error(const std::string& re, const char* error, const std::str
 
 std::string hello_reply(const Hello& h) {
     using zkjson::escape;
-    std::string m = "\"node\":\"counter-node\",\"fw\":\"" + escape(h.fw) + "\",\"chip\":\"" + escape(h.chip) +
+    std::string m = "\"node\":\"" + escape(h.node) + "\",\"fw\":\"" + escape(h.fw) + "\",\"chip\":\"" + escape(h.chip) +
                     "\",\"mac\":\"" + escape(h.mac) + "\",\"state\":\"" + escape(h.state) + "\",\"route\":\"" +
                     (h.route_wifi ? "wifi" : "usb") + "\"";
     if (h.joined)
