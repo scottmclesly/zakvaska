@@ -258,11 +258,20 @@ class TestEsptoolStaysApart:
 
 
 class TestUpdateCheck:
-    def test_about_offers_it_and_the_server_does_not_call_out(self, client):
-        page = client.get("/about").text
+    def test_settings_offers_it_and_the_server_does_not_call_out(self, client):
+        page = client.get("/settings").text
         assert "data-update-check" in page
         assert f'data-current="{app.__version__}"' in page
         assert "api.github.com/repos/scottmclesly/zakvaska/releases/latest" in page
+
+    def test_about_points_there_and_no_longer_holds_it(self, client):
+        page = client.get("/about").text
+        assert "data-update-check" not in page
+        assert 'href="/settings#updates"' in page
+
+    def test_the_desktop_menu_opens_it_where_it_is(self):
+        shell = (ROOT / "desktop/src-tauri/src/main.rs").read_text(encoding="utf-8")
+        assert '"/settings?check-updates=1#updates"' in shell
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in server is a shell script")

@@ -7,6 +7,18 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.14.3] - 2026-12-07
+
+Updates are in Settings.
+
+### Changed
+
+- **"Check for a newer version" moved from About to Settings**, at the foot
+  of the General tab, where the other things you do to the app are. About
+  keeps the version and a link there, and the desktop app's "Check for
+  updates" menu opens Settings. It is still the browser asking GitHub, and
+  only on a press.
+
 ## [1.14.2] - 2026-12-07
 
 A jar's tag can be given from the jar's own Edit page.
