@@ -60,13 +60,70 @@ bool bus_idle() {
     pinMode(PIN_I2C_SDA, INPUT_PULLUP);
     pinMode(PIN_I2C_SCL, INPUT_PULLUP);
     delay(2);
+    // A device left half way through a byte (its master restarted under it)
+    // holds SDA low until it is clocked to the end: the standard recovery is
+    // up to nine clocks, then a STOP. Only SCL is driven, and only while SDA
+    // is stuck; with SCL itself held low there is nothing to be done here.
+    for (int i = 0; i < 9 && digitalRead(PIN_I2C_SDA) == LOW && digitalRead(PIN_I2C_SCL) == HIGH; i++) {
+        pinMode(PIN_I2C_SCL, OUTPUT);
+        digitalWrite(PIN_I2C_SCL, LOW);
+        delayMicroseconds(10);
+        pinMode(PIN_I2C_SCL, INPUT_PULLUP);
+        delayMicroseconds(10);
+    }
+    if (digitalRead(PIN_I2C_SDA) == HIGH && digitalRead(PIN_I2C_SCL) == HIGH) {
+        pinMode(PIN_I2C_SDA, OUTPUT);  // STOP: SDA rises while SCL is high
+        digitalWrite(PIN_I2C_SDA, LOW);
+        delayMicroseconds(10);
+        pinMode(PIN_I2C_SDA, INPUT_PULLUP);
+        delayMicroseconds(10);
+    }
     const bool idle = digitalRead(PIN_I2C_SDA) == HIGH && digitalRead(PIN_I2C_SCL) == HIGH;
-    Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
+    // The Vision AI hands frames over 250 bytes at a time; the core's
+    // buffer is 128 unless told otherwise.
+    Wire.setBufferSize(300);
+    Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 400000);
     Wire.setTimeOut(50);  // a sensor that is not there costs this, not a hung loop
     return idle;
 }
 
+// One DHT22 reading, bit by bit: about 5 ms with interrupts held off,
+// because a bit is told apart by a high of 26 us (0) or 70 us (1).
+// Returns false if it did not answer, or the edges came at the wrong times.
+bool dht_read(uint8_t bytes[airsensor::DHT_BYTES]) {
+    pinMode(PIN_DHT, OUTPUT);
+    digitalWrite(PIN_DHT, LOW);
+    delay(2);  // the start signal: at least 1 ms
+    // Waits while the line is at `level`, up to `limit_us`; how long it was,
+    // or -1 if it never changed.
+    auto held = [](int level, uint32_t limit_us) -> int32_t {
+        const uint32_t t0 = micros();
+        while (digitalRead(PIN_DHT) == level)
+            if (micros() - t0 > limit_us) return -1;
+        return static_cast<int32_t>(micros() - t0);
+    };
+    bool ok = true;
+    memset(bytes, 0, airsensor::DHT_BYTES);
+    noInterrupts();
+    pinMode(PIN_DHT, INPUT_PULLUP);
+    // Its answer: the line let go (high for 20-40 us), then low 80, high 80.
+    if (held(HIGH, 200) < 0 || held(LOW, 200) < 0 || held(HIGH, 200) < 0) ok = false;
+    for (int i = 0; ok && i < 40; i++) {
+        const int32_t low = held(LOW, 120);
+        const int32_t high = held(HIGH, 150);
+        if (low < 0 || high < 0) {
+            ok = false;
+            break;
+        }
+        if (high > 48) bytes[i / 8] |= static_cast<uint8_t>(0x80 >> (i % 8));
+    }
+    interrupts();
+    pinMode(PIN_DHT, INPUT_PULLUP);  // left high between readings, as it idles
+    return ok;
+}
+
 bool air_send(airsensor::Kind kind, uint8_t address) {
+    if (kind == airsensor::Kind::DHT22) return true;  // asked and read in one go, in air_read
     const airsensor::Command c = airsensor::measure(kind);
     Wire.beginTransmission(address);
     Wire.write(c.bytes, c.len);
@@ -74,6 +131,10 @@ bool air_send(airsensor::Kind kind, uint8_t address) {
 }
 
 bool air_read(airsensor::Kind kind, uint8_t address, airsensor::Reading& out) {
+    if (kind == airsensor::Kind::DHT22) {
+        uint8_t bytes[airsensor::DHT_BYTES];
+        return dht_read(bytes) && airsensor::parse(kind, bytes, airsensor::DHT_BYTES, out);
+    }
     const airsensor::Command c = airsensor::measure(kind);
     uint8_t reply[9];
     if (Wire.requestFrom(address, static_cast<uint8_t>(c.reply_len)) != c.reply_len) {
@@ -84,41 +145,38 @@ bool air_read(airsensor::Kind kind, uint8_t address, airsensor::Reading& out) {
     return airsensor::parse(kind, reply, c.reply_len, out);
 }
 
-bool scd4x_start(uint8_t address) {
-    Wire.beginTransmission(address);
-    Wire.write(airsensor::SCD4X_START, 2);
-    // It NACKs if it is already measuring (the node restarted, the sensor
-    // did not): that is fine, it is doing what it was to be told.
-    Wire.endTransmission();
-    return true;
-}
-
 // Looks at the bus and settles which air sensor is on it, by asking each
-// candidate for a reading. Blocks for at most a few hundred milliseconds.
+// candidate for a reading. Blocks for at most a few hundred milliseconds,
+// or two seconds more while there is no sensor at all.
 void find_air() {
     i2c_seen.clear();
     air_kind = airsensor::Kind::NONE;
     bus_ok = bus_idle();
-    if (!bus_ok) return;
-    for (uint8_t a = 0x08; a <= 0x77; a++) {
+    if (bus_ok) {
+        for (uint8_t a = 0x08; a <= 0x77; a++) {
+        // 0x62 is the Vision AI: its address alone changes nothing either.
         Wire.beginTransmission(a);  // an address and a stop: changes nothing
-        if (Wire.endTransmission() == 0) i2c_seen.push_back(a);
-    }
-    for (const airsensor::Candidate& c : airsensor::candidates(i2c_seen)) {
-        if (c.kind == airsensor::Kind::SCD4X) {
-            // It measures every five seconds once started and has nothing
-            // to show before then: its answering at 0x62 is taken as enough.
-            scd4x_start(c.address);
-            air_kind = c.kind, air_address = c.address;
-            return;
+            if (Wire.endTransmission() == 0) i2c_seen.push_back(a);
         }
-        airsensor::Reading r;
-        if (air_send(c.kind, c.address)) {
-            delay(airsensor::measure(c.kind).wait_ms);
-            if (air_read(c.kind, c.address, r)) {
-                air_kind = c.kind, air_address = c.address;
-                return;
+        for (const airsensor::Candidate& c : airsensor::candidates(i2c_seen)) {
+            airsensor::Reading r;
+            if (air_send(c.kind, c.address)) {
+                delay(airsensor::measure(c.kind).wait_ms);
+                if (air_read(c.kind, c.address, r)) {
+                    air_kind = c.kind, air_address = c.address;
+                    return;
+                }
             }
+        }
+    }
+    // Not on I2C: a one-wire DHT22 on its own pin. Two tries, two seconds
+    // apart (it will not be read more often), only at boot and once a minute.
+    airsensor::Reading r;
+    for (int i = 0; i < 2; i++) {
+        if (i) delay(2100);
+        if (air_read(airsensor::Kind::DHT22, 0, r)) {
+            air_kind = airsensor::Kind::DHT22;
+            return;
         }
     }
 }
@@ -168,14 +226,10 @@ bool loop(uint32_t now, boxline::Reading& out) {
         out.has_air = true;
         out.air_c = air.air_c;
         out.rh = air.rh;
-        out.has_co2 = air.has_co2;
-        out.co2_ppm = air.co2_ppm;
     } else if (air_kind != airsensor::Kind::NONE && ++air_misses >= AIR_MISSES_TO_LOSE) {
         // Gone, or not what it seemed: found again at the next search.
         air_kind = airsensor::Kind::NONE;
         air_misses = 0;
-    } else if (air_kind == airsensor::Kind::SCD4X) {
-        scd4x_start(air_address);  // a sensor that lost power stops measuring
     }
     for (size_t i = 0; i < found; i++) {
         const float c = dallas.getTempC(roms[i]);

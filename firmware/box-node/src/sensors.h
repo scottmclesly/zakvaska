@@ -21,7 +21,7 @@ const std::vector<uint8_t>& i2c_found();
 
 bool i2c_bus_ok();        // both lines were high when the bus was last looked at
 bool air_present();       // the air sensor answered the last time it was asked
-const char* air_name();   // which one: "sht4x", "sht3x", "aht20", "scd4x" or "absent"
+const char* air_name();   // which one: "sht4x", "sht3x", "aht20" or "absent"
 
 size_t probe_count();     // probes found by the last search of the bus
 

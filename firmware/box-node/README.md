@@ -1,6 +1,6 @@
 # Box node
 
-A Seeed XIAO ESP32-S3 Sense inside the proofing box. Every thirty seconds it
+A Seeed XIAO ESP32-S3 on a Grove Vision AI V2, inside the proofing box. Every thirty seconds it
 reads the air (temperature and humidity, from whichever Grove sensor is on
 the I2C cable) and five DS18B20 probes
 standing in the jars and the dough; every five minutes it photographs the
@@ -9,7 +9,8 @@ jars. It tells Zakvaska all of it and is told nothing back.
 ```
  air sensor  --I2C---->
  5 x DS18B20 --1-Wire-> box node --Wi-Fi, HTTP--> Zakvaska
- OV5640 (Sense board)->          --USB serial---> (a bridge, when there is no Wi-Fi)
+ Vision AI V2 --I2C---->          --USB serial---> (a bridge, when there is no Wi-Fi)
+ (its camera)
 ```
 
 This is station 2. Station 1 is [`../counter-node/`](../counter-node/README.md),
@@ -21,11 +22,11 @@ and the two share a toolchain and a way of doing things, not code.
 |---|---|
 | Pure code (`lib/boxnode/`) | 31 host tests pass: the Sensirion checksum against the datasheet's example, each air sensor's conversions, probe names, base64, CRC-32, chunking, and every line and POST body as text |
 | Builds | `xiao_esp32s3`, with Wi-Fi (the default) and with `-DUSE_WIFI=0` |
-| Run on a board | Flashed onto the XIAO ESP32-S3 Sense over USB on 2026-12-07 (0.2.0): it boots, says `hello`, reads, and reports a stuck I2C bus as `i2c_stuck`. No air sensor or camera has answered it yet (wiring), so neither a reading nor a photograph has been checked on the real parts. |
+| Run on a board | Since 2026-12-07 (0.2.0), on the XIAO ESP32-S3 on its Vision AI V2: photographs (640x480, about 14 kB) come over I2C and down USB whole, CRC checked. The bus is recovered when the Vision AI is left holding it. No air sensor has been read yet (it was on the Vision AI's Grove port) and no probe is wired. |
 | Zakvaska's side | not this folder's business; the two paths it POSTs to are below |
 
-What only a board can show: that the camera starts and a 1600x1200 frame
-comes out, how big it is and how long the POST takes; that five probes on
+What only a board can still show: how long a photograph's POST takes over
+Wi-Fi; that five probes on
 one pin read through whatever length of cable the box needs; that the
 camera's warmth does not reach the air sensor; and that a photograph survives the
 serial line whole.
@@ -34,12 +35,14 @@ serial line whole.
 
 | Part | To | Notes |
 |---|---|---|
-| Air sensor: SDA (Grove white) | D4 (GPIO 5) | I2C. Grove modules carry their own pull-ups. |
-| Air sensor: SCL (Grove yellow) | D5 (GPIO 6) | |
+| Grove Vision AI V2 | the XIAO sits on it | It answers on the XIAO's I2C (D4, D5) at 0x62, and also holds 0x28, D2, D3 and D7. Its own Grove port goes to its own chip, **not** to the XIAO: a sensor plugged in there cannot be read. |
+| Air sensor, I2C kind: SDA (Grove white) | D4 (GPIO 5) | on the same bus as the Vision AI. Grove modules carry their own pull-ups. |
+| Air sensor, I2C kind: SCL (Grove yellow) | D5 (GPIO 6) | |
+| Air sensor, DHT22 (one wire): yellow | D1 (GPIO 2) | white left loose |
 | Air sensor: VCC (red), GND (black) | 3V3, GND | |
-| DS18B20 x 5: data | D2 (GPIO 3) | all five on the one pin, with **one 4.7 k resistor from the data line to 3V3**. Without it nothing on the bus answers. |
+| DS18B20 x 5: data | D0 (GPIO 1) | all five on the one pin, with **one 4.7 k resistor from the data line to 3V3**. Without it nothing on the bus answers. |
 | DS18B20 x 5: VDD, GND | 3V3, GND | three wires each. Parasite power (two wires) is not supported: the node does not hold the line up through a conversion. |
-| Camera (OV5640) | the Sense board's own connector | nothing to wire. Its pins are in `include/pins.h` because the driver must be told, not because they can be moved. |
+| Camera | the Vision AI V2's own CSI connector | nothing to wire on the XIAO. Frames come over I2C (`src/camera_vision.cpp`): the node sends `AT+SENSOR=1,1,2` (640x480) at start and `AT+SAMPLE=1` for each photograph, and gets the JPEG back as base64. Seeed's SSCMA firmware must be on the board (it shipped with it). Build with `-DCAMERA_VISION_AI=0` for a XIAO Sense's OV5640 instead. |
 
 Which air sensor it is is found at boot from what answers on the bus, by
 asking each candidate for a reading, and looked for again every minute while
@@ -50,11 +53,12 @@ there is none:
 | `sht4x` | SHT40/41/45 | 0x44 / 0x45 | tried first at those addresses |
 | `sht3x` | SHT30/31/35 | 0x44 / 0x45 | if an SHT4x's command got no reading |
 | `aht20` | AHT20, DHT20 (Grove Temp&Humi V2.0) | 0x38 | |
-| `scd4x` | SCD40/41 (Grove CO2 & Temp&Humi) | 0x62 | started once at boot, measures every 5 s; adds `co2_ppm`. Reads a few degrees warm from its own heat. |
+| `dht22` | DHT22/AM2302 (Grove Temp&Humi Pro) | not I2C: D1 | tried when nothing on I2C answers |
 
 Every command sent is a measurement or a read: nothing is written into a
-sensor's settings or calibration. A Grove DHT11/DHT22 (one data wire, not
-I2C) is not supported.
+sensor's settings or calibration. An SCD4x cannot be used: it would share
+0x62 with the Vision AI. A DHT11 is refused (its figures are whole numbers in
+the same bytes).
 
 The light pad behind the jars is a separate thing with its own supply and its
 own switch. This node does not drive it and does not know whether it is on. Nor
@@ -175,10 +179,10 @@ Wi-Fi is down, and is taken as soon as it is back.
   off costs a few seconds a minute and no readings on the serial port.
 - Wi-Fi comes back by itself, and is asked for again every 20 s if the network
   was not there at boot.
-- The camera takes two frames and throws them away before the one it keeps, so
-  the exposure has settled. If it does not start (a XIAO with no Sense board,
-  or no PSRAM) the hello line says `"camera":"absent"`, the sensors carry on,
-  and it is tried again every three minutes.
+- The camera is asked once every five minutes and the frame takes about a
+  second over I2C; the readings wait for it. If the Vision AI does not
+  answer, the hello line says `"camera":"absent"`, the sensors carry on, and
+  it is tried again every three minutes.
 - USB serial never blocks: with nobody listening, lines are dropped.
 
 ## Layout
@@ -191,7 +195,9 @@ Wi-Fi is down, and is taken as soon as it is back.
 | `lib/boxnode/src/boxline.*` | every line and the POST body, from plain values |
 | `src/main.cpp` | when things happen |
 | `src/sensors.cpp` | I2C and 1-Wire, never blocking |
-| `src/camera.cpp` | the OV5640 through `esp_camera.h` |
+| `lib/boxnode/src/sscma.*` | the Vision AI's I2C framing and its replies. Plain C++. |
+| `src/camera_vision.cpp` | the Vision AI over I2C (the box's camera) |
+| `src/camera.cpp` | a Sense board's OV5640 through `esp_camera.h` (`-DCAMERA_VISION_AI=0`) |
 | `src/transport.cpp` | serial lines, Wi-Fi and the two POSTs |
 | `include/pins.h` | the only board-specific code |
 | `include/config.h` | compile-time switches: intervals, frame size and JPEG quality, `USE_WIFI`, `USE_CAMERA` |

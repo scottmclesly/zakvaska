@@ -22,8 +22,6 @@ struct Reading {
     bool has_air = false;    // the air sensor answered, checksums and all
     float air_c = 0;
     float rh = 0;
-    bool has_co2 = false;    // only an SCD4x measures it
-    uint16_t co2_ppm = 0;
     std::vector<Probe> probes;  // only the probes that read
 };
 
@@ -32,9 +30,8 @@ struct Reading {
 std::string fixed2(double value);
 
 // The POST body:
-//   {"device":"box-node","ts":123,"air_c":24.31,"rh":61.20,"co2_ppm":612,"probes":{"28ff...":24.06}}
-// `air_c` and `rh` are left out when the air sensor did not answer, and
-// `co2_ppm` unless it is a sensor that measures it. `probes` is
+//   {"device":"box-node","ts":123,"air_c":24.31,"rh":61.20,"probes":{"28ff...":24.06}}
+// `air_c` and `rh` are left out when the air sensor did not answer. `probes` is
 // always there, empty if nothing read. A probe whose value is not plausible
 // (probes::plausible) is left out here too, whatever the caller passed.
 std::string reading_body(const std::string& device, const Reading& reading);

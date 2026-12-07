@@ -28,7 +28,7 @@ const char* name(Kind kind) {
         case Kind::SHT4X: return "sht4x";
         case Kind::SHT3X: return "sht3x";
         case Kind::AHT20: return "aht20";
-        case Kind::SCD4X: return "scd4x";
+        case Kind::DHT22: return "dht22";
         default: return "absent";
     }
 }
@@ -41,8 +41,6 @@ std::vector<Candidate> candidates(const std::vector<uint8_t>& found) {
             out.push_back({Kind::SHT3X, a});
         } else if (a == 0x38) {
             out.push_back({Kind::AHT20, a});
-        } else if (a == 0x62) {
-            out.push_back({Kind::SCD4X, a});
         }
     }
     return out;
@@ -53,7 +51,6 @@ Command measure(Kind kind) {
         case Kind::SHT4X: return {{0xFD, 0, 0}, 1, 10, 6};
         case Kind::SHT3X: return {{0x24, 0x00, 0}, 2, 20, 6};
         case Kind::AHT20: return {{0xAC, 0x33, 0x00}, 3, 85, 7};
-        case Kind::SCD4X: return {{0xEC, 0x05, 0}, 2, 2, 9};
         default: return {{0, 0, 0}, 0, 0, 0};
     }
 }
@@ -89,13 +86,15 @@ bool parse(Kind kind, const uint8_t* reply, size_t len, Reading& out) {
             r.air_c = t_raw * 200.0f / 1048576.0f - 50.0f;
             break;
         }
-        case Kind::SCD4X: {
-            if (len < 9 || !words_ok(reply, 3)) return false;
-            r.has_co2 = true;
-            r.co2_ppm = word(reply);
-            r.air_c = sensirion_c(word(reply + 3));
-            r.rh = clamp_rh(100.0f * word(reply + 6) / 65535.0f);
-            if (r.co2_ppm == 0) return false;  // nothing measured yet since it started
+        case Kind::DHT22: {
+            if (len < DHT_BYTES) return false;
+            if (static_cast<uint8_t>(reply[0] + reply[1] + reply[2] + reply[3]) != reply[4]) return false;
+            const uint16_t rh_raw = static_cast<uint16_t>(reply[0] << 8 | reply[1]);
+            const uint16_t t_raw = static_cast<uint16_t>((reply[2] & 0x7F) << 8 | reply[3]);
+            if (rh_raw > 1000) return false;  // not a DHT22's figure (a DHT11 says whole percent here)
+            r.rh = rh_raw / 10.0f;
+            r.air_c = (reply[2] & 0x80 ? -1.0f : 1.0f) * t_raw / 10.0f;
+            if (rh_raw == 0 && t_raw == 0) return false;  // a line held low reads as nothing but zeros
             break;
         }
         default: return false;

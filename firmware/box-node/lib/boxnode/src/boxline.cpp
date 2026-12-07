@@ -23,7 +23,6 @@ std::string reading_fields(const std::string& device, const Reading& r) {
     std::string out = "\"device\":" + quoted(device) + ",\"ts\":" + std::to_string(r.ts);
     if (r.has_air && std::isfinite(r.air_c) && std::isfinite(r.rh))
         out += ",\"air_c\":" + fixed2(r.air_c) + ",\"rh\":" + fixed2(r.rh);
-    if (r.has_air && r.has_co2) out += ",\"co2_ppm\":" + std::to_string(r.co2_ppm);
     out += ",\"probes\":{";
     bool first = true;
     for (const Probe& p : r.probes) {

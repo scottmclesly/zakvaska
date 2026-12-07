@@ -18,6 +18,16 @@
 #define USE_CAMERA 1
 #endif
 
+// 1 = the camera is the Grove Vision AI V2's, asked for frames over I2C
+// (src/camera_vision.cpp); 0 = a XIAO ESP32-S3 Sense board's own OV5640.
+#ifndef CAMERA_VISION_AI
+#define CAMERA_VISION_AI 1
+#endif
+// How long a frame from the Vision AI may take to come over I2C.
+#define VISION_CAPTURE_MS 6000
+// The most a frame may be as base64 (a 640x480 frame is about 15 kB).
+#define VISION_MAX_REPLY 120000
+
 // ---- sensors
 #ifndef READ_EVERY_MS
 #define READ_EVERY_MS 30000

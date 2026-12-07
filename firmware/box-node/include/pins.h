@@ -2,7 +2,7 @@
 #pragma once
 
 #if !defined(CONFIG_IDF_TARGET_ESP32S3)
-#error "The box node is a XIAO ESP32-S3 Sense. Add another board's pins here before building for it."
+#error "The box node is a XIAO ESP32-S3. Add another board's pins here before building for it."
 #endif
 
 #define BOARD_NAME "xiao_esp32s3"
@@ -12,9 +12,15 @@
 #define PIN_I2C_SDA 5         // D4
 #define PIN_I2C_SCL 6         // D5
 
+// A one-wire DHT22 (Grove DHT22/AM2302), if that is the air sensor: its
+// yellow wire here, white left loose. The Grove port on the Vision AI board
+// goes to that board's own chip, not to the XIAO, so it cannot be used.
+#define PIN_DHT 2             // D1
+
 // All five DS18B20 probes share this one pin. It needs a 4.7 k pull-up to 3V3:
 // the bus idles high and nothing on it can drive it there.
-#define PIN_ONEWIRE 3         // D2
+// D2 and D3 are held by the Grove Vision AI V2 under the XIAO, so not D2.
+#define PIN_ONEWIRE 1         // D0
 
 // The OV5640 on the Sense expansion board. These are fixed by the board-to-
 // board connector, not a choice. It has no power-down or reset line.

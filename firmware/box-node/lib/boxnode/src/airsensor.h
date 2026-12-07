@@ -10,8 +10,9 @@
 //   sht4x   0x44 / 0x45  FD                   10 ms   T(2) crc RH(2) crc
 //   sht3x   0x44 / 0x45  24 00                20 ms   T(2) crc RH(2) crc
 //   aht20   0x38         AC 33 00             85 ms   status RH(20 bits) T(20 bits) crc
-//   scd4x   0x62         EC 05 (it measures   1 ms    CO2(2) crc T(2) crc RH(2) crc
-//                        by itself every 5 s)
+//   dht22   not I2C: one data wire on PIN_DHT (the Grove DHT22/AM2302's yellow).
+//           Pulled low 2 ms, it answers 40 bits: RH x10 (2), T x10 (2, top
+//           bit the sign), and a byte that is the sum of the four.
 //
 // 0x44 is either an SHT4x or an SHT3x; they take different commands and
 // nothing harmful is said to the wrong one (an SHT3x ignores a lone FD, an
@@ -27,9 +28,11 @@
 
 namespace airsensor {
 
-enum class Kind { NONE, SHT4X, SHT3X, AHT20, SCD4X };
+enum class Kind { NONE, SHT4X, SHT3X, AHT20, DHT22 };
 
 const char* name(Kind kind);  // "sht4x", ... ; "absent" for NONE
+
+constexpr size_t DHT_BYTES = 5;
 
 struct Candidate {
     Kind kind;
@@ -47,15 +50,13 @@ struct Command {
 };
 Command measure(Kind kind);
 
-// The one thing an SCD4x is told once, at boot: start measuring every five
-// seconds (start_periodic_measurement). It is said again if it stops answering.
-constexpr uint8_t SCD4X_START[2] = {0x21, 0xB1};
+// 0x62 is never a candidate: it is the Grove Vision AI V2 the XIAO sits on
+// (so an SCD4x, which also lives there, cannot be used with it), and 0x28 is
+// that board's too.
 
 struct Reading {
     float air_c = 0;
     float rh = 0;
-    bool has_co2 = false;
-    uint16_t co2_ppm = 0;
 };
 
 // Sensirion's word checksum: CRC-8, poly 0x31, from 0xFF.

@@ -14,6 +14,7 @@
 #include "encode.h"
 #include "probes.h"
 #include "airsensor.h"
+#include "sscma.h"
 
 void setUp() {}
 void tearDown() {}
@@ -172,9 +173,9 @@ void test_which_sensor_an_address_means() {
     TEST_ASSERT_TRUE(sht[0].kind == Kind::SHT4X && sht[1].kind == Kind::SHT3X && sht[1].address == 0x44);
     TEST_ASSERT_TRUE(airsensor::candidates({0x45})[0].address == 0x45);
     TEST_ASSERT_TRUE(airsensor::candidates({0x38})[0].kind == Kind::AHT20);
-    TEST_ASSERT_TRUE(airsensor::candidates({0x62})[0].kind == Kind::SCD4X);
+    TEST_ASSERT_EQUAL_size_t(0, airsensor::candidates({0x28, 0x62}).size());  // the Vision AI board's own
     TEST_ASSERT_EQUAL_STRING("absent", airsensor::name(Kind::NONE));
-    TEST_ASSERT_EQUAL_STRING("scd4x", airsensor::name(Kind::SCD4X));
+    TEST_ASSERT_EQUAL_STRING("aht20", airsensor::name(Kind::AHT20));
 }
 
 void test_no_command_writes_a_setting() {
@@ -185,9 +186,6 @@ void test_no_command_writes_a_setting() {
     TEST_ASSERT_TRUE(m3.len == 2 && m3.bytes[0] == 0x24 && m3.bytes[1] == 0x00);
     const auto ma = airsensor::measure(Kind::AHT20);
     TEST_ASSERT_TRUE(ma.len == 3 && ma.bytes[0] == 0xAC && ma.bytes[1] == 0x33 && ma.bytes[2] == 0x00 && ma.wait_ms >= 80);
-    const auto ms = airsensor::measure(Kind::SCD4X);
-    TEST_ASSERT_TRUE(ms.len == 2 && ms.bytes[0] == 0xEC && ms.bytes[1] == 0x05 && ms.reply_len == 9);
-    TEST_ASSERT_TRUE(airsensor::SCD4X_START[0] == 0x21 && airsensor::SCD4X_START[1] == 0xB1);
     TEST_ASSERT_EQUAL_size_t(0, airsensor::measure(Kind::NONE).len);
 }
 
@@ -198,7 +196,6 @@ void test_sht4x_points_and_clamp() {
     TEST_ASSERT_TRUE(airsensor::parse(Kind::SHT4X, reply, 6, r));
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 25.0f, r.air_c);
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 50.0f, r.rh);
-    TEST_ASSERT_FALSE(r.has_co2);
     two_words(16852, 0, reply);       // 0 C, and -6 % before the clamp
     TEST_ASSERT_TRUE(airsensor::parse(Kind::SHT4X, reply, 6, r));
     TEST_ASSERT_FLOAT_WITHIN(0.005f, 0.0f, r.air_c);
@@ -230,11 +227,30 @@ void test_a_bad_checksum_on_either_word_is_refused() {
     // A bus with nothing on it reads all ones, and all zeros if held low.
     const uint8_t ones[9] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     const uint8_t zeros[9] = {0};
-    for (Kind k : {Kind::SHT4X, Kind::SHT3X, Kind::AHT20, Kind::SCD4X}) {
+    for (Kind k : {Kind::SHT4X, Kind::SHT3X, Kind::AHT20}) {
         TEST_ASSERT_FALSE(airsensor::parse(k, ones, 9, r));
         TEST_ASSERT_FALSE(airsensor::parse(k, zeros, 9, r));
     }
     TEST_ASSERT_FALSE(airsensor::parse(Kind::SHT4X, reply, 5, r));  // short
+}
+
+void test_dht22_forty_bits() {
+    airsensor::Reading r;
+    const uint8_t warm[5] = {0x02, 0x8C, 0x01, 0x5F, static_cast<uint8_t>(0x02 + 0x8C + 0x01 + 0x5F)};  // 65.2 %, 35.1 C
+    TEST_ASSERT_TRUE(airsensor::parse(Kind::DHT22, warm, 5, r));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 65.2f, r.rh);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 35.1f, r.air_c);
+    const uint8_t cold[5] = {0x01, 0xF4, 0x80, 0x65, static_cast<uint8_t>(0x01 + 0xF4 + 0x80 + 0x65)};  // 50.0 %, -10.1 C
+    TEST_ASSERT_TRUE(airsensor::parse(Kind::DHT22, cold, 5, r));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, -10.1f, r.air_c);
+    uint8_t bad[5] = {0x02, 0x8C, 0x01, 0x5F, 0};
+    TEST_ASSERT_FALSE(airsensor::parse(Kind::DHT22, bad, 5, r));                      // checksum
+    const uint8_t dht11[5] = {0x41, 0x00, 0x17, 0x00, 0x58};                          // 65 %, 23 C from a DHT11
+    TEST_ASSERT_FALSE(airsensor::parse(Kind::DHT22, dht11, 5, r));
+    const uint8_t zeros[5] = {0};
+    TEST_ASSERT_FALSE(airsensor::parse(Kind::DHT22, zeros, 5, r));
+    TEST_ASSERT_FALSE(airsensor::parse(Kind::DHT22, warm, 4, r));
+    TEST_ASSERT_EQUAL_STRING("dht22", airsensor::name(Kind::DHT22));
 }
 
 void aht20_reply(uint8_t status, uint32_t rh, uint32_t t, uint8_t out[7]) {
@@ -258,22 +274,6 @@ void test_aht20_twenty_bit_fields() {
     TEST_ASSERT_FALSE(airsensor::parse(Kind::AHT20, reply, 7, r));
 }
 
-void test_scd4x_three_words_and_co2() {
-    uint8_t reply[9];
-    two_words(612, 0x6666, reply);
-    reply[6] = 0x80, reply[7] = 0x00, reply[8] = airsensor::crc8(reply + 6, 2);
-    airsensor::Reading r;
-    TEST_ASSERT_TRUE(airsensor::parse(Kind::SCD4X, reply, 9, r));
-    TEST_ASSERT_TRUE(r.has_co2);
-    TEST_ASSERT_EQUAL_UINT16(612, r.co2_ppm);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 25.0f, r.air_c);
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 50.0f, r.rh);
-    two_words(0, 0x6666, reply);  // 0 ppm: it has not measured since it started
-    reply[8] = airsensor::crc8(reply + 6, 2);
-    TEST_ASSERT_FALSE(airsensor::parse(Kind::SCD4X, reply, 9, r));
-}
-
-// ------------------------------------------------------------------ probes
 void test_a_rom_is_sixteen_lower_case_hex_digits() {
     const uint8_t rom[8] = {0x28, 0xFF, 0x64, 0x1E, 0x0F, 0x3C, 0x4A, 0x11};
     TEST_ASSERT_EQUAL_STRING("28ff641e0f3c4a11", probes::rom_hex(rom).c_str());
@@ -418,15 +418,6 @@ void test_no_air_sensor_leaves_out_air_and_humidity() {
     assert_json(boxline::reading_line("box-node", r));
 }
 
-void test_co2_only_when_measured() {
-    boxline::Reading r;
-    r.ts = 7, r.has_air = true, r.air_c = 25, r.rh = 50, r.has_co2 = true, r.co2_ppm = 612;
-    TEST_ASSERT_EQUAL_STRING("{\"device\":\"box-node\",\"ts\":7,\"air_c\":25.00,\"rh\":50.00,\"co2_ppm\":612,\"probes\":{}}",
-                             boxline::reading_body("box-node", r).c_str());
-    r.has_air = false;  // no air reading, no CO2 either
-    TEST_ASSERT_EQUAL_STRING("{\"device\":\"box-node\",\"ts\":7,\"probes\":{}}", boxline::reading_body("box-node", r).c_str());
-}
-
 void test_no_probes_is_an_empty_object() {
     boxline::Reading r;
     r.ts = 5;
@@ -546,6 +537,58 @@ void test_an_image_goes_out_whole() {
     TEST_ASSERT_EQUAL_HEX32(encode::crc32(jpeg.data(), jpeg.size()), crc);
 }
 
+
+// ------------------------------------------------------------------ Vision AI (SSCMA)
+void test_base64_decodes_what_it_encodes() {
+    std::vector<uint8_t> out;
+    TEST_ASSERT_TRUE(encode::base64_decode("Zm9vYmFy", out));
+    TEST_ASSERT_EQUAL_STRING("foobar", std::string(out.begin(), out.end()).c_str());
+    TEST_ASSERT_TRUE(encode::base64_decode("Zm9vYg==", out));
+    TEST_ASSERT_EQUAL_STRING("foob", std::string(out.begin(), out.end()).c_str());
+    TEST_ASSERT_TRUE(encode::base64_decode("Zm9vYmE=", out));
+    TEST_ASSERT_EQUAL_STRING("fooba", std::string(out.begin(), out.end()).c_str());
+    TEST_ASSERT_TRUE(encode::base64_decode("", out));
+    TEST_ASSERT_EQUAL_size_t(0, out.size());
+    std::vector<uint8_t> all(517);
+    for (size_t i = 0; i < all.size(); i++) all[i] = static_cast<uint8_t>(i * 7 + 3);
+    TEST_ASSERT_TRUE(encode::base64_decode(encode::base64(all.data(), all.size()), out));
+    TEST_ASSERT_TRUE(out == all);
+    for (const char* bad : {"Zm9", "Zm9v!mFy", "Zg==Zm9v", "Z===", "=Zm9"}) TEST_ASSERT_FALSE(encode::base64_decode(bad, out));
+    TEST_ASSERT_EQUAL_size_t(0, out.size());
+}
+
+void test_an_sscma_frame_is_header_payload_and_two_zeros() {
+    const std::vector<uint8_t> avail = sscma::frame(sscma::CMD_AVAILABLE, 0);
+    TEST_ASSERT_TRUE((avail == std::vector<uint8_t>{0x10, 0x03, 0, 0, 0, 0}));
+    const std::vector<uint8_t> read = sscma::frame(sscma::CMD_READ, 250);
+    TEST_ASSERT_TRUE((read == std::vector<uint8_t>{0x10, 0x01, 0, 250, 0, 0}));
+    const uint8_t at[] = {'A', 'T'};
+    const std::vector<uint8_t> write = sscma::frame(sscma::CMD_WRITE, 2, at);
+    TEST_ASSERT_TRUE((write == std::vector<uint8_t>{0x10, 0x02, 0, 2, 'A', 'T', 0, 0}));
+    TEST_ASSERT_EQUAL_STRING("AT+SAMPLE=1\r\n", sscma::SAMPLE);
+    TEST_ASSERT_EQUAL_STRING("AT+SENSOR=1,1,2\r\n", sscma::SENSOR_640);
+}
+
+void test_replies_are_taken_whole_and_the_rest_kept() {
+    // As the board sent them on 2026-12-07, the image cut short.
+    std::string buf = "sensor_type: 15\r\r{\"type\": 0, \"name\": \"SAMPLE\", \"code\": 0, \"data\": {}}\n"
+                      "\r{\"type\": 1, \"name\": \"SAMPLE\", \"code\": 0, \"data\": {\"count\": 1, \"resolution\": [640, 480], "
+                      "\"image\": \"/9j/4A==\", \"rotate\": 0}}\n\r{\"type\": 1, \"na";
+    const auto replies = sscma::take_replies(buf);
+    TEST_ASSERT_EQUAL_size_t(2, replies.size());
+    TEST_ASSERT_EQUAL_STRING("", sscma::sample_image(replies[0]).c_str());  // the reply, not the event
+    TEST_ASSERT_EQUAL_STRING("/9j/4A==", sscma::sample_image(replies[1]).c_str());
+    TEST_ASSERT_EQUAL_STRING("\r{\"type\": 1, \"na", buf.c_str());           // waits for the rest
+    buf += "me\": \"INVOKE\", \"data\": {\"image\": \"QUJD\"}}\n";
+    const auto more = sscma::take_replies(buf);
+    TEST_ASSERT_EQUAL_size_t(1, more.size());
+    TEST_ASSERT_EQUAL_STRING("", sscma::sample_image(more[0]).c_str());      // not a SAMPLE
+    TEST_ASSERT_EQUAL_STRING("", buf.c_str());
+    std::string junk = "no replies here\r";
+    TEST_ASSERT_EQUAL_size_t(0, sscma::take_replies(junk).size());
+    TEST_ASSERT_EQUAL_STRING("\r", junk.c_str());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_json_checker_refuses_what_it_should);
@@ -556,7 +599,7 @@ int main(int, char**) {
     RUN_TEST(test_sht3x_scales_humidity_its_own_way);
     RUN_TEST(test_a_bad_checksum_on_either_word_is_refused);
     RUN_TEST(test_aht20_twenty_bit_fields);
-    RUN_TEST(test_scd4x_three_words_and_co2);
+    RUN_TEST(test_dht22_forty_bits);
     RUN_TEST(test_a_rom_is_sixteen_lower_case_hex_digits);
     RUN_TEST(test_a_probe_reading_is_plausible_or_not);
     RUN_TEST(test_base64_known_vectors);
@@ -569,7 +612,6 @@ int main(int, char**) {
     RUN_TEST(test_the_post_body_is_exactly_this);
     RUN_TEST(test_the_serial_line_is_the_body_with_a_type);
     RUN_TEST(test_no_air_sensor_leaves_out_air_and_humidity);
-    RUN_TEST(test_co2_only_when_measured);
     RUN_TEST(test_no_probes_is_an_empty_object);
     RUN_TEST(test_a_probe_that_did_not_read_is_never_in_the_line);
     RUN_TEST(test_a_number_that_is_not_one_never_reaches_the_line);
@@ -579,5 +621,8 @@ int main(int, char**) {
     RUN_TEST(test_status_lines);
     RUN_TEST(test_image_lines);
     RUN_TEST(test_an_image_goes_out_whole);
+    RUN_TEST(test_base64_decodes_what_it_encodes);
+    RUN_TEST(test_an_sscma_frame_is_header_payload_and_two_zeros);
+    RUN_TEST(test_replies_are_taken_whole_and_the_rest_kept);
     return UNITY_END();
 }
