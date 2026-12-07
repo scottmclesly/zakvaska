@@ -171,10 +171,11 @@ void find_air() {
     bus_ok = bus_idle();
     if (bus_ok) {
         for (uint8_t a = 0x08; a <= 0x77; a++) {
-        // 0x62 is the Vision AI: its address alone changes nothing either.
-        Wire.beginTransmission(a);  // an address and a stop: changes nothing
+            // 0x62 is the Vision AI: its address alone changes nothing either.
+            Wire.beginTransmission(a);  // an address and a stop: changes nothing
             if (Wire.endTransmission() == 0) i2c_seen.push_back(a);
         }
+#if USE_AIR_SENSOR
         for (const airsensor::Candidate& c : airsensor::candidates(i2c_seen)) {
             airsensor::Reading r;
             if (air_send(c.kind, c.address)) {
@@ -185,7 +186,9 @@ void find_air() {
                 }
             }
         }
+#endif
     }
+#if USE_AIR_SENSOR
     // Not on I2C: a one-wire DHT22, on its own pin or on the Grove port's
     // SCL. Each tried once (a few milliseconds), at boot and once a minute
     // while there is no sensor: it must not be asked more than every 2 s.
@@ -198,6 +201,7 @@ void find_air() {
             return;
         }
     }
+#endif
 }
 
 }  // namespace
@@ -222,7 +226,9 @@ bool loop(uint32_t now, boxline::Reading& out) {
             scan();
             // No air sensor, or one lost: look again, so a cable put right
             // is found without a restart.
+#if USE_AIR_SENSOR
             if (air_kind == airsensor::Kind::NONE) find_air();
+#endif
         }
         if (!due(now, next_read_ms)) return false;
         next_read_ms += READ_EVERY_MS;

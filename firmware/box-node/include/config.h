@@ -29,6 +29,13 @@
 #define VISION_MAX_REPLY 120000
 
 // ---- sensors
+// 0 = no air sensor is looked for (the bus is still scanned once, for the
+// i2c line). Off until the sensor is wired to the XIAO's own pads: plugged
+// into the Vision AI's Grove port it cannot be reached (2026-12-07), and the
+// DHT22 search pulses the Vision AI's clock line for nothing.
+#ifndef USE_AIR_SENSOR
+#define USE_AIR_SENSOR 0
+#endif
 #ifndef READ_EVERY_MS
 #define READ_EVERY_MS 30000
 #endif
