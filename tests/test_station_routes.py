@@ -802,6 +802,32 @@ class TestGivingAJarItsTag:
         assert session.get(Jar, jar.id).nfc_uid is None
         assert client.get("/api/station/state").json()["tag"]["jar"] is None
 
+    def test_the_jars_edit_page_gives_and_removes_it_too(self, client, session, jar):
+        page = client.get(f"/jars/{jar.id}/edit").text
+        assert "This jar has no tag yet" in page and "data-tag-button" in page
+        assert "Remove the tag" not in page
+        client.post("/api/sensors/tag", json={"uid": TAG})
+        answer = client.post(
+            f"/jars/{jar.id}/station/tag", data={"back": "edit"}, follow_redirects=False
+        )
+        assert answer.status_code == 303
+        assert answer.headers["location"] == f"/jars/{jar.id}/edit"
+        session.expire_all()
+        assert session.get(Jar, jar.id).nfc_uid == TAG
+        page = client.get(f"/jars/{jar.id}/edit").text
+        assert TAG in page and "Remove the tag" in page
+        answer = client.post(
+            f"/jars/{jar.id}/station/tag",
+            data={"back": "edit", "remove": "on"},
+            follow_redirects=False,
+        )
+        assert answer.headers["location"] == f"/jars/{jar.id}/edit"
+        session.expire_all()
+        assert session.get(Jar, jar.id).nfc_uid is None
+
+    def test_a_new_jar_has_no_tag_card(self, client):
+        assert "data-tag-button" not in client.get("/jars/new").text
+
     def test_an_archived_jars_tag_identifies_nothing(self, client, session, jar):
         jar.nfc_uid = TAG
         jar.archived = True

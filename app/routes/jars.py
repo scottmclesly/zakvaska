@@ -34,6 +34,7 @@ from app.models.enums import (
 )
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
+from app.routes.station import snapshot
 from app.services import box_chart
 from app.services import scale_live
 from app.services import compare as compare_service
@@ -150,6 +151,8 @@ def _jar_form_context(ctx: ViewContext, jar=None, errors=None, values=None) -> d
             if jar is None or candidate.id != jar.id
         ],
         "title": "Edit jar" if jar else "New jar",
+        # The edit page's tag card listens to the reader, as the station's pages do.
+        "initial": snapshot(ctx.weight_unit) if jar else None,
     }
 
 

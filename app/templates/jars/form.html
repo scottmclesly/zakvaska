@@ -7,6 +7,12 @@
 
 {% block page_class %}page--read{% endblock %}
 
+{% block head %}
+{%- if jar and not jar.archived %}
+<script src="{{ url_for('static', path='/js/station.js') }}?v={{ asset_version }}" defer></script>
+{%- endif %}
+{% endblock %}
+
 {% block content %}
 <section class="hero">
   <h1>{{ "Edit jar" if jar else "New jar" }}</h1>
@@ -186,4 +192,36 @@
     <a class="btn btn-secondary" href="{{ '/jars/%d' % jar.id if jar else '/' }}">Cancel</a>
   </div>
 </form>
+
+{#- The jar's NFC tag. Its own forms, under the jar's: the tag is read by the
+    server from what the reader last said (routes/station.give_tag), so there
+    is nothing here to type. station.js fills in the line and wakes the
+    button; "tag" is a mode of its own so a feed under way does not take this
+    page away, as it does the picker. -#}
+{% if jar and not jar.archived %}
+<section class="card stack" id="station" data-mode="tag">
+  <h2 id="tag">Tag</h2>
+  <p>A jar with an NFC tag on it says which jar it is when it goes on the counter.
+    {% if jar.nfc_uid %}
+    This jar's tag is <code>{{ jar.nfc_uid }}</code>.
+    {% else %}
+    <strong>This jar has no tag yet.</strong>
+    {% endif %}</p>
+  <p class="muted" data-tag-text data-jar="{{ jar.id }}" data-jar-name="{{ jar.name }}">Hold the jar's tag to the reader.</p>
+  <div class="row-actions">
+    <form method="post" action="/jars/{{ jar.id }}/station/tag">
+      <input type="hidden" name="back" value="edit">
+      <button class="btn" type="submit" data-tag-button disabled>Give this tag to {{ jar.name }}</button>
+    </form>
+    {% if jar.nfc_uid %}
+    <form method="post" action="/jars/{{ jar.id }}/station/tag">
+      <input type="hidden" name="back" value="edit">
+      <input type="hidden" name="remove" value="on">
+      <button class="btn btn-secondary" type="submit">Remove the tag</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+<script type="application/json" id="station-initial">{{ initial | tojson }}</script>
+{% endif %}
 {% endblock %}

@@ -4,10 +4,11 @@
 // nothing. The picture arrives as server-sent events from /station/stream
 // (see app/routes/station.py): {scale: {...}, session: {...} | null}.
 //
-// Three pages use it, told apart by data-mode on #station:
+// Four kinds of page use it, told apart by data-mode on #station:
 //   feed   the full-screen flow
 //   watch  the jar picker: only the little scale pill
 //   weigh  a jar's settings: the live weight and the "save as empty" button
+//   tag    a jar's edit page: only the tag on the reader
 (function () {
   "use strict";
   var root = document.getElementById("station");
