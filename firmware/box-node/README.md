@@ -1,12 +1,13 @@
 # Box node
 
 A Seeed XIAO ESP32-S3 Sense inside the proofing box. Every thirty seconds it
-reads the air (an SHT45: temperature and humidity) and five DS18B20 probes
+reads the air (temperature and humidity, from whichever Grove sensor is on
+the I2C cable) and five DS18B20 probes
 standing in the jars and the dough; every five minutes it photographs the
 jars. It tells Zakvaska all of it and is told nothing back.
 
 ```
- SHT45 (air) --I2C---->
+ air sensor  --I2C---->
  5 x DS18B20 --1-Wire-> box node --Wi-Fi, HTTP--> Zakvaska
  OV5640 (Sense board)->          --USB serial---> (a bridge, when there is no Wi-Fi)
 ```
@@ -18,27 +19,42 @@ and the two share a toolchain and a way of doing things, not code.
 
 | | |
 |---|---|
-| Pure code (`lib/boxnode/`) | 26 host tests pass: the SHT45's checksum against the datasheet's example, its conversions, probe names, base64, CRC-32, chunking, and every line and POST body as text |
+| Pure code (`lib/boxnode/`) | 31 host tests pass: the Sensirion checksum against the datasheet's example, each air sensor's conversions, probe names, base64, CRC-32, chunking, and every line and POST body as text |
 | Builds | `xiao_esp32s3`, with Wi-Fi (the default) and with `-DUSE_WIFI=0` |
-| Run on a board | **never**. Not flashed, not wired, no sensor has answered it and no photograph has been taken. Everything under `src/` is untried. |
+| Run on a board | Flashed onto the XIAO ESP32-S3 Sense over USB on 2026-12-07 (0.2.0): it boots, says `hello`, reads, and reports a stuck I2C bus as `i2c_stuck`. No air sensor or camera has answered it yet (wiring), so neither a reading nor a photograph has been checked on the real parts. |
 | Zakvaska's side | not this folder's business; the two paths it POSTs to are below |
 
 What only a board can show: that the camera starts and a 1600x1200 frame
 comes out, how big it is and how long the POST takes; that five probes on
 one pin read through whatever length of cable the box needs; that the
-camera's warmth does not reach the SHT45; and that a photograph survives the
+camera's warmth does not reach the air sensor; and that a photograph survives the
 serial line whole.
 
 ## Wiring
 
 | Part | To | Notes |
 |---|---|---|
-| SHT45: SDA | D4 (GPIO 5) | I2C, address 0x44. Breakout boards carry their own pull-ups. |
-| SHT45: SCL | D5 (GPIO 6) | |
-| SHT45: VIN, GND | 3V3, GND | |
+| Air sensor: SDA (Grove white) | D4 (GPIO 5) | I2C. Grove modules carry their own pull-ups. |
+| Air sensor: SCL (Grove yellow) | D5 (GPIO 6) | |
+| Air sensor: VCC (red), GND (black) | 3V3, GND | |
 | DS18B20 x 5: data | D2 (GPIO 3) | all five on the one pin, with **one 4.7 k resistor from the data line to 3V3**. Without it nothing on the bus answers. |
 | DS18B20 x 5: VDD, GND | 3V3, GND | three wires each. Parasite power (two wires) is not supported: the node does not hold the line up through a conversion. |
 | Camera (OV5640) | the Sense board's own connector | nothing to wire. Its pins are in `include/pins.h` because the driver must be told, not because they can be moved. |
+
+Which air sensor it is is found at boot from what answers on the bus, by
+asking each candidate for a reading, and looked for again every minute while
+there is none:
+
+| Said as | Sensor | Address | Notes |
+|---|---|---|---|
+| `sht4x` | SHT40/41/45 | 0x44 / 0x45 | tried first at those addresses |
+| `sht3x` | SHT30/31/35 | 0x44 / 0x45 | if an SHT4x's command got no reading |
+| `aht20` | AHT20, DHT20 (Grove Temp&Humi V2.0) | 0x38 | |
+| `scd4x` | SCD40/41 (Grove CO2 & Temp&Humi) | 0x62 | started once at boot, measures every 5 s; adds `co2_ppm`. Reads a few degrees warm from its own heat. |
+
+Every command sent is a measurement or a read: nothing is written into a
+sensor's settings or calibration. A Grove DHT11/DHT22 (one data wire, not
+I2C) is not supported.
 
 The light pad behind the jars is a separate thing with its own supply and its
 own switch. This node does not drive it and does not know whether it is on. Nor
@@ -52,7 +68,8 @@ while it runs. Nothing is ever written to a probe.
 
 ## Build and flash
 
-PlatformIO, from this folder, with the toolchain counter-node already uses
+PlatformIO, from this folder, with the toolchain counter-node already uses, and its frozen partition table
+(`../counter-node/partitions_zk.csv`)
 (`firmware/.pio-core/`, several GB on a first build).
 
 ```bash
@@ -88,7 +105,8 @@ One JSON object per line, 115200 baud, over the board's own USB port, whether
 or not there is Wi-Fi.
 
 ```
-{"type":"hello","node":"box-node","fw":"0.1.0","board":"xiao_esp32s3","camera":"ok","sht45":"ok","probes":5}
+{"type":"hello","node":"box-node","fw":"0.2.0","board":"xiao_esp32s3","camera":"ok","air":"sht4x","probes":5}
+{"type":"i2c","found":["44"],"ts":488}
 {"type":"box","device":"box-node","ts":1805,"air_c":24.31,"rh":61.20,"probes":{"28ff641e0f3c4a11":24.06,"28ff0a00b201009c":23.90}}
 {"type":"status","state":"wifi_up","ts":2950}
 {"type":"status","state":"posted","what":"reading","code":200,"ts":1870}
@@ -96,15 +114,21 @@ or not there is Wi-Fi.
 {"type":"status","state":"probes","count":4,"ts":60012}
 ```
 
-- **hello**: once, at boot, with what was found then.
-- **box**: one per reading. `air_c` and `rh` are left out if the SHT45 did not
-  answer or its checksum was wrong. `probes` holds only the probes that read:
+- **hello**: once, at boot, with what was found then. `air` is the sensor's
+  kind from the table above, or `absent`.
+- **i2c**: every address that answered on the air sensor's bus, at boot and
+  whenever an air sensor is found later. The first thing to read when the
+  sensor will not come up.
+- **box**: one per reading. `air_c` and `rh` are left out if the air sensor
+  did not answer or its checksum was wrong; `co2_ppm` is there only from an
+  SCD4x. `probes` holds only the probes that read:
   one that answers -127 (not there) or exactly 85.00 (its power-on value,
   before a first conversion) is left out. Every figure has two decimals.
 - **status**: for whoever is watching the port. A state is said when it
   changes, not every time: `wifi_up` / `wifi_down`; `posted` / `post_failed`
   with `what` (`reading` or `image`) and the HTTP `code` (negative when
-  nothing answered); `sht45_ok` / `sht45_absent`; `probes` with the new
+  nothing answered); `air_ok` / `air_absent`; `i2c_stuck` (a line of the bus is held low, so
+  no scan is tried: a wiring fault) / `i2c_ok`; `probes` with the new
   `count`; `camera_ok` / `camera_absent`; `image_dropped`.
 - `ts` is milliseconds since the board started. It has no clock; whoever
   receives a reading records the real time.
@@ -145,7 +169,7 @@ Wi-Fi is down, and is taken as soon as it is back.
 - **It only reports.** There is no command of any kind: the firmware never
   reads the serial port, runs no web server, takes no update over the air and
   listens on nothing. The only way to change what it does is to flash it.
-- Nothing waits. The SHT45 and the probes are asked together and read 0.8 s
+- Nothing waits. The air sensor and the probes are asked together and read 0.8 s
   later; the loop carries on in between. HTTP gives up after 1.5 s to connect
   and 2 s for a reading (8 s for a photograph), so a Zakvaska that is switched
   off costs a few seconds a minute and no readings on the serial port.
@@ -161,7 +185,7 @@ Wi-Fi is down, and is taken as soon as it is back.
 
 | | |
 |---|---|
-| `lib/boxnode/src/sht45.*` | the SHT45's checksum and conversions. Plain C++, no Arduino. |
+| `lib/boxnode/src/airsensor.*` | which sensor an address means, what each is asked, its checksums and conversions. Plain C++, no Arduino. |
 | `lib/boxnode/src/probes.*` | a probe's name from its ROM, and whether what it said is a temperature |
 | `lib/boxnode/src/encode.*` | base64, CRC-32, chunk arithmetic |
 | `lib/boxnode/src/boxline.*` | every line and the POST body, from plain values |
@@ -173,6 +197,6 @@ Wi-Fi is down, and is taken as soon as it is back.
 | `include/config.h` | compile-time switches: intervals, frame size and JPEG quality, `USE_WIFI`, `USE_CAMERA` |
 | `test/test_native/` | host tests |
 
-The SHT45 driver is this project's own (one command, six bytes). The probes
+The air sensor drivers are this project's own (one command and one read each). The probes
 use OneWire 2.3.8 and DallasTemperature 4.0.4; the camera driver comes with
 the Arduino core.

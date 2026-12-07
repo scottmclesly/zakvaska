@@ -67,15 +67,18 @@ The black feeding band goes where it always goes. The reader knows it.
 
 ## 4. The air sensor and the probes
 
-1. Wire the SHT45: SDA to D4, SCL to D5, 3V3, GND.
+1. Wire the air sensor (any of the Grove ones in `firmware/box-node/README.md`):
+   white (SDA) to D4, yellow (SCL) to D5, red to 3V3, black to GND.
 2. Wire the five DS18B20 to D2, all on the one pin, three wires each, with
    **one 4.7 kΩ resistor from the data line to 3V3**. Without it none answer.
-3. Restart the node. `hello` should say `"sht45":"ok","probes":5`, and `/box`
+3. Restart the node. `hello` should name the sensor (`"air":"sht4x"` or another) and
+   say `"probes":5`. If it says `"air":"absent"`, the `i2c` line after it lists what
+   answered, and `i2c_stuck` means a wire is on the wrong pin, and `/box`
    should list five probes with readings and the air's temperature and
    humidity.
 4. Find which is which: warm one in a hand and see which row moves. Name
    each and say which jar it stands in (or "the air").
-5. Keep the SHT45 away from the camera board and the heater: it should read
+5. Keep the air sensor away from the camera board and the heater: it should read
    the air the jars are in, not the electronics.
 
 ## 5. The ice bath

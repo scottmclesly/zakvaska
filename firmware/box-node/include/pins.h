@@ -7,7 +7,8 @@
 
 #define BOARD_NAME "xiao_esp32s3"
 
-// SHT45 (air temperature and humidity), on the XIAO's own I2C pads.
+// The air sensor (temperature and humidity; which one is found at boot), on
+// the XIAO's own I2C pads: Grove white to D4, yellow to D5.
 #define PIN_I2C_SDA 5         // D4
 #define PIN_I2C_SCL 6         // D5
 
@@ -20,7 +21,7 @@
 #define PIN_CAM_PWDN -1
 #define PIN_CAM_RESET -1
 #define PIN_CAM_XCLK 10
-#define PIN_CAM_SIOD 40       // the camera's own I2C, not the SHT45's
+#define PIN_CAM_SIOD 40       // the camera's own I2C, not the air sensor's
 #define PIN_CAM_SIOC 39
 #define PIN_CAM_D7 48
 #define PIN_CAM_D6 11

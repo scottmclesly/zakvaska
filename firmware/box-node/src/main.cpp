@@ -1,7 +1,7 @@
 // Box node: the proofing box's air, five probes and a photograph, as JSON
 // lines and as POSTs to Zakvaska.
 //
-// Every READ_EVERY_MS it reads the SHT45 (air temperature and humidity) and
+// Every READ_EVERY_MS it reads the air sensor (temperature and humidity) and
 // whatever DS18B20 probes are on the 1-Wire pin, and says:
 //
 //   {"type":"box","device":"box-node","ts":123456,"air_c":24.31,"rh":61.20,"probes":{"28ff641e0f3c4a11":24.06}}
@@ -28,17 +28,23 @@ namespace {
 
 uint32_t next_capture_ms = FIRST_CAPTURE_MS;
 uint32_t next_camera_try_ms = CAMERA_RETRY_MS;
-bool sht_said = false;
+bool air_said = false;
+bool bus_said = true;
 size_t probes_said = 0;
 
 bool due(uint32_t now, uint32_t when) { return static_cast<int32_t>(now - when) >= 0; }
 
 // The hello line gave these as they were at boot. Say when they change: a
-// probe plugged in, the SHT45's cable knocked out.
+// probe plugged in, the air sensor's cable knocked out.
 void say_changes(uint32_t now) {
-    if (sensors::sht45_present() != sht_said) {
-        sht_said = sensors::sht45_present();
-        transport::say(boxline::status_line(sht_said ? "sht45_ok" : "sht45_absent", now));
+    if (sensors::i2c_bus_ok() != bus_said) {
+        bus_said = sensors::i2c_bus_ok();
+        transport::say(boxline::status_line(bus_said ? "i2c_ok" : "i2c_stuck", now));
+    }
+    if (sensors::air_present() != air_said) {
+        air_said = sensors::air_present();
+        transport::say(boxline::status_line(air_said ? "air_ok" : "air_absent", now));
+        if (air_said) transport::say(boxline::i2c_line(sensors::i2c_found(), now));
     }
     if (sensors::probe_count() != probes_said) {
         probes_said = sensors::probe_count();
@@ -78,9 +84,12 @@ void setup() {
 
     sensors::begin();
     const bool camera_ok = camera::begin();
-    sht_said = sensors::sht45_present();
+    air_said = sensors::air_present();
+    bus_said = sensors::i2c_bus_ok();
     probes_said = sensors::probe_count();
-    transport::say(boxline::hello_line(NODE_NAME, FW_VERSION, BOARD_NAME, camera_ok, sht_said, probes_said));
+    transport::say(boxline::hello_line(NODE_NAME, FW_VERSION, BOARD_NAME, camera_ok, sensors::air_name(), probes_said));
+    transport::say(boxline::i2c_line(sensors::i2c_found(), millis()));
+    if (!bus_said) transport::say(boxline::status_line("i2c_stuck", millis()));
 
     transport::begin();
 }

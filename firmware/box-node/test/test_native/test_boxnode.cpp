@@ -13,7 +13,7 @@
 #include "boxline.h"
 #include "encode.h"
 #include "probes.h"
-#include "sht45.h"
+#include "airsensor.h"
 
 void setUp() {}
 void tearDown() {}
@@ -76,9 +76,18 @@ struct Json {
         } while (lit(','));  // a trailing comma leaves '}' where a key must be
         return lit('}');
     }
+    bool array() {
+        if (!lit('[')) return false;
+        if (lit(']')) return true;
+        do {
+            if (!value()) return false;
+        } while (lit(','));
+        return lit(']');
+    }
     bool value() {
         if (at >= s.size()) return false;
         if (s[at] == '{') return object();
+        if (s[at] == '[') return array();
         if (s[at] == '"') return string();
         if (s.compare(at, 4, "true") == 0) return at += 4, true;
         if (s.compare(at, 5, "false") == 0) return at += 5, true;
@@ -139,61 +148,129 @@ void test_the_json_checker_refuses_what_it_should() {
         TEST_ASSERT_FALSE_MESSAGE(Json(bad).whole(), bad);
 }
 
-// ------------------------------------------------------------------ SHT45
-void test_sht45_crc_matches_the_datasheet_example() {
+// ------------------------------------------------------------------ air sensor
+using airsensor::Kind;
+
+// Six bytes of two Sensirion words, checksums made here.
+void two_words(uint16_t a, uint16_t b, uint8_t out[6]) {
+    out[0] = a >> 8, out[1] = a & 0xFF, out[2] = airsensor::crc8(out, 2);
+    out[3] = b >> 8, out[4] = b & 0xFF, out[5] = airsensor::crc8(out + 3, 2);
+}
+
+void test_crc_matches_the_datasheet_example() {
     const uint8_t beef[] = {0xBE, 0xEF};
-    TEST_ASSERT_EQUAL_HEX8(0x92, sht45::crc8(beef, 2));
+    TEST_ASSERT_EQUAL_HEX8(0x92, airsensor::crc8(beef, 2));
     const uint8_t zero[] = {0x00, 0x00};
-    TEST_ASSERT_EQUAL_HEX8(0x81, sht45::crc8(zero, 2));  // the other value Sensirion's notes give
-    TEST_ASSERT_EQUAL_HEX8(0xFF, sht45::crc8(zero, 0));  // nothing in: the starting value
+    TEST_ASSERT_EQUAL_HEX8(0x81, airsensor::crc8(zero, 2));  // the other value Sensirion's notes give
+    TEST_ASSERT_EQUAL_HEX8(0xFF, airsensor::crc8(zero, 0));  // nothing in: the starting value
 }
 
-void test_sht45_temperature_points() {
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, -45.0f, sht45::temperature_c(0));
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 130.0f, sht45::temperature_c(65535));
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 25.0f, sht45::temperature_c(0x6666));   // 26214 is 0.4 of full scale
-    TEST_ASSERT_FLOAT_WITHIN(0.005f, 0.0f, sht45::temperature_c(16852));     // 45/175 of full scale
+void test_which_sensor_an_address_means() {
+    TEST_ASSERT_EQUAL_size_t(0, airsensor::candidates({0x28, 0x3c, 0x51}).size());
+    const auto sht = airsensor::candidates({0x44});
+    TEST_ASSERT_EQUAL_size_t(2, sht.size());  // SHT4x first, then SHT3x at the same address
+    TEST_ASSERT_TRUE(sht[0].kind == Kind::SHT4X && sht[1].kind == Kind::SHT3X && sht[1].address == 0x44);
+    TEST_ASSERT_TRUE(airsensor::candidates({0x45})[0].address == 0x45);
+    TEST_ASSERT_TRUE(airsensor::candidates({0x38})[0].kind == Kind::AHT20);
+    TEST_ASSERT_TRUE(airsensor::candidates({0x62})[0].kind == Kind::SCD4X);
+    TEST_ASSERT_EQUAL_STRING("absent", airsensor::name(Kind::NONE));
+    TEST_ASSERT_EQUAL_STRING("scd4x", airsensor::name(Kind::SCD4X));
 }
 
-void test_sht45_humidity_points_and_clamp() {
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 50.0f, sht45::humidity(29360));          // 56/125 of full scale
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 61.2f, sht45::humidity(35232));
-    TEST_ASSERT_EQUAL_FLOAT(0.0f, sht45::humidity(0));                       // -6 before the clamp
-    TEST_ASSERT_EQUAL_FLOAT(0.0f, sht45::humidity(3145));                    // just under zero
-    TEST_ASSERT_EQUAL_FLOAT(100.0f, sht45::humidity(65535));                 // 119 before the clamp
-    TEST_ASSERT_EQUAL_FLOAT(100.0f, sht45::humidity(55575));                 // just over a hundred
-    TEST_ASSERT_TRUE(sht45::humidity(55573) < 100.0f);
+void test_no_command_writes_a_setting() {
+    // Measurements and reads only: what each kind is asked, byte for byte.
+    const auto m4 = airsensor::measure(Kind::SHT4X);
+    TEST_ASSERT_TRUE(m4.len == 1 && m4.bytes[0] == 0xFD && m4.reply_len == 6);
+    const auto m3 = airsensor::measure(Kind::SHT3X);
+    TEST_ASSERT_TRUE(m3.len == 2 && m3.bytes[0] == 0x24 && m3.bytes[1] == 0x00);
+    const auto ma = airsensor::measure(Kind::AHT20);
+    TEST_ASSERT_TRUE(ma.len == 3 && ma.bytes[0] == 0xAC && ma.bytes[1] == 0x33 && ma.bytes[2] == 0x00 && ma.wait_ms >= 80);
+    const auto ms = airsensor::measure(Kind::SCD4X);
+    TEST_ASSERT_TRUE(ms.len == 2 && ms.bytes[0] == 0xEC && ms.bytes[1] == 0x05 && ms.reply_len == 9);
+    TEST_ASSERT_TRUE(airsensor::SCD4X_START[0] == 0x21 && airsensor::SCD4X_START[1] == 0xB1);
+    TEST_ASSERT_EQUAL_size_t(0, airsensor::measure(Kind::NONE).len);
 }
 
-void test_sht45_parses_six_bytes() {
-    uint8_t reply[6] = {0x66, 0x66, 0, 0x72, 0xB0, 0};                       // 25.0 C, raw RH 29360
-    reply[2] = sht45::crc8(reply, 2);
-    reply[5] = sht45::crc8(reply + 3, 2);
-    sht45::Reading r;
-    TEST_ASSERT_TRUE(sht45::parse(reply, r));
+void test_sht4x_points_and_clamp() {
+    uint8_t reply[6];
+    airsensor::Reading r;
+    two_words(0x6666, 29360, reply);  // 0.4 of full scale is 25 C; 56/125 is 50 %
+    TEST_ASSERT_TRUE(airsensor::parse(Kind::SHT4X, reply, 6, r));
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 25.0f, r.air_c);
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 50.0f, r.rh);
-
-    const uint8_t datasheet[6] = {0xBE, 0xEF, 0x92, 0xBE, 0xEF, 0x92};
-    TEST_ASSERT_TRUE(sht45::parse(datasheet, r));
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, -45.0f + 175.0f * 48879 / 65535, r.air_c);
+    TEST_ASSERT_FALSE(r.has_co2);
+    two_words(16852, 0, reply);       // 0 C, and -6 % before the clamp
+    TEST_ASSERT_TRUE(airsensor::parse(Kind::SHT4X, reply, 6, r));
+    TEST_ASSERT_FLOAT_WITHIN(0.005f, 0.0f, r.air_c);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, r.rh);
+    two_words(0x6666, 65535, reply);  // 119 % before the clamp
+    TEST_ASSERT_TRUE(airsensor::parse(Kind::SHT4X, reply, 6, r));
+    TEST_ASSERT_EQUAL_FLOAT(100.0f, r.rh);
 }
 
-void test_sht45_refuses_a_bad_checksum_on_either_word() {
+void test_sht3x_scales_humidity_its_own_way() {
+    uint8_t reply[6];
+    airsensor::Reading r;
+    two_words(0x6666, 32768, reply);
+    TEST_ASSERT_TRUE(airsensor::parse(Kind::SHT3X, reply, 6, r));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 25.0f, r.air_c);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 50.0f, r.rh);
+}
+
+void test_a_bad_checksum_on_either_word_is_refused() {
     uint8_t reply[6] = {0xBE, 0xEF, 0x92, 0xBE, 0xEF, 0x92};
-    sht45::Reading r;
+    airsensor::Reading r;
     r.air_c = 1.5f;
     reply[2] ^= 0x01;
-    TEST_ASSERT_FALSE(sht45::parse(reply, r));
+    TEST_ASSERT_FALSE(airsensor::parse(Kind::SHT4X, reply, 6, r));
     reply[2] ^= 0x01;
     reply[4] ^= 0x80;
-    TEST_ASSERT_FALSE(sht45::parse(reply, r));
+    TEST_ASSERT_FALSE(airsensor::parse(Kind::SHT3X, reply, 6, r));
     TEST_ASSERT_EQUAL_FLOAT(1.5f, r.air_c);  // nothing written on a refusal
     // A bus with nothing on it reads all ones, and all zeros if held low.
-    const uint8_t ones[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    const uint8_t zeros[6] = {0, 0, 0, 0, 0, 0};
-    TEST_ASSERT_FALSE(sht45::parse(ones, r));
-    TEST_ASSERT_FALSE(sht45::parse(zeros, r));
+    const uint8_t ones[9] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    const uint8_t zeros[9] = {0};
+    for (Kind k : {Kind::SHT4X, Kind::SHT3X, Kind::AHT20, Kind::SCD4X}) {
+        TEST_ASSERT_FALSE(airsensor::parse(k, ones, 9, r));
+        TEST_ASSERT_FALSE(airsensor::parse(k, zeros, 9, r));
+    }
+    TEST_ASSERT_FALSE(airsensor::parse(Kind::SHT4X, reply, 5, r));  // short
+}
+
+void aht20_reply(uint8_t status, uint32_t rh, uint32_t t, uint8_t out[7]) {
+    out[0] = status;
+    out[1] = rh >> 12, out[2] = (rh >> 4) & 0xFF, out[3] = static_cast<uint8_t>((rh & 0x0F) << 4 | (t >> 16 & 0x0F));
+    out[4] = (t >> 8) & 0xFF, out[5] = t & 0xFF;
+    out[6] = airsensor::crc8(out, 6);
+}
+
+void test_aht20_twenty_bit_fields() {
+    uint8_t reply[7];
+    airsensor::Reading r;
+    aht20_reply(0x1C, 524288, 393216, reply);  // half of 2^20 is 50 %; 0.375 of it is 25 C
+    TEST_ASSERT_TRUE(airsensor::parse(Kind::AHT20, reply, 7, r));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 50.0f, r.rh);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 25.0f, r.air_c);
+    aht20_reply(0x9C, 524288, 393216, reply);  // busy bit: not a reading yet
+    TEST_ASSERT_FALSE(airsensor::parse(Kind::AHT20, reply, 7, r));
+    aht20_reply(0x1C, 524288, 393216, reply);
+    reply[6] ^= 1;
+    TEST_ASSERT_FALSE(airsensor::parse(Kind::AHT20, reply, 7, r));
+}
+
+void test_scd4x_three_words_and_co2() {
+    uint8_t reply[9];
+    two_words(612, 0x6666, reply);
+    reply[6] = 0x80, reply[7] = 0x00, reply[8] = airsensor::crc8(reply + 6, 2);
+    airsensor::Reading r;
+    TEST_ASSERT_TRUE(airsensor::parse(Kind::SCD4X, reply, 9, r));
+    TEST_ASSERT_TRUE(r.has_co2);
+    TEST_ASSERT_EQUAL_UINT16(612, r.co2_ppm);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 25.0f, r.air_c);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 50.0f, r.rh);
+    two_words(0, 0x6666, reply);  // 0 ppm: it has not measured since it started
+    reply[8] = airsensor::crc8(reply + 6, 2);
+    TEST_ASSERT_FALSE(airsensor::parse(Kind::SCD4X, reply, 9, r));
 }
 
 // ------------------------------------------------------------------ probes
@@ -325,7 +402,7 @@ void test_the_serial_line_is_the_body_with_a_type() {
     for (const char* key : {"type", "device", "ts", "air_c", "rh", "probes", "28ff641e0f3c4a11"}) TEST_ASSERT_TRUE(j.has(key));
 }
 
-void test_no_sht45_leaves_out_air_and_humidity() {
+void test_no_air_sensor_leaves_out_air_and_humidity() {
     boxline::Reading r = full_reading();
     r.has_air = false;
     r.air_c = 99;  // whatever is left in the fields is not said
@@ -339,6 +416,15 @@ void test_no_sht45_leaves_out_air_and_humidity() {
     TEST_ASSERT_FALSE(j.has("rh"));
     TEST_ASSERT_TRUE(j.has("probes"));
     assert_json(boxline::reading_line("box-node", r));
+}
+
+void test_co2_only_when_measured() {
+    boxline::Reading r;
+    r.ts = 7, r.has_air = true, r.air_c = 25, r.rh = 50, r.has_co2 = true, r.co2_ppm = 612;
+    TEST_ASSERT_EQUAL_STRING("{\"device\":\"box-node\",\"ts\":7,\"air_c\":25.00,\"rh\":50.00,\"co2_ppm\":612,\"probes\":{}}",
+                             boxline::reading_body("box-node", r).c_str());
+    r.has_air = false;  // no air reading, no CO2 either
+    TEST_ASSERT_EQUAL_STRING("{\"device\":\"box-node\",\"ts\":7,\"probes\":{}}", boxline::reading_body("box-node", r).c_str());
 }
 
 void test_no_probes_is_an_empty_object() {
@@ -395,11 +481,18 @@ void test_five_probes_and_the_longest_uptime() {
 void test_hello_line() {
     TEST_ASSERT_EQUAL_STRING(
         "{\"type\":\"hello\",\"node\":\"box-node\",\"fw\":\"0.1.0\",\"board\":\"xiao_esp32s3\",\"camera\":\"ok\","
-        "\"sht45\":\"ok\",\"probes\":5}",
-        boxline::hello_line("box-node", "0.1.0", "xiao_esp32s3", true, true, 5).c_str());
-    const std::string bare = boxline::hello_line("box-node", "0.1.0", "xiao_esp32s3", false, false, 0);
+        "\"air\":\"sht4x\",\"probes\":5}",
+        boxline::hello_line("box-node", "0.1.0", "xiao_esp32s3", true, "sht4x", 5).c_str());
+    const std::string bare = boxline::hello_line("box-node", "0.1.0", "xiao_esp32s3", false, "absent", 0);
     assert_json(bare);
-    TEST_ASSERT_NOT_EQUAL(std::string::npos, bare.find("\"camera\":\"absent\",\"sht45\":\"absent\",\"probes\":0}"));
+    TEST_ASSERT_NOT_EQUAL(std::string::npos, bare.find("\"camera\":\"absent\",\"air\":\"absent\",\"probes\":0}"));
+}
+
+void test_i2c_line() {
+    TEST_ASSERT_EQUAL_STRING("{\"type\":\"i2c\",\"found\":[\"0a\",\"38\",\"44\"],\"ts\":12}",
+                             boxline::i2c_line({0x0a, 0x38, 0x44}, 12).c_str());
+    TEST_ASSERT_EQUAL_STRING("{\"type\":\"i2c\",\"found\":[],\"ts\":0}", boxline::i2c_line({}, 0).c_str());
+    assert_json(boxline::i2c_line({0x77}, 5));
 }
 
 void test_status_lines() {
@@ -456,11 +549,14 @@ void test_an_image_goes_out_whole() {
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_json_checker_refuses_what_it_should);
-    RUN_TEST(test_sht45_crc_matches_the_datasheet_example);
-    RUN_TEST(test_sht45_temperature_points);
-    RUN_TEST(test_sht45_humidity_points_and_clamp);
-    RUN_TEST(test_sht45_parses_six_bytes);
-    RUN_TEST(test_sht45_refuses_a_bad_checksum_on_either_word);
+    RUN_TEST(test_crc_matches_the_datasheet_example);
+    RUN_TEST(test_which_sensor_an_address_means);
+    RUN_TEST(test_no_command_writes_a_setting);
+    RUN_TEST(test_sht4x_points_and_clamp);
+    RUN_TEST(test_sht3x_scales_humidity_its_own_way);
+    RUN_TEST(test_a_bad_checksum_on_either_word_is_refused);
+    RUN_TEST(test_aht20_twenty_bit_fields);
+    RUN_TEST(test_scd4x_three_words_and_co2);
     RUN_TEST(test_a_rom_is_sixteen_lower_case_hex_digits);
     RUN_TEST(test_a_probe_reading_is_plausible_or_not);
     RUN_TEST(test_base64_known_vectors);
@@ -472,12 +568,14 @@ int main(int, char**) {
     RUN_TEST(test_fixed2);
     RUN_TEST(test_the_post_body_is_exactly_this);
     RUN_TEST(test_the_serial_line_is_the_body_with_a_type);
-    RUN_TEST(test_no_sht45_leaves_out_air_and_humidity);
+    RUN_TEST(test_no_air_sensor_leaves_out_air_and_humidity);
+    RUN_TEST(test_co2_only_when_measured);
     RUN_TEST(test_no_probes_is_an_empty_object);
     RUN_TEST(test_a_probe_that_did_not_read_is_never_in_the_line);
     RUN_TEST(test_a_number_that_is_not_one_never_reaches_the_line);
     RUN_TEST(test_five_probes_and_the_longest_uptime);
     RUN_TEST(test_hello_line);
+    RUN_TEST(test_i2c_line);
     RUN_TEST(test_status_lines);
     RUN_TEST(test_image_lines);
     RUN_TEST(test_an_image_goes_out_whole);

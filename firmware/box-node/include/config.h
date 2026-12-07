@@ -1,7 +1,7 @@
 // Compile-time switches. Override any of them with -D in platformio.ini.
 #pragma once
 
-#define FW_VERSION "0.1.0"
+#define FW_VERSION "0.2.0"
 #define NODE_NAME "box-node"
 
 // 1 = POST readings and photographs straight to Zakvaska over Wi-Fi. Needs
@@ -22,14 +22,14 @@
 #ifndef READ_EVERY_MS
 #define READ_EVERY_MS 30000
 #endif
-// A DS18B20 takes up to 750 ms over a 12-bit conversion. The SHT45 needs 10.
+// A DS18B20 takes up to 750 ms over a 12-bit conversion. The air sensor needs
+// 85 at most (an AHT20).
 // Both are asked together and read together this long afterwards.
 #define CONVERSION_MS 800
 // Probes can be plugged in while it runs: the bus is searched again this often.
 #define PROBE_RESCAN_MS 60000
 // Five are planned. Room for a few more costs nothing.
 #define MAX_PROBES 8
-#define SHT45_ADDRESS 0x44
 
 // ---- camera
 #ifndef CAPTURE_EVERY_MS
