@@ -445,23 +445,30 @@ def weigh_empty(ctx: Ctx, jar_id: int, for_type: Annotated[str | None, Form()] =
 
 
 @router.post("/jars/{jar_id}/station/tag")
-def give_tag(ctx: Ctx, jar_id: int, remove: Annotated[str | None, Form()] = None):
+def give_tag(
+    ctx: Ctx,
+    jar_id: int,
+    remove: Annotated[str | None, Form()] = None,
+    back: Annotated[str | None, Form()] = None,
+):
     """Give the tag on the reader to this jar, or take this jar's tag away.
 
     Like the empty weight, the tag is read here from what the reader last
-    said, not sent by the page.
+    said, not sent by the page. The jar's edit page has the same two
+    buttons and says `back=edit` to be returned to.
     """
     jar = _load(ctx, jar_id)
+    after = f"/jars/{jar.id}/edit" if back == "edit" else f"/jars/{jar.id}/station"
     if f.checkbox(remove):
         jar_ident.unassign(ctx.session, jar)
         ctx.session.commit()
-        return _see_other(f"/jars/{jar.id}/station")
+        return _see_other(after)
     on_reader = jar_ident.reader.current()
     if on_reader is None:
         raise HTTPException(status_code=409, detail="There is no tag on the reader.")
     jar_ident.assign(ctx.session, jar, on_reader.uid)
     ctx.session.commit()
-    return _see_other(f"/jars/{jar.id}/station")
+    return _see_other(after)
 
 
 # --- tags that mark nothing yet, and the ingredient list ---------------------------

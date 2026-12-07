@@ -7,6 +7,17 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.14.2] - 2026-12-07
+
+A jar's tag can be given from the jar's own Edit page.
+
+### Added
+
+- **Tag, on Edit jar.** Under the jar's form there is the same card the
+  feeding station's settings have: hold a tag to the reader and press "Give
+  this tag to …", or "Remove the tag". It was only on "Feed on the scale",
+  which is not where anyone looks for it. That page still has it.
+
 ## [1.14.1] - 2026-12-06
 
 Photos from the Mac's Photos app upload again.
