@@ -90,22 +90,40 @@ bool bus_idle() {
 // One DHT22 reading, bit by bit: about 5 ms with interrupts held off,
 // because a bit is told apart by a high of 26 us (0) or 70 us (1).
 // Returns false if it did not answer, or the edges came at the wrong times.
+//
+// The DHT22 may be on its own pin (PIN_DHT) or plugged into the Vision AI's
+// Grove port, whose yellow wire is the bus's SCL (D5). On SCL it is read
+// between I2C transfers: with SDA left high, the start pulse and its answer
+// are only SCL moving, never a START or STOP, so the Vision AI takes no notice.
+// The bus is checked and recovered afterwards all the same.
+int dht_pin = PIN_DHT;
+
+bool dht_read_on(int pin, uint8_t bytes[airsensor::DHT_BYTES]);
+
 bool dht_read(uint8_t bytes[airsensor::DHT_BYTES]) {
-    pinMode(PIN_DHT, OUTPUT);
-    digitalWrite(PIN_DHT, LOW);
+    if (dht_pin != PIN_I2C_SCL) return dht_read_on(dht_pin, bytes);
+    Wire.end();
+    const bool ok = dht_read_on(dht_pin, bytes);
+    bus_ok = bus_idle();
+    return ok;
+}
+
+bool dht_read_on(int pin, uint8_t bytes[airsensor::DHT_BYTES]) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
     delay(2);  // the start signal: at least 1 ms
     // Waits while the line is at `level`, up to `limit_us`; how long it was,
     // or -1 if it never changed.
-    auto held = [](int level, uint32_t limit_us) -> int32_t {
+    auto held = [pin](int level, uint32_t limit_us) -> int32_t {
         const uint32_t t0 = micros();
-        while (digitalRead(PIN_DHT) == level)
+        while (digitalRead(pin) == level)
             if (micros() - t0 > limit_us) return -1;
         return static_cast<int32_t>(micros() - t0);
     };
     bool ok = true;
     memset(bytes, 0, airsensor::DHT_BYTES);
     noInterrupts();
-    pinMode(PIN_DHT, INPUT_PULLUP);
+    pinMode(pin, INPUT_PULLUP);
     // Its answer: the line let go (high for 20-40 us), then low 80, high 80.
     if (held(HIGH, 200) < 0 || held(LOW, 200) < 0 || held(HIGH, 200) < 0) ok = false;
     for (int i = 0; ok && i < 40; i++) {
@@ -118,7 +136,7 @@ bool dht_read(uint8_t bytes[airsensor::DHT_BYTES]) {
         if (high > 48) bytes[i / 8] |= static_cast<uint8_t>(0x80 >> (i % 8));
     }
     interrupts();
-    pinMode(PIN_DHT, INPUT_PULLUP);  // left high between readings, as it idles
+    pinMode(pin, INPUT_PULLUP);  // left high between readings, as it idles
     return ok;
 }
 
@@ -146,8 +164,7 @@ bool air_read(airsensor::Kind kind, uint8_t address, airsensor::Reading& out) {
 }
 
 // Looks at the bus and settles which air sensor is on it, by asking each
-// candidate for a reading. Blocks for at most a few hundred milliseconds,
-// or two seconds more while there is no sensor at all.
+// candidate for a reading. Blocks for at most a few hundred milliseconds.
 void find_air() {
     i2c_seen.clear();
     air_kind = airsensor::Kind::NONE;
@@ -169,11 +186,13 @@ void find_air() {
             }
         }
     }
-    // Not on I2C: a one-wire DHT22 on its own pin. Two tries, two seconds
-    // apart (it will not be read more often), only at boot and once a minute.
+    // Not on I2C: a one-wire DHT22, on its own pin or on the Grove port's
+    // SCL. Each tried once (a few milliseconds), at boot and once a minute
+    // while there is no sensor: it must not be asked more than every 2 s.
     airsensor::Reading r;
-    for (int i = 0; i < 2; i++) {
-        if (i) delay(2100);
+    for (int pin : {PIN_DHT, PIN_I2C_SCL}) {
+        if (pin == PIN_I2C_SCL && !bus_ok) continue;  // a line held low is no sensor
+        dht_pin = pin;
         if (air_read(airsensor::Kind::DHT22, 0, r)) {
             air_kind = airsensor::Kind::DHT22;
             return;
