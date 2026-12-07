@@ -41,7 +41,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.base import utcnow
-from app.models.node import Node
+from app.models.node import BOX_NODE, Node
 from app.services import ingredients as ingredient_service
 from app.services import jar_ident, scale_live, station
 from app.services import scale as scale_service
@@ -411,19 +411,36 @@ def handle(
     # the others are that much before it.
     stamps = [_stamp(obj) for obj in lines if obj.get("type") == "live"]
     newest = max((s for s in stamps if s is not None), default=None)
+    box_node = node.kind == BOX_NODE
     for obj in lines:
+        if box_node:
+            _take_box(session, node, obj)
+            continue
         stamp = _stamp(obj)
         ago = (newest - stamp) / 1000.0 if newest is not None and stamp is not None else 0.0
         _take(session, node, obj, hub, ago)
 
-    answer: dict[str, Any] = {"commands": counter_commands(session, hub)}
+    # The waiting host lines are the counter node's: the box node is told
+    # nothing, and must not take them from it.
+    answer: dict[str, Any] = {"commands": [] if box_node else counter_commands(session, hub)}
     live = registry.get(node.mac)
     offer = live.offer if live else None
     # Not while a feed is being weighed out: the node restarts into the new
     # image, and the scale's readings stop while it does.
-    if offer is not None and offer.state == ASKED and not feeding_in_progress():
+    if offer is not None and offer.state == ASKED and (box_node or not feeding_in_progress()):
         answer["ota"] = offer.answer()
     return answer
+
+
+def _take_box(session: Session, node: Node, obj: dict[str, Any]) -> None:
+    """One of the box node's lines: its readings and photographs, and what
+    it says about itself (an update starting, a rollback)."""
+    from app.services import box_node
+
+    if obj.get("type") == "status" and isinstance(obj.get("state"), str):
+        registry.said(node.mac, obj["state"][:32], obj)
+    else:
+        box_node.take(session, node.mac, node.kind, obj, utcnow())
 
 
 def _stamp(obj: dict[str, Any]) -> int | None:

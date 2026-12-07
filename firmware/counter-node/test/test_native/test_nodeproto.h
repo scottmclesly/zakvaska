@@ -241,6 +241,8 @@ inline void test_hello_reply_says_what_it_should_and_no_secret() {
                      has(r, "\"networks\":2") && has(r, "\"pending\":true"));
     TEST_ASSERT_FALSE(has(r, "\"type\""));
     TEST_ASSERT_FALSE(has(r, "token") || has(r, "psk"));
+    h.node = "box-node";  // the box node shares this code and says its own name
+    TEST_ASSERT_TRUE(has(nodecmd::hello_reply(h), "\"node\":\"box-node\",\"fw\""));
 }
 
 inline void test_scan_reply() {

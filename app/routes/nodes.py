@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app import lan
 from app.db import get_session
-from app.models.node import Node
+from app.models.node import COUNTER_NODE, Node
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.services import bridges, node_lines, nodes
@@ -164,10 +164,11 @@ def connect(
 
 
 @router.post("/settings/node/update")
-def update(request: Request, ctx: Ctx):
-    """Bring the node's firmware up to the one this app carries."""
+def update(request: Request, ctx: Ctx, kind: Annotated[str, Form()] = COUNTER_NODE):
+    """Bring a node's firmware up to the one this app carries: the counter
+    node's, or (`kind=box-node`) the proofing box's."""
     try:
-        nodes.request_update(ctx.session)
+        nodes.request_update(ctx.session, kind)
     except nodes.NodeError as exc:
         nodes.complain(str(exc))
     return _back(request, ctx)

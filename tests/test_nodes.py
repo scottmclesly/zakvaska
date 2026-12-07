@@ -250,14 +250,28 @@ class TestANewBoard:
         assert [cmd["cmd"] for cmd in blank.heard[:2]] == ["hello", "hello"]
 
     def test_a_board_that_says_it_is_another_node_is_never_written_to(self, session, bench, tmp_path):
-        box = bench.plug(FakeNode(node="box-node"))
+        other = bench.plug(FakeNode(node="weather-node"))
         bench.carry(fake_node.make_bundle(tmp_path, "0.5.1"))
 
         nodes.connect()
 
-        assert nodes.job().error == "The board plugged in says it is box-node, not a counter node."
-        assert bench.flashed == [] and sent(box, "provision") == []
+        assert nodes.job().error == (
+            "The board plugged in says it is weather-node, not a node Zakvaska knows."
+        )
+        assert bench.flashed == [] and sent(other, "provision") == []
         assert the_row(session) is None
+
+    def test_the_box_node_is_connected_as_itself(self, session, bench):
+        box = bench.plug(FakeNode(node="box-node"))
+        bench.on_sleep = fake_node.heartbeat(box)
+
+        nodes.connect()
+
+        assert nodes.job().done.startswith("Box node online"), nodes.job()
+        assert len(sent(box, "provision")) == 1 and bench.flashed == []
+        row = session.scalars(select(Node).where(Node.kind == "box-node")).one()
+        assert row.mac == box.mac and row.paired
+        assert nodes.the_node(session) is None  # it is not the counter node
 
     def test_an_answer_that_is_not_a_hello_is_not_a_blank_board(self, bench, tmp_path):
         odd = bench.plug(FakeNode())
@@ -270,11 +284,19 @@ class TestANewBoard:
         assert bench.flashed == []
 
     def test_the_counter_node_is_found_beside_another_board(self, session, bench, board):
-        bench.plug(FakeNode(node="box-node", mac="aa:bb:cc:dd:ee:02"), "/dev/cu.usbmodem-fake2")
+        bench.plug(FakeNode(node="weather-node", mac="aa:bb:cc:dd:ee:02"), "/dev/cu.usbmodem-fake2")
 
         nodes.connect()
 
         assert nodes.job().done and the_row(session).mac == board.mac
+
+    def test_two_nodes_plugged_in_are_left_alone(self, session, bench, board):
+        box = bench.plug(FakeNode(node="box-node", mac="aa:bb:cc:dd:ee:02"), "/dev/cu.usbmodem-fake2")
+
+        nodes.connect()
+
+        assert "More than one node is plugged in" in nodes.job().error
+        assert sent(board, "provision") == [] and sent(box, "provision") == []
 
     def test_two_silent_boards_are_left_alone(self, bench, blank):
         bench.plug(FakeNode(blank=True), "/dev/cu.usbmodem-fake2")
@@ -291,7 +313,7 @@ class TestANewBoard:
 
         nodes.connect()
 
-        assert "says it is box-node" in nodes.job().error
+        assert "box node that does not answer" in nodes.job().error
         assert bench.flashed == []
 
     def test_an_old_counter_node_that_cannot_answer_is_given_the_firmware(self, bench, blank):

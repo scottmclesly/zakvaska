@@ -7,6 +7,29 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.15.0] - 2026-12-07
+
+The proofing box's node goes on Wi-Fi and takes its updates there.
+
+### Added
+
+- **The box node on Wi-Fi.** Plug it into this computer on its own and
+  press Connect under Settings → Connections, as for the counter node: it
+  is given your network and paired, then sends its readings and photographs
+  to Zakvaska over Wi-Fi with no cable and no bridge. The card shows it on a
+  line of its own.
+- **Box node updates.** This release carries box node firmware 0.3.1, and
+  "Update the box node" sends it over Wi-Fi (or over USB when it is plugged
+  in). An update that does not work goes back to the firmware it had.
+
+### Changed
+
+- **Box node firmware 0.3.1** (flash it once over USB from
+  `firmware/box-node/`; every update after that comes from here). It has the
+  counter node's Wi-Fi, pairing and update code, and the camera is the
+  Grove Vision AI V2's. The air sensor is not looked for until it is wired
+  to the XIAO's own pins.
+
 ## [1.14.3] - 2026-12-07
 
 Updates are in Settings.

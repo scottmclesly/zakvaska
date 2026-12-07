@@ -50,7 +50,7 @@ from sqlalchemy.orm import Session
 from app import lan
 from app.config import get_settings
 from app.db import get_sessionmaker
-from app.models.node import COUNTER_NODE, Node
+from app.models.node import BOX_NODE, COUNTER_NODE, NODE_KINDS, Node
 from app.services import bridges, node_lines, wifi_known
 from app.services.node_lines import registry
 from app.services.wifi_known import Seen
@@ -275,13 +275,13 @@ def usb_ports() -> list[Any] | None:
         return []
 
 
-def newer_firmware(chip: str | None, fw: str | None) -> Any | None:
-    """The bundle for `chip` if it is newer than `fw`, else None."""
+def newer_firmware(chip: str | None, fw: str | None, kind: str = COUNTER_NODE) -> Any | None:
+    """The bundle for a `kind` of node on `chip` if it is newer than `fw`, else None."""
     if not chip or not fw:
         return None
     try:
         firmware = _firmware()
-        bundle = firmware.bundle(COUNTER_NODE, chip)
+        bundle = firmware.bundle(kind, chip)
         return bundle if bundle is not None and firmware.is_newer(bundle.version, fw) else None
     except Exception as exc:  # noqa: BLE001 - no bundle in this install is not an error
         if not isinstance(exc, ImportError):
@@ -433,12 +433,20 @@ def _who(reply: dict) -> str:
     return name
 
 
-def _find(may_flash: bool) -> tuple[str, Any, dict]:
-    """The counter node on USB: its port, its open link and its `hello`.
+#: How a node is named to a person.
+NAMES = {COUNTER_NODE: "counter node", BOX_NODE: "box node"}
+
+
+def _find(may_flash: bool, kind: str | None = None) -> tuple[str, Any, dict]:
+    """The node on USB: its port, its open link and its `hello`. With
+    `kind`, only that kind of node; without, whichever node is plugged in,
+    so long as it is the only one.
 
     Every board plugged in is asked who it is. A board that says it is
     something else is never written to. A single board that says nothing is
-    taken to be new, and (when `may_flash`) gets the firmware."""
+    taken to be a new counter node, and (when `may_flash`) gets the firmware."""
+    wanted = (kind,) if kind else NODE_KINDS
+    found: list[tuple[str, Any, dict]] = []
     try:
         serial = _serial()
     except ImportError:
@@ -463,14 +471,17 @@ def _find(may_flash: bool) -> tuple[str, Any, dict]:
                 # starts, even one too old to answer, and a board that says
                 # nothing then really is blank.
                 link.restart()
-                if getattr(link, "heard", None) == COUNTER_NODE:
+                if getattr(link, "heard", None) in NODE_KINDS:
                     reply = _hello(link)
             name = _who(reply) if reply is not None else None
         except BaseException:
             link.close()
+            for _, other, _ in found:
+                other.close()
             raise
-        if name == COUNTER_NODE:
-            return port.device, link, reply
+        if name in wanted:
+            found.append((port.device, link, reply))
+            continue
         # A board that will not answer `hello` may still have said who it is
         # as it started (older firmware does exactly that). One that named
         # itself as anything but a counter node is not blank and is never
@@ -484,12 +495,26 @@ def _find(may_flash: bool) -> tuple[str, Any, dict]:
             silent.append(port.device)
         else:
             others.append(name)
+    if len(found) > 1:
+        for _, link, _ in found:
+            link.close()
+        raise NodeError(
+            "More than one node is plugged in. Leave only the one to connect plugged in."
+        )
+    if found:
+        return found[0]
     if len(silent) > 1:
         raise NodeError(
             "More than one board did not answer. Leave only the counter node plugged in."
         )
     if not silent:
-        raise NodeError(f"The board plugged in says it is {others[0]}, not a counter node.")
+        if others[0] in NODE_KINDS:
+            raise NodeError(
+                f"The board plugged in is a {NAMES[others[0]]} that does not answer. "
+                "Its firmware is too old to be connected from here."
+            )
+        what = NAMES.get(kind, "node") if kind else "node Zakvaska knows"
+        raise NodeError(f"The board plugged in says it is {others[0]}, not a {what}.")
     if not may_flash:
         raise NodeError(NO_ANSWER + " Press Connect to set it up from the start.")
     return _first_flash(serial, silent[0])
@@ -565,8 +590,9 @@ def _connect(ssid: str | None, psk: str | None, server_url: str, choose: bool = 
         mac = node_lines.clean_mac(hello.get("mac"))
         if mac is None:
             raise NodeError("The board answered, but not in a way Zakvaska understands.")
+        kind = _who(hello)
         about = {
-            "kind": COUNTER_NODE,
+            "kind": kind,
             "fw": hello.get("fw") if isinstance(hello.get("fw"), str) else None,
             "chip": hello.get("chip") if isinstance(hello.get("chip"), str) else None,
         }
@@ -614,6 +640,7 @@ def _connect(ssid: str | None, psk: str | None, server_url: str, choose: bool = 
         link.close()
 
     where = f" at {ip}" if ip else ""
+    who = "Box node online" if kind == BOX_NODE else "Online"
     if not reachable:
         return (
             f"The board is on {ssid}{where}, but it cannot reach Zakvaska yet: "
@@ -624,7 +651,7 @@ def _connect(ssid: str | None, psk: str | None, server_url: str, choose: bool = 
     while waited < ONLINE_WAIT_S:
         if registry.heard_since(mac, since):
             live = registry.get(mac)
-            return f"Online at {live.ip}." if live and live.ip else "Online."
+            return f"{who} at {live.ip}." if live and live.ip else f"{who}."
         _sleep(0.5)
         waited += 0.5
     raise NodeError(
@@ -698,23 +725,25 @@ def _refused(reply: dict, ssid: str | None) -> None:
 # --- firmware ------------------------------------------------------------------
 
 
-def the_node(session: Session) -> Node | None:
-    """The counter node this notebook is paired with, if it is."""
+def the_node(session: Session, kind: str = COUNTER_NODE) -> Node | None:
+    """The node of this kind this notebook is paired with, if it is."""
     return session.scalars(
-        select(Node).where(Node.kind == COUNTER_NODE).order_by(Node.paired_at.desc())
+        select(Node).where(Node.kind == kind).order_by(Node.paired_at.desc())
     ).first()
 
 
-def request_update(session: Session) -> str:
-    """Update the counter node: over Wi-Fi if it is posting, else over USB.
+def request_update(session: Session, kind: str = COUNTER_NODE) -> str:
+    """Update a node: over Wi-Fi if it is posting, else over USB.
     Returns "wifi" or "usb". Raises NodeError when it cannot be started."""
-    if node_lines.feeding_in_progress():
+    if kind not in NODE_KINDS:
+        raise NodeError("There is no such node.")
+    if kind == COUNTER_NODE and node_lines.feeding_in_progress():
         raise NodeError(FEEDING)
-    node = the_node(session)
+    node = the_node(session, kind)
     live = registry.online(node.mac) if node is not None else None
     if node is not None and live is not None:
         chip = live.chip or node.chip
-        bundle = newer_firmware(chip, live.fw or node.fw)
+        bundle = newer_firmware(chip, live.fw or node.fw, kind)
         if bundle is None:
             raise NodeError("The node is already on the newest firmware this Zakvaska has.")
         registry.offer(node.mac, node_lines.Offer(
@@ -724,19 +753,19 @@ def request_update(session: Session) -> str:
         return "wifi"
     if not usb_ports():
         raise NodeError("The node is not on Wi-Fi and not plugged in. Plug it in to update it.")
-    _begin("update", _update_usb)
+    _begin("update", lambda: _update_usb(kind))
     return "usb"
 
 
-def _update_usb() -> str:
-    port, link, hello = _find(may_flash=False)
+def _update_usb(kind: str = COUNTER_NODE) -> str:
+    port, link, hello = _find(may_flash=False, kind=kind)
     try:
         chip, fw = hello.get("chip"), hello.get("fw")
         bundle = newer_firmware(chip if isinstance(chip, str) else None,
-                                fw if isinstance(fw, str) else None)
+                                fw if isinstance(fw, str) else None, kind)
         if bundle is None:
             return f"Already on the newest firmware ({fw})." if fw else "Nothing newer to send."
-        if node_lines.feeding_in_progress():
+        if kind == COUNTER_NODE and node_lines.feeding_in_progress():
             raise NodeError(FEEDING)
         flash, serial = _flash(), _serial()
         _say("update")
@@ -822,6 +851,37 @@ def web_done(session: Session, mac: object, ok: bool, ip: object) -> bool:
 
 
 @dataclass(frozen=True)
+class BoxPanel:
+    """The proofing box's node, as the same card shows it: it is connected
+    with the same button, plugged in on its own."""
+
+    node: Node
+    live: node_lines.LiveNode | None
+    offer: node_lines.Offer | None
+    fw: str | None
+    newer: str | None
+
+    @property
+    def paired(self) -> bool:
+        return self.node.paired
+
+
+def box_panel(session: Session) -> BoxPanel | None:
+    node = the_node(session, BOX_NODE)
+    if node is None:
+        return None
+    heard = registry.get(node.mac)
+    live = registry.online(node.mac) if node.paired else None
+    fw = (live.fw if live else None) or node.fw
+    chip = (live.chip if live else None) or node.chip
+    bundle = newer_firmware(chip, fw, BOX_NODE)
+    return BoxPanel(
+        node=node, live=live, offer=heard.offer if heard is not None else None,
+        fw=fw, newer=bundle.version if bundle is not None else None,
+    )
+
+
+@dataclass(frozen=True)
 class Panel:
     job: Job
     lan: lan.Status
@@ -842,6 +902,7 @@ class Panel:
     #: pairing: most likely a bridge from before anything was paired.
     bridges: tuple[bridges.Row, ...] = ()
     unpaired_bridge: bridges.Refused | None = None
+    box: BoxPanel | None = None
     #: Carried by the status poll, so the form is redrawn only on a change.
     form_key: str = field(default="")
 
@@ -876,5 +937,6 @@ def panel(session: Session) -> Panel:
         server_url_by_number=by_number,
         bridges=bridges.rows(session),
         unpaired_bridge=bridges.needs_pairing(session),
+        box=box_panel(session),
         form_key=f"{current.rev}.{'x' if usb is None else min(usb, 1)}.{int(paired)}",
     )

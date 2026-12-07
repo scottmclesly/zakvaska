@@ -19,7 +19,7 @@ struct Probe {
 
 struct Reading {
     uint32_t ts = 0;         // milliseconds since boot: the node has no clock
-    bool has_air = false;    // the SHT45 answered, checksums and all
+    bool has_air = false;    // the air sensor answered, checksums and all
     float air_c = 0;
     float rh = 0;
     std::vector<Probe> probes;  // only the probes that read
@@ -31,7 +31,7 @@ std::string fixed2(double value);
 
 // The POST body:
 //   {"device":"box-node","ts":123,"air_c":24.31,"rh":61.20,"probes":{"28ff...":24.06}}
-// `air_c` and `rh` are left out when the SHT45 did not answer. `probes` is
+// `air_c` and `rh` are left out when the air sensor did not answer. `probes` is
 // always there, empty if nothing read. A probe whose value is not plausible
 // (probes::plausible) is left out here too, whatever the caller passed.
 std::string reading_body(const std::string& device, const Reading& reading);
@@ -39,8 +39,13 @@ std::string reading_body(const std::string& device, const Reading& reading);
 // The same reading as a serial line: the body with "type":"box" in front.
 std::string reading_line(const std::string& device, const Reading& reading);
 
+// `air` is the air sensor found (airsensor::name: "sht4x", ... or "absent").
 std::string hello_line(const std::string& node, const std::string& fw, const std::string& board, bool camera_ok,
-                       bool sht45_ok, size_t probe_count);
+                       const std::string& air, size_t probe_count);
+
+// What answered on the I2C bus at boot, as two lower-case hex digits each:
+//   {"type":"i2c","found":["38","44"],"ts":123}
+std::string i2c_line(const std::vector<uint8_t>& found, uint32_t ts);
 
 // {"type":"status","state":"wifi_up","ts":123}
 std::string status_line(const std::string& state, uint32_t ts);

@@ -14,15 +14,13 @@ Pages: `/box` (the photograph, the probes, the heater), `/box/calibrate`
 
 - The update that carries all this adds six tables and changes none. It was
   rehearsed on a copy of the real notebook; it still needs installing.
-- **The installed desktop app listens on this computer only** (`127.0.0.1`),
-  so a box node on Wi-Fi cannot reach it. Two ways round, both built:
-  1. **USB first (recommended for bring-up).** Build the node with
-     `-DUSE_WIFI=0`, plug it into the Mac, and run a second bridge:
-     `python tools/counter-bridge/bridge.py --node box-node --url http://127.0.0.1:8420`.
-     Readings and photographs go through it.
-  2. **Wi-Fi**, once Zakvaska runs somewhere the box can reach (the Docker
-     install, or the Pi later). Copy `firmware/box-node/include/secrets.h.example`
-     to `secrets.h` and fill in the network and Zakvaska's address.
+- **Wi-Fi, as the counter node has it.** Plug the box node into the Mac on
+  its own and press Connect (Settings → Connections): it is given the
+  network and paired, then posts over the network listener (port 8421)
+  without a bridge, and takes updates over Wi-Fi ("Update the box node").
+  Firmware 0.3.1 and later. Before it has a network, its lines go down USB,
+  where a bridge can take them:
+  `python tools/counter-bridge/bridge.py --node box-node --url http://127.0.0.1:8420`.
 
 ## 1. The board alone
 
@@ -67,15 +65,18 @@ The black feeding band goes where it always goes. The reader knows it.
 
 ## 4. The air sensor and the probes
 
-1. Wire the SHT45: SDA to D4, SCL to D5, 3V3, GND.
+1. Wire the air sensor (any of the Grove ones in `firmware/box-node/README.md`):
+   white (SDA) to D4, yellow (SCL) to D5, red to 3V3, black to GND.
 2. Wire the five DS18B20 to D2, all on the one pin, three wires each, with
    **one 4.7 kΩ resistor from the data line to 3V3**. Without it none answer.
-3. Restart the node. `hello` should say `"sht45":"ok","probes":5`, and `/box`
+3. Restart the node. `hello` should name the sensor (`"air":"sht4x"` or another) and
+   say `"probes":5`. If it says `"air":"absent"`, the `i2c` line after it lists what
+   answered, and `i2c_stuck` means a wire is on the wrong pin, and `/box`
    should list five probes with readings and the air's temperature and
    humidity.
 4. Find which is which: warm one in a hand and see which row moves. Name
    each and say which jar it stands in (or "the air").
-5. Keep the SHT45 away from the camera board and the heater: it should read
+5. Keep the air sensor away from the camera board and the heater: it should read
    the air the jars are in, not the electronics.
 
 ## 5. The ice bath

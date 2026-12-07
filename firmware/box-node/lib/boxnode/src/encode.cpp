@@ -29,6 +29,40 @@ std::string base64(const uint8_t* data, size_t len) {
     return out;
 }
 
+bool base64_decode(const std::string& text, std::vector<uint8_t>& out) {
+    out.clear();
+    if (text.size() % 4) return false;
+    auto value = [](char c) -> int {
+        if (c >= 'A' && c <= 'Z') return c - 'A';
+        if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+        if (c >= '0' && c <= '9') return c - '0' + 52;
+        if (c == '+') return 62;
+        if (c == '/') return 63;
+        return -1;
+    };
+    out.reserve(text.size() / 4 * 3);
+    for (size_t i = 0; i < text.size(); i += 4) {
+        const bool last = i + 4 == text.size();
+        int v[4];
+        int pad = 0;
+        for (int j = 0; j < 4; j++) {
+            const char c = text[i + j];
+            if (c == '=' && last && j >= 2) {
+                v[j] = 0;
+                pad++;
+            } else if (pad || (v[j] = value(c)) < 0) {
+                out.clear();
+                return false;
+            }
+        }
+        const uint32_t n = static_cast<uint32_t>(v[0]) << 18 | v[1] << 12 | v[2] << 6 | v[3];
+        out.push_back(n >> 16);
+        if (pad < 2) out.push_back((n >> 8) & 0xFF);
+        if (pad < 1) out.push_back(n & 0xFF);
+    }
+    return true;
+}
+
 uint32_t crc32(const uint8_t* data, size_t len, uint32_t crc) {
     crc = ~crc;
     for (size_t i = 0; i < len; i++) {

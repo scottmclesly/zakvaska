@@ -56,10 +56,23 @@ std::string reading_line(const std::string& device, const Reading& reading) {
 }
 
 std::string hello_line(const std::string& node, const std::string& fw, const std::string& board, bool camera_ok,
-                       bool sht45_ok, size_t probe_count) {
+                       const std::string& air, size_t probe_count) {
     return "{\"type\":\"hello\",\"node\":" + quoted(node) + ",\"fw\":" + quoted(fw) + ",\"board\":" + quoted(board) +
-           ",\"camera\":" + (camera_ok ? "\"ok\"" : "\"absent\"") + ",\"sht45\":" + (sht45_ok ? "\"ok\"" : "\"absent\"") +
+           ",\"camera\":" + (camera_ok ? "\"ok\"" : "\"absent\"") + ",\"air\":" + quoted(air) +
            ",\"probes\":" + std::to_string(probe_count) + "}";
+}
+
+std::string i2c_line(const std::vector<uint8_t>& found, uint32_t ts) {
+    static const char digits[] = "0123456789abcdef";
+    std::string out = "{\"type\":\"i2c\",\"found\":[";
+    for (size_t i = 0; i < found.size(); i++) {
+        if (i) out += ",";
+        out += "\"";
+        out += digits[found[i] >> 4];
+        out += digits[found[i] & 0x0f];
+        out += "\"";
+    }
+    return out + "],\"ts\":" + std::to_string(ts) + "}";
 }
 
 std::string status_line(const std::string& state, uint32_t ts) {

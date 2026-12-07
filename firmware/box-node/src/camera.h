@@ -1,4 +1,5 @@
-// The OV5640 on the Sense board: one JPEG at a time, held in PSRAM.
+// The camera: one JPEG at a time, held in PSRAM. Either the Grove Vision AI
+// V2 the XIAO sits on (CAMERA_VISION_AI, the box's) or a Sense board's OV5640.
 #pragma once
 
 #include <cstddef>

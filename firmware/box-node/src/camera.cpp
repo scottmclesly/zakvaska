@@ -5,7 +5,9 @@
 #include "config.h"
 #include "pins.h"
 
-#if USE_CAMERA
+// The OV5640 on a XIAO ESP32-S3 Sense board. The box's own camera is the
+// Grove Vision AI V2's instead: that one is src/camera_vision.cpp.
+#if USE_CAMERA && !CAMERA_VISION_AI
 #include <esp_camera.h>
 
 namespace camera {
@@ -85,7 +87,7 @@ void release(Frame& frame) {
 
 }  // namespace camera
 
-#else  // no camera in this build
+#elif !USE_CAMERA  // no camera in this build
 
 namespace camera {
 bool begin() { return false; }

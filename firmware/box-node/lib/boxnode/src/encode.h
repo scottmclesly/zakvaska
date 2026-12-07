@@ -6,11 +6,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace encode {
 
 // Standard base64 (RFC 4648), with '=' padding.
 std::string base64(const uint8_t* data, size_t len);
+
+// The other way. False on anything that is not base64 (a stray character,
+// a length that is not a multiple of four); `out` is then left empty.
+bool base64_decode(const std::string& text, std::vector<uint8_t>& out);
 
 // CRC-32 as zlib, PNG and Python's zlib.crc32 have it (reflected, polynomial
 // 0xEDB88320). "123456789" gives 0xcbf43926. Pass the last result back in as
