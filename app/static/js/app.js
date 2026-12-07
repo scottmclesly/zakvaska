@@ -667,7 +667,7 @@ document.addEventListener("input", (event) => {
 })();
 
 // --- Update check ----------------------------------------------------------
-// The About page's "is there a newer version?" Asked of GitHub by the
+// The Settings page's "is there a newer version?" Asked of GitHub by the
 // browser, and only on a press of the button (or the desktop app's tray
 // menu, which opens the page with ?check-updates=1). The server never calls
 // out: a notebook on a Pi with no route to the internet loses nothing.

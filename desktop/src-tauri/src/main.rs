@@ -703,7 +703,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => show_window(app),
             "tray-reload" => reload_window(app),
-            "updates" => show_window_at(app, Some("/about?check-updates=1#updates")),
+            "updates" => show_window_at(app, Some("/settings?check-updates=1#updates")),
             "folder" => {
                 if let Some(server) = app.try_state::<Server>() {
                     let _ = app
