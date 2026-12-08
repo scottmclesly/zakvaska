@@ -37,7 +37,9 @@
   {#- What the node last said of its tag reader. A reader that has stopped
       answering and a tag that is not there look the same otherwise. -#}
   <p class="small muted">Tag reader:
-    {%- if node.live.reader == "absent" %} <strong>not answering the node.</strong> Check its wires.
+    {%- if node.live.reader == "absent" %} <strong>not answering the node.</strong>
+      Unplug the counter node for five seconds and plug it back in: a reader
+      that has locked up is reset by nothing else. If it is still not answering, check its wires.
     {%- elif node.live.reader is none %} nothing said yet. It speaks when the node starts or a tag is held to it.
     {%- elif node.live.tag_at %} working; a tag was last on it {{ node.live.tag_at | since(now) }}.
     {%- else %} {{ "working" if node.live.reader == "ready" else node.live.reader }}; no tag held to it since Zakvaska started.

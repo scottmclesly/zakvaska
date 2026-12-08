@@ -41,7 +41,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.base import utcnow
-from app.models.node import BOX_NODE, Node
+from app.models.node import BOX_NODE, COUNTER_NODE, Node
 from app.services import ingredients as ingredient_service
 from app.services import jar_ident, scale_live, station
 from app.services import scale as scale_service
@@ -337,6 +337,17 @@ class Registry:
             if live is None or self._clock() - live.seen > FRESH_S:
                 return None
             return live
+
+    def reader_down(self) -> bool:
+        """A counter node that is posting says its tag reader is not
+        answering. Then no tag will read, whatever is held to it, and a
+        page waiting for one should say so rather than keep asking."""
+        with self._lock:
+            now = self._clock()
+            return any(
+                live.kind == COUNTER_NODE and live.reader == "absent" and now - live.seen <= FRESH_S
+                for live in self._nodes.values()
+            )
 
     def heard_since(self, mac: str, when: float) -> bool:
         with self._lock:
