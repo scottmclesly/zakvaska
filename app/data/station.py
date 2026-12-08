@@ -34,6 +34,11 @@ OPENING: dict[str, str] = {
     "clean": "{jar} is empty. Feeding into it as a clean jar.",
 }
 
+#: Asked when a jar's tag started its feed with starter in the jar: fed
+#: where it is, or into a clean jar? Nothing moves until it is answered.
+ASK_NAME = "This jar or a clean one?"
+ASK = "{jar} is on the scale with {have} of starter in it. Feed it in this jar, or into a clean jar?"
+
 #: What the big number is, under it.
 BIG_LABELS: dict[str, str] = {
     "clear": "on the scale",
@@ -55,6 +60,8 @@ NOTES: dict[str, str] = {
     "settling": "Hold still a moment…",
     "short": "Under by {by}. Scrape some back off the spatula, or carry on with what is there.",
     "over": "Over by {by}.",
+    "far_over": "Over by {by}. If that is a hand on the scale, take it off. If it went in, carry on.",
+    "swap": "Take {jar} off the scale, then put the clean, empty jar on.",
     "on": "On target.",
     "lifted": "Jar lifted. Put it back to carry on.",
     "offer": "The water went over. Scale the flour to keep the ratio?",
@@ -64,6 +71,10 @@ NOTES: dict[str, str] = {
 ACTIONS: dict[str, str] = {
     "accept": "Carry on with {have}",
     "accept_jar": "It is empty: {have}",
+    "accept_over": "Carry on with {have}",
+    "redo_starter": "Back to the starter",
+    "way_same": "Feed in {jar}",
+    "way_clean": "Into a clean jar",
     "skip_clear": "The scale was at zero: carry on",
     "this_jar": "It is {jar}: carry on",
     "use_anyway": "Use {got} anyway",

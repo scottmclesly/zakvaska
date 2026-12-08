@@ -18,6 +18,7 @@
   var RING = 2 * Math.PI * 52;
   var lastKnocks = null;
   var lastCalls = null;
+  var lastQuestion = null;  // "this jar or a clean one?", said once
   var lastBanners = null;
   var openingSaid = false;
   var lastDones = null;
@@ -572,6 +573,8 @@
     lastKnocks = session.knocks;
     if (lastCalls !== null && session.calls > lastCalls) call();
     lastCalls = session.calls;
+    if (session.question && session.question !== lastQuestion) { cue(); say(session.question); }
+    lastQuestion = session.question || null;
     sing(session);
   }
 

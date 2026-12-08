@@ -1668,26 +1668,53 @@ class TestAJarOnTheScaleStartsItsOwnFeed:
         counter.client.post("/api/sensors/tag", json={"uid": self.UID})
         counter.run(3.0)
 
-    def test_starter_in_it_is_fed_in_the_same_jar(self, client, counter, tagged):
+    def test_starter_in_it_asks_this_jar_or_a_clean_one(self, client, counter, tagged):
         before = client.get("/api/station/tap").json()["feed"]
         self.put_on_and_read(counter, EMPTY + 180.0)
         view = counter.view()
-        assert view["mode"] == station.SAME and view["step"] == "discard" and view["phase"] == "banner"
-        opening = "Old Rye, with 180 g of starter in it. Feeding it in this jar."
-        assert view["banner"]["opening"] == opening
-        assert view["banner"]["say"].startswith("Old Rye, with 180 grams of starter in it.")
+        # Scott, 2026-12-08: a hungry jar went straight into its own feed.
+        assert view["step"] == "jar_on" and view["phase"] == "measure"
+        assert [b["id"] for b in view["buttons"]] == ["way_same", "way_clean"]
+        assert view["buttons"][0]["label"] == "Feed in Old Rye"
+        assert view["question"].startswith("Old Rye is on the scale with 180 grams of starter")
         assert client.get("/api/station/tap").json()["feed"] == before + 1
-        # The card holds long enough to be heard, then the discard goes on as ever.
-        counter.run(2.0)
-        assert counter.view()["phase"] == "banner"
+        # Nothing moves while it asks, however long the jar sits there.
+        counter.run(10.0)
+        assert counter.view()["step"] == "jar_on"
+
+    def test_this_jar_is_fed_in_the_same_jar(self, client, counter, tagged):
+        self.put_on_and_read(counter, EMPTY + 180.0)
+        counter.press("way_same")
+        view = counter.view()
+        assert view["mode"] == station.SAME and view["step"] == "discard" and view["phase"] == "banner"
+        assert view["question"] is None
         counter.until("discard")
-        assert counter.view()["banner"]["opening"] is None
         counter.scale.lift()
         counter.run(2.0)
         counter.scale.put(EMPTY + 30.0)
         counter.until("water")
         assert station.current().starter_g == pytest.approx(30.0, abs=0.5)
         assert station.current().log["identified_by"] == "tag"
+        assert station.current().log["asked"]["chose"] == station.SAME
+
+    def test_a_clean_jar_waits_for_the_old_one_to_come_off(self, client, counter, tagged):
+        self.put_on_and_read(counter, EMPTY + 180.0)
+        counter.press("way_clean")
+        counter.until("jar_on")
+        view = counter.view()
+        assert view["mode"] == station.CLEAN
+        assert view["note"] == "Take Old Rye off the scale, then put the clean, empty jar on."
+        assert view["buttons"] == []  # not "it is empty": it is the old jar
+        counter.run(5.0)
+        assert counter.view()["step"] == "jar_on"
+        counter.scale.lift()
+        counter.run(2.0)
+        counter.scale.put(EMPTY + 2.0)
+        counter.until("starter")
+        assert station.current().empty_g == pytest.approx(EMPTY + 2.0, abs=0.5)
+        counter.scale.put(EMPTY + 2.0 + 30.0)
+        counter.until("water")
+        assert station.current().starter_g == pytest.approx(30.0, abs=0.5)
 
     def test_an_empty_jar_is_fed_as_a_clean_one(self, counter, tagged):
         self.put_on_and_read(counter, EMPTY + 3.0)
