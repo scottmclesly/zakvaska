@@ -7,6 +7,37 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.16.0] - 2026-12-08
+
+The feeding station waits for the scale and asks before it decides, and the
+feed schedule's arches no longer pile up.
+
+### Added
+
+- **This jar or a clean one?** A jar's tag read with starter in the jar no
+  longer goes straight into feeding it where it is. The station asks, and
+  says it aloud: feed in this jar, or into a clean jar. For a clean jar it
+  waits for the old one to come off before the new one is weighed. An empty
+  jar is still fed as a clean jar straight away.
+- **Back to the starter.** Until any water has gone in, the water step has
+  a button to weigh the starter again.
+- **A reader that has locked up says so.** When the counter node's tag
+  reader stops answering, the pages that ask for a tag say to unplug the
+  node for five seconds, which is the only thing that resets it.
+
+### Fixed
+
+- **Flour counted from a lifted jar.** A jar lifted off the scale to be
+  stirred set the flour's starting point to nothing, so the whole jar was
+  saved as flour and the step ended before any went in. The flour is now
+  measured only from the jar at rest on the scale.
+- **Steps that moved on under a hand.** A weighing step now moves on only
+  once the weight has held steady for two seconds, and a weight far over its
+  target waits for "Carry on with ..." instead of being taken.
+- **Overlapping arches on the feed schedule.** A jar fed late had its rise
+  drawn on past the next planned feed, over that feed's own rise. It now
+  stops there, and a feed from before the window draws only its curve.
+
 ## [1.15.0] - 2026-12-07
 
 The proofing box's node goes on Wi-Fi and takes its updates there.
