@@ -22,7 +22,7 @@ from app.models.enums import IngredientRole
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.services import ingredients as ingredient_service
-from app.services import jar_ident, scale_live, settings_store, station
+from app.services import jar_ident, node_lines, scale_live, settings_store, station
 from app.services import jars as jar_service
 from app.templates_env import render, weigh_total
 
@@ -96,6 +96,10 @@ def snapshot(unit: str) -> dict[str, Any]:
         "session": view,
         "tag": told(on_reader) if on_reader is not None else None,
         "tags": [told(tag) for tag in jar_ident.reader.all()],
+        # The node says its reader has stopped answering: no tag will read
+        # until it has been powered off and on (an I2C PN532 is reset by
+        # nothing else), so a page asking for a tag says that instead.
+        "reader_down": node_lines.registry.reader_down(),
     }
 
 

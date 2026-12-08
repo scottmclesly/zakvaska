@@ -225,9 +225,12 @@ class TestEachLine:
         node.post(client, '{"type":"nfc","state":"absent","ts":3}')
         assert node_lines.registry.get(node.mac).reader == "absent"
         assert "not answering the node" in client.get("/settings/node?part=status&have=x").text
+        assert "Unplug the counter node" in client.get("/settings/node?part=status&have=x").text
+        assert client.get("/api/station/state").json()["reader_down"] is True
 
         node.post(client, '{"type":"nfc","state":"ready","fw":"1.6","ts":4}')
         assert "no tag held to it" in client.get("/settings/node?part=status&have=x").text
+        assert client.get("/api/station/state").json()["reader_down"] is False
 
         node.post(client, '{"type":"tag","uid":"04a1b2c3","ts":5}')
         live = node_lines.registry.get(node.mac)

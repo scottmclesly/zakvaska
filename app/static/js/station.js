@@ -306,6 +306,8 @@
 
   // --- the tag reader: which jar is on the counter ----------------------------
   var payloadTags = [];
+  var readerDown = false;
+  var DOWN = "The reader is not answering, so no tag will read. Unplug the counter node for five seconds and plug it back in.";
   function drawTag(tag) {
     document.querySelectorAll(".st-jar-card[data-jar]").forEach(function (card) {
       if (tag && String(tag.jar_id) === card.dataset.jar) card.dataset.here = "1";
@@ -319,7 +321,7 @@
       if (!button.form || !button.form.hasAttribute("data-sending")) button.disabled = !tag;
     });
     document.querySelectorAll("[data-tag-status]").forEach(function (el) {
-      if (!tag) el.textContent = "";
+      if (!tag) el.textContent = readerDown ? DOWN : "";
       else if (tag.kind === "jar") el.textContent = "On the reader: " + tag.jar + "'s tag.";
       else if (tag.kind === "ingredient") el.textContent = "On the reader: the " + tag.ingredient + " tag.";
       else el.textContent = "On the reader: a tag that marks nothing yet.";
@@ -342,6 +344,9 @@
       if (mine) {
         state = "mine"; title = "Reading this product's tag";
         words = "This is the fob it already has.";
+      } else if (!tag && readerDown) {
+        state = "ready"; title = "The reader is not answering";
+        words = "Unplug the counter node for five seconds and plug it back in.";
       } else if (!tag) {
         state = "ready"; title = "Ready to read";
         words = "Hold a fob flat against the counter's reader.";
@@ -361,7 +366,7 @@
     document.querySelectorAll("[data-tag-text]").forEach(function (el) {
       var mine = tag && String(tag.jar_id) === el.dataset.jar;
       var button = document.querySelector("[data-tag-button]");
-      if (!tag) el.textContent = "Hold the jar's tag to the reader.";
+      if (!tag) el.textContent = readerDown ? DOWN : "Hold the jar's tag to the reader.";
       else if (mine) el.textContent = "This jar's tag is on the reader.";
       else if (tag.jar) el.textContent = "The tag on the reader is " + tag.jar + "'s. Giving it to " + el.dataset.jarName + " takes it from " + tag.jar + ".";
       else if (tag.ingredient) el.textContent = "The tag on the reader is the " + tag.ingredient + " tag. Giving it to " + el.dataset.jarName + " takes it off " + tag.ingredient + ".";
@@ -583,6 +588,7 @@
   function draw(payload) {
     drawScale(payload.scale);
     payloadTags = payload.tags || [];
+    readerDown = !!payload.reader_down;
     drawTag(payload.tag || null);
     // On the picker, a feed started by a jar's tag is gone to at once.
     if (mode === "watch" && payload.session) { window.location.replace("/station/feed"); return; }
