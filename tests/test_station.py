@@ -428,7 +428,7 @@ class TestPouring:
         view = session.view(grams)
         assert view["name"] == "Flour 1 of 2" and "whole rye" in view["lead"]
         rig.scale.add(70.0, over=2.0)
-        rig.run(4.4)                               # poured, still, then held a second
+        rig.run(5.4)                               # poured, still, then held two seconds
         assert session.step is Step.FLOUR and session.flour_index == 1
         rig.until(session, Step.FLOUR)
         view = session.view(grams)
@@ -1199,3 +1199,87 @@ class TestWhichWayByWeight:
     )
     def test_against_the_jars_empty_weight(self, g, way):
         assert station.judge(EMPTY, g) == way
+
+
+# --- 2026-12-08: steps that moved on with nothing added ---------------------
+
+
+class TestTheFlourCountsFromTheJarOnTheScale:
+    """Three real feeds saved the whole jar as flour: the jar was lifted off
+    to be stirred, sat at rest off the scale, and that zero became where
+    the flour was counted from."""
+
+    def test_a_jar_lifted_off_at_the_mix_is_not_the_flour_base(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        jar = rig.scale.load
+        rig.scale.lift()           # off the scale to stir, and at rest there
+        rig.run(3.0)
+        session.press("done")      # pressed with the jar still in a hand
+        rig.run(1.0)
+        rig.scale.put(jar)
+        rig.until(session, Step.FLOUR)
+        rig.run(6.0)               # nothing added: nothing happens
+        assert session.step is Step.FLOUR and session.flour_g == []
+        rig.scale.add(100.0, over=2.0)
+        rig.until(session, Step.STIR)
+        assert session.flour_g == [pytest.approx(100.0, abs=0.5)]
+
+
+class TestAHandOnTheScale:
+    def test_far_over_waits_for_the_button(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(160.0, over=0.3)    # a hand pressing on the jar, held
+        rig.run(8.0)
+        assert session.step is Step.WATER
+        view = session.view(grams)
+        assert view["note"].startswith("Over by 60 g.")
+        assert [b["id"] for b in view["buttons"]] == ["accept_over"]
+        rig.scale.add(-160.0, over=0.3)   # the hand comes off
+        rig.run(3.0)
+        assert session.step is Step.WATER and session.water_g is None
+
+    def test_a_real_overpour_goes_on_with_the_button(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(150.0, over=2.0)
+        rig.run(4.0)
+        session.press("accept_over")
+        assert session.water_g == pytest.approx(150.0, abs=0.5)
+        assert session.log["accepted_over"] == ["water"]
+
+    def test_a_weight_that_wanders_does_not_hold(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(100.0, over=0.3)
+        for _ in range(6):                 # never still for two seconds
+            rig.run(1.2)
+            rig.scale.add(3.0 if _ % 2 == 0 else -3.0, over=0.1)
+        assert session.step is Step.WATER
+
+
+class TestTheStarterAgain:
+    def test_back_to_the_discard_before_any_water(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        assert "redo_starter" in session.actions()
+        session.press("redo_starter")
+        assert session.step is Step.DISCARD and session.starter_g is None
+        rig.scale.put(EMPTY + 28.5, over=1.0)  # a little more taken out
+        rig.until(session, Step.WATER)
+        assert session.starter_g == pytest.approx(28.5, abs=0.5)
+        assert session.log["starter_redone"] == [pytest.approx(30.0, abs=0.5)]
+
+    def test_not_once_water_is_in(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_water(rig, session)
+        rig.scale.add(20.0, over=1.0)
+        rig.run(2.0)
+        assert "redo_starter" not in session.actions()

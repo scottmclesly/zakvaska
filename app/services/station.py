@@ -78,8 +78,19 @@ from app.services.schedule import last_feeding
 
 #: On target means within this of it, either side.
 TOLERANCE_G = 2.0
-#: How long the weight must sit still on target before a step moves on.
-HOLD_S = 1.0
+#: How long the weight must sit still on target before a step moves on:
+#: long enough for a hand to come off the scale and the scale to settle
+#: under what is left. A second was too short: a hand pressing on the jar
+#: (2026-12-08) held still for it, and the step went on with nothing added.
+HOLD_S = 2.0
+#: Still, while it holds, is within this of where the hold began. The
+#: scale's own flicker stays inside it; a hand resting on the scale does not.
+STEADY_G = 1.5
+#: Further over than this, or than this share of the target if that is more,
+#: is never taken by itself: a hand on the scale reads as a big pour. It is
+#: asked about instead ("Carry on with ...").
+FAR_OVER_G = 10.0
+FAR_OVER_SHARE = 0.25
 #: An empty scale showing zero is believed a little sooner.
 ZERO_HOLD_S = 0.6
 #: This much under the jar's empty weight and the jar is not on the scale.
@@ -431,6 +442,11 @@ class Session:
         self._colours = colours or {}
         self.banner_s = min(max(banner_s, BANNER_MIN_S), BANNER_MAX_S)
 
+        #: A feed its tag started with starter in the jar asks first: this
+        #: jar or a clean one. {"g", "contents_g"} while it asks.
+        self.asking: dict[str, float] | None = None
+        #: Told "a clean jar" with the old one on the scale: it comes off first.
+        self.swapping = False
         #: Said on the first card of a feed its tag started: which way, and why.
         self.opening: dict[str, Any] | None = None
         self._opening_banner: int | None = None
@@ -470,6 +486,7 @@ class Session:
         self._resuming = False
         self._last_settled: float | None = None
         self._held_since: float | None = None
+        self._held_g = 0.0
         self._last_tare = float("-inf")
         self._base: float | None = None
         self._started_contents: float | None = None
@@ -505,15 +522,26 @@ class Session:
                 self.other_jar = {"id": tag.jar_id, "name": tag.jar_name, "uid": tag.uid}
                 self._held_since = None
 
-    def begin_on_scale(self, g: float) -> None:
+    def begin_on_scale(self, g: float, *, ask: bool = False) -> None:
         """The jar is already standing on the scale, at `g`: the clear and
         jar-on steps are done. Into a clean jar it is the clean jar, empty;
-        in the same jar what is in it is starter to discard down from."""
+        in the same jar what is in it is starter to discard down from.
+
+        With `ask`, a jar with starter in it is not taken to be fed where it
+        is: the feed waits at "Jar on" for the baker to say this jar or a
+        clean one (`way_same`, `way_clean`). Scott, 2026-12-08: a hungry
+        jar put on the scale went straight into its feed."""
         with self._lock:
             self.log["started"] = "tag_on_scale"
             if self.mode == CLEAN:
                 self.opening = {"mode": CLEAN, "jar_g": round(g, 1)}
                 self._take_clean_jar(g)
+            elif ask:
+                contents = max(0.0, g - (self.empty_g or 0.0))
+                self.asking = {"g": round(g, 1), "contents_g": round(contents, 1)}
+                self.step = Step.JAR_ON
+                self._enter(Phase.MEASURE, self._hub.now())
+                return
             else:
                 contents = max(0.0, g - (self.empty_g or 0.0))
                 self.opening = {"mode": SAME, "contents_g": round(contents, 1)}
@@ -589,9 +617,11 @@ class Session:
             if self.step is Step.FLOUR and self.flour_index == 0 and settled and on_scale:
                 if self._base is None or g < self._base:
                     self._base = g
-            if settled and self.step in _JAR_STEPS:
+            if settled and on_scale and self.step in _JAR_STEPS:
                 self._last_settled = g
             return
+        if self.asking is not None:
+            return  # nothing moves until the baker says which way
         handler = {
             Step.CLEAR: self._clear,
             Step.JAR_ON: self._jar_on,
@@ -603,7 +633,12 @@ class Session:
             Step.STIR: self._mix,
         }[self.step]
         handler(g, settled, now)
-        if settled and not self.paused and self.step in _JAR_STEPS:
+        # Only the jar at rest on the scale. A jar lifted off to be stirred
+        # reads nothing at rest, and that nothing must never become where
+        # the flour is counted from (it did: 2026-12-07 and 12-08, the whole
+        # jar counted as flour, and the next feed planned from it).
+        on_scale = g >= (self.empty_g or 0.0) - LIFT_MARGIN_G
+        if settled and on_scale and not self.paused and self.step in _JAR_STEPS:
             self._last_settled = g
 
     def _held(self, ok: bool, now: float, need: float) -> bool:
@@ -614,6 +649,17 @@ class Session:
         if self._held_since is None:
             self._held_since = now
         return now - self._held_since >= need
+
+    def _steady(self, ok: bool, g: float, now: float) -> bool:
+        """True once `ok` has held, and the weight has stayed within
+        `STEADY_G` of one figure, for `HOLD_S` without a break. A weight
+        that wanders starts the hold again from where it went."""
+        if not ok:
+            self._held_since = None
+            return False
+        if self._held_since is None or abs(g - self._held_g) > STEADY_G:
+            self._held_since, self._held_g = now, g
+        return now - self._held_since >= HOLD_S
 
     def _go(self, step: Step, finished: dict[str, Any] | None = None) -> None:
         """On to `step`: its card, or first the tick for what was just
@@ -794,13 +840,22 @@ class Session:
         present = g >= self.empty_g - LIFT_MARGIN_G
         if settled and not present and g > 2 * TOLERANCE_G:
             self.note = "too_light"
-        if self._held(settled and present, now, HOLD_S):
+        if self._steady(settled and present, g, now):
             self.log["readings"]["jar_on"] = round(g - self._offset, 1)
             self._started_contents = max(0.0, g - self.empty_g)
             self._go(Step.DISCARD)
 
     def _clean_jar_on(self, g: float, settled: bool, now: float) -> None:
         """The clean jar is empty, so what the scale reads is the jar."""
+        if self.swapping:
+            # Asked, with the old jar on the scale, and told a clean jar:
+            # the old one has to come off before anything is believed.
+            if g < MIN_JAR_G:
+                self.swapping = False
+            else:
+                self.note = "swap"
+                self._held_since = None
+                return
         present = g >= MIN_JAR_G
         heavy = (
             self.expected_empty_g is not None
@@ -812,7 +867,7 @@ class Session:
             self.note = "heavy_jar"
             self._held_since = None
             return
-        if self._held(settled and present, now, HOLD_S):
+        if self._steady(settled and present, g, now):
             self._take_clean_jar(g)
 
     def _take_clean_jar(self, g: float) -> None:
@@ -837,7 +892,7 @@ class Session:
                 self._knock_done("accept")
                 self._accept_starter(rest, chime=False)
                 return
-        if self._held(settled and where == "on", now, HOLD_S):
+        if self._steady(settled and where == "on", g, now):
             self._accept_starter(g, chime=True)
 
     def _discard(self, g: float, settled: bool, now: float) -> None:
@@ -856,7 +911,7 @@ class Session:
                 self._knock_done("accept")
                 self._accept_starter(rest, chime=False)
                 return
-        if self._held(settled and where == "on", now, HOLD_S):
+        if self._steady(settled and where == "on", g, now):
             self._accept_starter(g, chime=True)
 
     def _accept_starter(self, g: float, *, chime: bool) -> None:
@@ -993,15 +1048,27 @@ class Session:
         added = g - self._base
         target = self._target()
         where = zone(added, target)
-        if where == "over":
+        far = self._far_over(added, target)
+        if far:
+            self.note = "far_over"
+        elif where == "over":
             self.note = "over"
         elif where == "on":
             self.note = "on"
         # Still and at least on target. Under target and still is someone
-        # pausing mid-pour, which is not the end of the step.
-        if not self._held(settled and where != "under", now, HOLD_S):
+        # pausing mid-pour, which is not the end of the step. Far over is
+        # more likely a hand than a pour: it waits for the button.
+        if not self._steady(settled and where != "under" and not far, g, now):
             return
-        added = round(added, 1)
+        self._accept_fill(g, where)
+
+    @staticmethod
+    def _far_over(added: float, target: float) -> bool:
+        return added - target > max(FAR_OVER_G, target * FAR_OVER_SHARE)
+
+    def _accept_fill(self, g: float, where: str) -> None:
+        """The water, or a flour, weighed in at `g`: written down, and on."""
+        added = round(g - (self._base or 0.0), 1)
         self.chime += 1 if where == "on" else 0
         done = self._finish(added, where)
         if self.step is Step.WATER:
@@ -1049,11 +1116,61 @@ class Session:
         self.flour_index = 0
         self._go(Step.FLOUR)
 
+    def _choose_way(self, mode: str) -> None:
+        """The answer to "this jar or a clean one?" (`begin_on_scale`)."""
+        asked, self.asking = self.asking or {}, None
+        self.log["asked"] = {"contents_g": asked.get("contents_g"), "chose": mode}
+        if mode == SAME:
+            self.log["readings"]["jar_on"] = round(asked.get("g", 0.0) - self._offset, 1)
+            self._started_contents = asked.get("contents_g")
+            self._go(Step.DISCARD)
+            return
+        # Into a clean jar: the jar on the scale is the old one, full. It
+        # comes off, the clean one goes on and is weighed, the starter is
+        # spooned in. Its empty weight so far is only what is expected.
+        self.mode = CLEAN
+        self.order = ORDER_CLEAN
+        self.empty_g = None
+        self.log["mode"] = CLEAN
+        self.log["empty_g"] = None
+        self.swapping = True
+        self._go(Step.JAR_ON)
+
+    def _can_redo_starter(self) -> bool:
+        """Back to the starter is offered at the water step until any water
+        has gone in: the starter weighed is still all that is in the jar."""
+        if self.step is not Step.WATER or self.phase is not Phase.MEASURE:
+            return False
+        if self.water_g is not None or self.wrong is not None or self.paused:
+            return False
+        if self._base is None or self.g is None:
+            return True
+        return abs(self.g - self._base) <= TOLERANCE_G
+
+    def _redo_starter(self) -> None:
+        """Weigh the starter again: taken on too soon, or not what was meant."""
+        self.log.setdefault("starter_redone", []).append(self.starter_g)
+        self.starter_g = None
+        self.tap = self.wrong = None
+        self.display_refused = False
+        self._show(None)
+        readings = self.log["readings"]
+        if self.mode == CLEAN:
+            readings.pop("after_starter", None)
+            self._base = self.empty_g
+            self._go(Step.STARTER)
+        else:
+            readings.pop("after_discard", None)
+            self._base = None
+            self._go(Step.DISCARD)
+
     # --- buttons -----------------------------------------------------------
     def actions(self) -> list[str]:
         with self._lock:
             if self.other_jar is not None:
                 return ["this_jar"]
+            if self.asking is not None:
+                return ["way_same", "way_clean"]
             if self.phase is not Phase.MEASURE:
                 # A card is up: the card itself is the button ("next").
                 blocked = self.wrong is not None and self.step in (Step.WATER, Step.FLOUR)
@@ -1073,6 +1190,10 @@ class Session:
                 return ["done"]
             if self.step in (Step.WATER, Step.FLOUR) and self.wrong is not None:
                 return ["use_anyway"]
+            if self.step in (Step.WATER, Step.FLOUR) and self.note == "far_over" and self.settled:
+                return ["accept_over"]
+            if self._can_redo_starter():
+                return ["redo_starter"]
             if self.step is Step.FLOUR and self.offer_open and self.flour_index == 0:
                 return ["scale_flour", "keep_flour"]
             if self.step is Step.SUMMARY:
@@ -1119,6 +1240,13 @@ class Session:
                 self._show(used.get("id"))
             elif action == "accept_jar":
                 self._take_clean_jar(self.g or 0.0)
+            elif action == "accept_over":
+                self.log.setdefault("accepted_over", []).append(self.step.value)
+                self._accept_fill(self.g or 0.0, "over")
+            elif action == "redo_starter":
+                self._redo_starter()
+            elif action in ("way_same", "way_clean"):
+                self._choose_way(SAME if action == "way_same" else CLEAN)
             elif action == "done":
                 self._done()
             elif action == "scale_flour":
@@ -1272,8 +1400,8 @@ class Session:
             note = words.NOTES["heavy_jar"].format(
                 jar=self.jar_name, usual=weigh(self.expected_empty_g or 0.0)
             )
-        elif self.note == "over" and g is not None and self._base is not None:
-            note = words.NOTES["over"].format(by=weigh(g - self._base - (target or 0.0)))
+        elif self.note in ("over", "far_over") and g is not None and self._base is not None:
+            note = words.NOTES[self.note].format(by=weigh(g - self._base - (target or 0.0)))
         elif self.note and self.note != "wrong":  # "wrong" is worded below, with what was tapped
             note = words.NOTES[self.note].format(**fields)
         if step is Step.FLOUR and self.offer_open and self.flour_index == 0:
@@ -1304,6 +1432,11 @@ class Session:
                 "prompt": prompt,
             }
 
+        question = None
+        if self.asking is not None:
+            name, lead = words.ASK_NAME, ""
+            question = words.ASK.format(jar=self.jar_name, have=weigh(self.asking["contents_g"]))
+            note = question
         if self.other_jar is not None:
             note = words.NOTES["wrong_jar"].format(got=self.other_jar["name"], jar=self.jar_name)
             big, big_label, sub, gauge, check, togo = "\u2014", None, None, None, None, None
@@ -1315,6 +1448,10 @@ class Session:
                 label = label.format(have=weigh(max((g or 0.0) - (self.empty_g or 0.0), 0.0)))
             elif action == "accept_jar":
                 label = label.format(have=weigh(g or 0.0))
+            elif action == "accept_over":
+                label = label.format(have=weigh(max((g or 0.0) - (self._base or 0.0), 0.0)))
+            elif action == "way_same":
+                label = label.format(jar=self.jar_name)
             elif action == "use_anyway":
                 label = label.format(got=(self.wrong or {}).get("name", ""))
             elif action == "this_jar":
@@ -1340,6 +1477,8 @@ class Session:
             "blocked": self.wrong is not None or self.other_jar is not None,
             "jar": self.jar_name,
             "jar_id": self.jar_id,
+            # This jar or a clean one? Said aloud once, as it comes up.
+            "question": say_weight(question) if question else None,
             "name": name,
             "lead": lead.format(**fields),
             "big": big,
@@ -1493,6 +1632,7 @@ def start(
     mode: str = SAME,
     identified_by: str = "hand",
     on_scale: float | None = None,
+    ask: bool = False,
 ) -> Session:
     """Begin a feed for `jar`, replacing any that was under way. `on_scale`
     is the jar already standing on the scale at that weight (a feed started
@@ -1529,7 +1669,7 @@ def start(
         banner_s=banner_seconds(db),
     )
     if on_scale is not None:
-        session.begin_on_scale(on_scale)
+        session.begin_on_scale(on_scale, ask=ask)
     with _guard:
         _drop()
         _active = session
@@ -1584,7 +1724,11 @@ def start_by_tag(db: DbSession, hub: Hub | None = None) -> Session | None:
     mode = judge(jar.empty_weight_g, reading.g)
     if mode is None:
         return None
-    session = start(db, jar, hub=hub, mode=mode, identified_by="tag", on_scale=reading.g)
+    # Starter in it: this jar or a clean one is the baker's to say. Empty
+    # can only be a clean jar, and needs no asking.
+    session = start(
+        db, jar, hub=hub, mode=mode, identified_by="tag", on_scale=reading.g, ask=mode == SAME
+    )
     tag_starts += 1
     return session
 
