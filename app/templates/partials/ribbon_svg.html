@@ -113,7 +113,9 @@
       {%- endif %}
       {%- endfor %}
 
-      {#- The feed that set this curve off. -#}
+      {#- The feed that set this curve off, when it is inside the window;
+          one before it would be drawn at the edge, on top of another. -#}
+      {%- if curve.fed_in_window %}
       <g class="ribbon-feed">
         <line class="ribbon-feed-stem" x1="{{ curve.x | round(2) }}"
               y1="{{ row.bottom }}" x2="{{ curve.x | round(2) }}"
@@ -124,11 +126,14 @@
           at {{ curve.feed.ratio_label }}{% endif %}
           {%- if curve.peak_pre_empted %} — fed again
           {{ curve.feed.ends_at | local_time }}, before it peaked
+          {%- elif curve.peak_after_cut %} — next feed planned
+          {{ curve.planned_cut | local_time }}, before it would peak
           {%- else %} — peaks about {{ curve.peak_at | local_time }}{% endif %}
           {%- if curve.feed.temp_assumed %} (temperature assumed){% endif %}</title>
       </g>
+      {%- endif %}
       {#- Under the baseline, where no curve is ever drawn over it. -#}
-      {%- if curve.feed.ratio_label and curve.x < plot.right - 60 %}
+      {%- if curve.fed_in_window and curve.feed.ratio_label and curve.x < plot.right - 60 %}
       <text class="ribbon-ratio" x="{{ (curve.x + 7) | round(2) }}"
             y="{{ row.bottom + 13 }}">{{ curve.feed.ratio_label }}</text>
       {%- endif %}

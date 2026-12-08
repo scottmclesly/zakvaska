@@ -192,6 +192,15 @@ class RiseCurve:
     peak_at: datetime
     #: The y the curve rises from, worked out by the layout.
     baseline: float
+    #: False for a feed made before the window opened, whose curve is still
+    #: running into it. Its x is clamped to the left edge, so drawing its
+    #: dot and ratio there would stack them on whatever was fed early in
+    #: the window: only the curve is drawn.
+    fed_in_window: bool = True
+    #: Where the drawing stops a rise that nothing has ended yet: the next
+    #: planned feed, whose own projected rise takes over there. None when
+    #: the curve runs its course, or was ended by a real feed.
+    planned_cut: datetime | None = None
 
     @property
     def has_shape(self) -> bool:
@@ -205,6 +214,11 @@ class RiseCurve:
         marked on the curve and not claimed in the tooltip.
         """
         return self.feed.ends_at is not None and self.peak_at > self.feed.ends_at
+
+    @property
+    def peak_after_cut(self) -> bool:
+        """True when the next planned feed comes before this rise would peak."""
+        return self.planned_cut is not None and self.peak_at > self.planned_cut
 
     @property
     def area(self) -> str:
@@ -429,6 +443,7 @@ def _curve_points(
     x_for,
     baseline: float,
     height: float,
+    cut: datetime | None = None,
 ) -> list[tuple[float, float, Band]]:
     """Sample the rise curve, clipped to the window, with each point's band.
 
@@ -444,6 +459,8 @@ def _curve_points(
     curve_end = feed.at + timedelta(hours=feed.peak_h * timing.PAST_TO)
     if feed.ends_at is not None:
         curve_end = min(curve_end, feed.ends_at)
+    if cut is not None:
+        curve_end = min(curve_end, cut)
     from_at = max(feed.at, start)
     to_at = min(curve_end, end)
     if to_at < from_at:
@@ -593,22 +610,52 @@ def _ribbon_at(
         curve_top = top + label_h
         baseline = curve_top + curve_h
 
-        def lay(feed: FeedMark) -> RiseCurve:
+        def lay(feed: FeedMark, cut: datetime | None = None) -> RiseCurve:
             sampled = _curve_points(
                 feed, start=start, end=end, x_for=x_for,
-                baseline=baseline, height=curve_h,
+                baseline=baseline, height=curve_h, cut=cut,
             )
             peak_at = feed.at + timedelta(hours=feed.peak_h)
+            if cut is not None and peak_at > cut:
+                shown_peak = None
+            elif start <= peak_at <= end:
+                shown_peak = x_for(peak_at)
+            else:
+                shown_peak = None
             return RiseCurve(
                 segments=_segment(sampled),
                 feed=feed,
                 x=x_for(feed.at),
-                peak_x=x_for(peak_at) if start <= peak_at <= end else None,
+                peak_x=shown_peak,
                 peak_at=peak_at,
                 baseline=baseline,
+                fed_in_window=feed.at >= start,
+                planned_cut=cut,
             )
 
-        curves = [lay(feed) for feed in one.feeds]
+        # The rise still running hands over at the next planned feed, as a
+        # real feed would end it: that feed's projected rise is drawn from
+        # there, and carrying the running one on as well put two curves
+        # over the same hours. It happens whenever a jar is fed off its
+        # rhythm (a missed feed made up late) and the plan is still on the
+        # clock.
+        first_ahead = min(
+            (feed.at for feed in one.projected if feed.at >= now),
+            default=None,
+        )
+        latest = max(one.feeds, key=lambda feed: feed.at) if one.feeds else None
+
+        def cut_for(feed: FeedMark) -> datetime | None:
+            if (
+                feed is latest
+                and feed.ends_at is None
+                and first_ahead is not None
+                and first_ahead > feed.at
+            ):
+                return first_ahead
+            return None
+
+        curves = [lay(feed, cut_for(feed)) for feed in one.feeds]
         projections = tuple(
             lay(feed) for feed in one.projected if start <= feed.at < end
         )

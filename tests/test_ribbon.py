@@ -302,6 +302,53 @@ def test_the_latest_cycle_runs_its_full_course():
     assert points[-1][1] == pytest.approx(row.bottom, abs=0.5)
 
 
+def _xs(curve):
+    return [x for one in curve.segments for x, _ in one.points]
+
+
+def test_the_running_rise_hands_over_at_the_next_planned_feed():
+    """Fed late, off its rhythm: the plan's next feed comes before the rise
+    is spent, and its projected rise used to be drawn over the real one."""
+    feed = ribbon.FeedMark(at=_at(1, 10), peak_h=8.0)
+    ahead = ribbon.FeedMark(at=_at(1, 14), peak_h=8.0)
+    drawn = _draw([_series(feeds=(feed,), projected=(ahead,))], now=_at(1, 11))
+    row = drawn.rows[0]
+
+    assert max(_xs(row.curves[0])) <= min(_xs(row.projections[0])) + 0.01
+    # Four hours into an eight-hour rise: the peak is not claimed.
+    assert row.curves[0].peak_after_cut
+    assert row.curves[0].peak_x is None
+
+
+def test_a_rise_already_ended_by_a_feed_is_not_cut_again():
+    first = ribbon.FeedMark(at=_at(1, 2), peak_h=5.0, ends_at=_at(1, 6))
+    latest = ribbon.FeedMark(at=_at(1, 6), peak_h=5.0)
+    ahead = ribbon.FeedMark(at=_at(1, 20), peak_h=5.0)
+    row = _draw(
+        [_series(feeds=(first, latest), projected=(ahead,))], now=_at(1, 7)
+    ).rows[0]
+
+    assert row.curves[0].planned_cut is None
+    # The planned feed is after the latest rise is spent: nothing to cut.
+    assert not row.curves[1].peak_after_cut
+    assert row.curves[1].peak_x is not None
+
+
+def test_a_feed_before_the_window_draws_its_curve_but_not_its_dot():
+    """Its x is clamped to the left edge, where its dot and ratio would sit
+    on top of the first feed inside the window."""
+    early = ribbon.FeedMark(
+        at=_at(1, 0) - timedelta(hours=3), peak_h=8.0, ratio_label="1:5:5",
+        ends_at=_at(1, 1),
+    )
+    inside = ribbon.FeedMark(at=_at(1, 1), peak_h=8.0, ratio_label="1:5:5")
+    row = _draw([_series(feeds=(early, inside))]).rows[0]
+
+    assert not row.curves[0].fed_in_window
+    assert row.curves[0].has_shape
+    assert row.curves[1].fed_in_window
+
+
 def test_the_fill_closes_back_along_the_baseline():
     feed = ribbon.FeedMark(at=_at(1, 6), peak_h=5.0)
     row = _draw([_series(feeds=(feed,))]).rows[0]
