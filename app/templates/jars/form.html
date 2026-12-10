@@ -134,14 +134,21 @@
        the fallback for a jar with no plan yet. #}
     <label>
       <span>Feeds a day</span>
+      {#- What is chosen now: what was just sent, else what is stored. Never
+          `v.get(...)|string or ...`: a missing value is None, None|string is
+          "None", which is not empty, so the stored value was never reached
+          and saving the page for any other reason put a jar back on the
+          app's setting. -#}
+      {%- set per_day_now = (v.get('feeds_per_day') if v.get('feeds_per_day') is not none
+                             else (jar.feeds_per_day if jar else none)) | string -%}
       <select name="feeds_per_day">
         <option value=""
-          {% if not (v.get('feeds_per_day') or (jar.feeds_per_day if jar else None)) %}selected{% endif %}>
+          {% if per_day_now in ('', 'None') %}selected{% endif %}>
           — the app's setting ({{ app_feeds_per_day }}) —
         </option>
         {% for choice in feeds_per_day_choices %}
         <option value="{{ choice }}"
-          {% if (v.get('feeds_per_day')|string or (jar.feeds_per_day|string if jar and jar.feeds_per_day else '')) == choice|string %}selected{% endif %}>
+          {% if per_day_now == choice|string %}selected{% endif %}>
           {{ choice }} — every {{ 24 // choice }} hours
         </option>
         {% endfor %}
@@ -165,11 +172,13 @@
 
   <label>
     <span>Split from <em>optional</em></span>
+    {%- set parent_now = (v.get('parent_jar_id') if v.get('parent_jar_id') is not none
+                          else (jar.parent_jar_id if jar else none)) | string -%}
     <select name="parent_jar_id">
       <option value="">— none —</option>
       {% for candidate in parents %}
       <option value="{{ candidate.id }}"
-        {% if (v.get('parent_jar_id')|string or (jar.parent_jar_id|string if jar and jar.parent_jar_id else '')) == candidate.id|string %}selected{% endif %}>
+        {% if parent_now == candidate.id|string %}selected{% endif %}>
         {{ candidate.name }}
       </option>
       {% endfor %}
