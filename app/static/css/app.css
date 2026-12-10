@@ -2672,9 +2672,12 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
   --bubble: color-mix(in srgb, var(--highlight) 55%, transparent);
 }
 .jar-art-lg { width: 124px; }
-/* Three jars and the empty slot fit a phone side by side; past that the
-   shelf scrolls. */
-.jar-art-shelf { width: clamp(72px, 20vw, 140px); }
+/* Three jars and the empty slot fit side by side; past that the shelf
+   scrolls. Sized from the shelf (`cqi`), not the window: beside the list on
+   a laptop the shelf is a column, and a jar a fifth of the *window* wide
+   left three jars that fit pushing the empty slot and the sprig out of
+   sight, so the shelf scrolled to show nothing. */
+.jar-art-shelf { width: clamp(72px, 19cqi, 140px); }
 
 .jar-shadow { fill: color-mix(in srgb, var(--ink) 18%, transparent); }
 .jar-lid { fill: var(--ink-soft); opacity: 0.55; }
@@ -2912,6 +2915,8 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
   margin: 0 0 var(--s-5);
   padding: var(--s-4) 0 var(--s-8);
   overflow-x: auto;
+  /* The jars on it are sized from its width (.jar-art-shelf). */
+  container-type: inline-size;
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--accent) 6%, transparent) 0,
@@ -4330,7 +4335,7 @@ table.steps tr.is-clash td {
 /* A jar-shaped gap at the end of the shelf. Same silhouette and same size
    as a real jar — the path comes from one place (`jar_body_path`) so the
    two cannot drift — drawn as a dashed outline with a plus in it. */
-.ghost-art { width: clamp(72px, 20vw, 140px); height: auto; }
+.ghost-art { width: clamp(72px, 19cqi, 140px); height: auto; }
 
 .ghost-body {
   fill: none;
@@ -4405,7 +4410,6 @@ table.steps tr.is-clash td {
   .recipe-stats { font-size: var(--text-xs); gap: 0 var(--s-2); }
   .recipe-family { font-size: 0.625rem; }
   .recipe-top .recipe-find { flex-basis: 100%; }
-}
 }
 
 /* A jar's own page: the jar is the way in to editing it. Pointed at, it
