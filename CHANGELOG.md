@@ -7,6 +7,18 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.16.1] - 2026-12-10
+
+A jar's edit page no longer puts the jar back on the app's feeding rhythm.
+
+### Fixed
+
+- **Saving a jar's edit page kept its feeds a day.** The "Feeds a day"
+  choice never showed the jar's own setting, so saving the page for any
+  other reason (its name, lid or notes) put the jar back on the app's
+  2 a day, and its feeds into the night. "Split from" had the same fault
+  and forgot which jar a jar came from. Both now show what is stored.
+
 ## [1.16.0] - 2026-12-08
 
 The feeding station waits for the scale and asks before it decides, and the
