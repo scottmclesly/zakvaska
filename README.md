@@ -209,7 +209,9 @@ not used.
 Claude (or any assistant that speaks MCP) can read the notebook and log for
 you from a chat: what is due, a feeding, a bake's steps, a note. Open
 **Settings → AI assistant**: for Claude Desktop press **Add to Claude** and
-open the file it downloads; for Claude Code run the command shown there.
+open the file it downloads; for Claude Code, Gemini CLI, Codex, Windsurf,
+Zed, LM Studio, Cursor or VS Code, copy the command or setting shown there.
+Your own AI plan pays for the AI; Zakvaska only answers it.
 It works on this computer only, cannot delete anything, and what it writes
 is marked "by assistant". See [docs/assistant.md](docs/assistant.md).
 

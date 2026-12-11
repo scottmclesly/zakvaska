@@ -9,6 +9,7 @@ served (`lan.LOCAL_ONLY`).
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated
 
@@ -85,6 +86,117 @@ def snippets(url: str, token: str | None) -> dict[str, str]:
     }
 
 
+@dataclass(frozen=True)
+class Agent:
+    """One more assistant's card: where its setting goes, and what to put
+    there. Every one of these was checked against the app's own documentation
+    (linked from its card) on 2026-12-10; each connects to /mcp directly over
+    HTTP, so none needs the Claude Desktop relay."""
+
+    key: str
+    name: str
+    where: str
+    snippet: str
+    doc: str
+    command: str = ""
+    note: str = ""
+
+
+def more_agents(url: str, token: str | None) -> list[Agent]:
+    """Gemini CLI, Codex, Windsurf (now Devin Desktop), Zed and LM Studio."""
+    bearer = f"Bearer {token}" if token else None
+
+    def server(**fields) -> dict:
+        if bearer:
+            fields["headers"] = {"Authorization": bearer}
+        return fields
+
+    def as_json(doc: dict) -> str:
+        return json.dumps(doc, indent=2)
+
+    gemini_cmd = f"gemini mcp add --transport http --scope user zakvaska {url}"
+    if bearer:
+        gemini_cmd += f' --header "Authorization: {bearer}"'
+
+    codex_toml = f'[mcp_servers.zakvaska]\nurl = "{url}"'
+    if bearer:
+        codex_toml += f'\nhttp_headers = {{ "Authorization" = "{bearer}" }}'
+    # Codex's command takes a token only from an environment variable, so
+    # with a token the file is the one way to give it.
+    codex_cmd = "" if bearer else f"codex mcp add zakvaska --url {url}"
+
+    return [
+        Agent(
+            key="gemini",
+            name="Gemini CLI",
+            command=gemini_cmd,
+            where="or in ~/.gemini/settings.json",
+            snippet=as_json({"mcpServers": {"zakvaska": server(httpUrl=url)}}),
+            doc="https://geminicli.com/docs/tools/mcp-server/",
+            note=(
+                "The key is httpUrl: in Gemini CLI a plain url means the older "
+                "SSE transport. Check it with gemini mcp list."
+            ),
+        ),
+        Agent(
+            key="codex",
+            name="Codex (CLI, IDE extension and the ChatGPT desktop app)",
+            command=codex_cmd,
+            where="or in ~/.codex/config.toml" if codex_cmd else "In ~/.codex/config.toml",
+            snippet=codex_toml,
+            doc="https://learn.chatgpt.com/docs/extend/mcp?surface=cli",
+            note=(
+                "The three share this one setting. Restart the app or the "
+                "extension after changing it. ChatGPT on the web cannot use it."
+            ),
+        ),
+        Agent(
+            key="windsurf",
+            name="Windsurf (now Devin Desktop)",
+            command=f"devin mcp add -s user zakvaska {url}" if not bearer else "",
+            where=(
+                "or in ~/.config/devin/mcp_config.json "
+                "(Windows: %APPDATA%\\devin\\mcp_config.json)"
+                if not bearer else
+                "In ~/.config/devin/mcp_config.json "
+                "(Windows: %APPDATA%\\devin\\mcp_config.json)"
+            ),
+            snippet=as_json({"mcpServers": {"zakvaska": server(url=url, transport="http")}}),
+            doc="https://docs.devin.ai/desktop/cascade/mcp",
+            note=(
+                "Or in the app: Customize → MCPs, install for This computer, "
+                "and switch it on. It asks before each tool call."
+            ),
+        ),
+        Agent(
+            key="zed",
+            name="Zed",
+            where="In Zed's settings.json (zed: open settings file), at the top level",
+            snippet=as_json({"context_servers": {"zakvaska": server(url=url)}}),
+            doc="https://zed.dev/docs/ai/mcp",
+            note=(
+                "Or Settings → AI → MCP Servers → Add Server → Add Remote "
+                "Server. A green dot means it is connected."
+            ),
+        ),
+        Agent(
+            key="lmstudio",
+            name="LM Studio",
+            where=(
+                "In mcp.json (Program tab → Install → Edit mcp.json; "
+                "the file is ~/.lmstudio/mcp.json)"
+            ),
+            snippet=as_json({"mcpServers": {"zakvaska": server(url=url)}}),
+            doc="https://lmstudio.ai/docs/app/mcp",
+            note=(
+                "Needs LM Studio 0.3.17 or later. If the file already has other "
+                "servers, add only the zakvaska entry inside mcpServers. It "
+                "starts when the file is saved."
+            ),
+        ),
+    ]
+
+
 def _context(request: Request, ctx: ViewContext) -> dict:
     needs_token = lan.main_is_open()
     token = server.token(ctx.session) if needs_token else None
@@ -97,6 +209,7 @@ def _context(request: Request, ctx: ViewContext) -> dict:
         "token": token,
         "status": _status(ctx),
         "snippets": snippets(url, token),
+        "agents": more_agents(url, token),
         "tool_count": len(tools.REGISTRY),
     }
 

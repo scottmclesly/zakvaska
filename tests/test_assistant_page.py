@@ -83,6 +83,60 @@ class TestThePage:
         assert any("/settings/assistant".startswith(p) for p in lan.LOCAL_ONLY)
 
 
+class TestMoreAgents:
+    """Gemini CLI, Codex, Windsurf, Zed and LM Studio: each card says what that
+    app's own documentation says, and links to it."""
+
+    URL = "http://127.0.0.1:8420/mcp"
+
+    def _by_key(self, token=None):
+        return {a.key: a for a in page.more_agents(self.URL, token)}
+
+    def test_every_card_is_on_the_page_with_its_source(self):
+        with local() as c:
+            html = c.get("/settings/assistant").text
+        for agent in page.more_agents(self.URL, None):
+            assert f'id="{agent.key}"' in html
+            assert agent.doc in html
+            assert agent.doc.startswith("https://")
+
+    def test_gemini_uses_http_url_not_url(self):
+        gemini = self._by_key()["gemini"]
+        assert json.loads(gemini.snippet) == {"mcpServers": {"zakvaska": {"httpUrl": self.URL}}}
+        assert gemini.command == f"gemini mcp add --transport http --scope user zakvaska {self.URL}"
+
+    def test_codex_is_toml(self):
+        import tomllib
+
+        codex = self._by_key()["codex"]
+        assert tomllib.loads(codex.snippet) == {"mcp_servers": {"zakvaska": {"url": self.URL}}}
+        assert codex.command == f"codex mcp add zakvaska --url {self.URL}"
+
+    def test_the_editors(self):
+        agents = self._by_key()
+        windsurf = json.loads(agents["windsurf"].snippet)["mcpServers"]["zakvaska"]
+        assert windsurf == {"url": self.URL, "transport": "http"}
+        zed = json.loads(agents["zed"].snippet)
+        assert zed == {"context_servers": {"zakvaska": {"url": self.URL}}}
+        lm = json.loads(agents["lmstudio"].snippet)
+        assert lm == {"mcpServers": {"zakvaska": {"url": self.URL}}}
+
+    def test_a_token_goes_in_every_one(self):
+        import tomllib
+
+        agents = self._by_key("TOK")
+        for key in ("gemini", "windsurf", "lmstudio"):
+            body = json.loads(agents[key].snippet)["mcpServers"]["zakvaska"]
+            assert body["headers"] == {"Authorization": "Bearer TOK"}, key
+        zed = json.loads(agents["zed"].snippet)["context_servers"]["zakvaska"]
+        assert zed["headers"] == {"Authorization": "Bearer TOK"}
+        codex = tomllib.loads(agents["codex"].snippet)["mcp_servers"]["zakvaska"]
+        assert codex["http_headers"] == {"Authorization": "Bearer TOK"}
+        assert '--header "Authorization: Bearer TOK"' in agents["gemini"].command
+        # Codex's and Devin's commands have no way to pass a header: file only.
+        assert agents["codex"].command == "" and agents["windsurf"].command == ""
+
+
 class TestStatus:
     def test_nobody_yet(self, client):
         assert "No assistant has connected yet" in client.get("/settings/assistant/status").text

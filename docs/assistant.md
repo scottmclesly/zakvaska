@@ -26,11 +26,34 @@ and shows whether an assistant has connected.
   claude mcp add --transport http zakvaska http://127.0.0.1:8420/mcp
   ```
 
-- **Cursor, VS Code and others**: any client that speaks MCP over HTTP
-  ("streamable HTTP") takes the address. The page shows the JSON for Cursor
+- **Cursor and VS Code**: the page shows the JSON for Cursor
   (`.cursor/mcp.json`) and VS Code (`.vscode/mcp.json`).
-- **ChatGPT**: not yet. It reaches connectors from the internet over a public
-  `https` address, and this notebook never leaves your computer.
+- **Gemini CLI**: `gemini mcp add --transport http --scope user zakvaska
+  http://127.0.0.1:8420/mcp`, or `httpUrl` in `~/.gemini/settings.json`
+  (a plain `url` there means the older SSE transport).
+  [Its docs](https://geminicli.com/docs/tools/mcp-server/).
+- **Codex** (the CLI, the IDE extension and the ChatGPT desktop app share one
+  setting): `codex mcp add zakvaska --url http://127.0.0.1:8420/mcp`, or
+  `[mcp_servers.zakvaska]` with `url` in `~/.codex/config.toml`.
+  [Its docs](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
+- **Windsurf, now Devin Desktop**: `devin mcp add -s user zakvaska
+  http://127.0.0.1:8420/mcp`, or `url` with `"transport": "http"` in
+  `~/.config/devin/mcp_config.json`. [Its docs](https://docs.devin.ai/desktop/cascade/mcp).
+- **Zed**: `context_servers` → `zakvaska` → `url` in its `settings.json`, or
+  Settings → AI → MCP Servers → Add Remote Server. [Its docs](https://zed.dev/docs/ai/mcp).
+- **LM Studio** (0.3.17 or later): `mcpServers` → `zakvaska` → `url` in
+  `mcp.json` (Program tab → Install → Edit mcp.json).
+  [Its docs](https://lmstudio.ai/docs/app/mcp).
+- **Any other** client that speaks MCP over HTTP ("streamable HTTP") on this
+  computer takes the address.
+- **ChatGPT, Gemini and Claude on the web**: not yet. A web app reaches its
+  connectors from the internet over a public `https` address, and this
+  notebook never leaves your computer.
+
+Each of these connects straight to `/mcp` over HTTP; only Claude Desktop uses
+the relay. With a token (below), the page's snippets carry the header for you.
+The commands and files were checked against each app's own documentation on
+2026-12-10; apps change, and the links on the page are the final word.
 
 Zakvaska has to be running while you chat. Start a new chat after connecting:
 one that was already open does not see the tools.

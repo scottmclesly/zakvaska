@@ -27,9 +27,12 @@ for you.
   hand, knowing what is wrong for a rye.
 - **Settings → AI assistant.** One page to connect one: an "Add to Claude"
   button for Claude Desktop (a desktop extension, `zakvaska.mcpb`, also
-  attached to each release), the command for Claude Code, the settings for
-  Cursor and VS Code, and whether an assistant has connected. ChatGPT needs a
-  public `https` address and is planned for later.
+  attached to each release); the command or setting to copy for Claude Code,
+  Gemini CLI, Codex (CLI, IDE and the ChatGPT desktop app), Windsurf (now
+  Devin Desktop), Zed, LM Studio, Cursor and VS Code, each with a link to
+  that app's own instructions; and whether an assistant has connected. Bring
+  the AI plan you already use. ChatGPT, Gemini and Claude on the web need a
+  public `https` address and are planned for later.
 
 ### Changed
 
