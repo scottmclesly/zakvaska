@@ -41,9 +41,11 @@ a = Analysis(
     hiddenimports=hiddenimports,
     # Pillow and websockets are not esptool's: Pygments can draw pictures
     # with one and esp_pylib can talk to a socket with the other, and esptool
-    # asks for neither. Left out, so that what is inside is what
-    # THIRD-PARTY-NOTICES.md says is inside; build_server.py checks.
-    excludes=["pytest", "tkinter", "PIL", "websockets"],
+    # asks for neither. attrs is the server's (the MCP SDK brings it, 1.17.0);
+    # rich only pretty-prints attrs classes if it finds it. Left out, so that
+    # what is inside is what THIRD-PARTY-NOTICES.md says is inside;
+    # build_server.py checks.
+    excludes=["pytest", "tkinter", "PIL", "websockets", "attr", "attrs"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
