@@ -226,6 +226,7 @@ def spend(ctx: ViewContext) -> dict:
     tokens_in = sum(row[0] for row in used.values())
     tokens_out = sum(row[1] for row in used.values())
     dollars = 0.0
+    priced = False
     unpriced = []
     for model, (t_in, t_out, _n) in sorted(used.items()):
         price = providers.PRICES.get(model)
@@ -233,6 +234,7 @@ def spend(ctx: ViewContext) -> dict:
             if t_in or t_out:
                 unpriced.append(model)
             continue
+        priced = True
         dollars += t_in / 1e6 * price[0] + t_out / 1e6 * price[1]
     days = calendar.monthrange(local.year, local.month)[1]
     elapsed = max(1.0, local.day - 1 + local.hour / 24)
@@ -241,6 +243,7 @@ def spend(ctx: ViewContext) -> dict:
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
         "dollars": dollars,
+        "priced": priced,
         "month_end": dollars / elapsed * days,
         "unpriced": unpriced,
     }

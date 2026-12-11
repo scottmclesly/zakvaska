@@ -99,9 +99,9 @@
   <p class="muted small" id="panel-spend">
     {% if panel_spend.calls %}
     This month: {{ panel_spend.calls }} request{{ '' if panel_spend.calls == 1 else 's' }},
-    {{ "{:,}".format(panel_spend.tokens_in) }} tokens in and {{ "{:,}".format(panel_spend.tokens_out) }} out,
+    {{ "{:,}".format(panel_spend.tokens_in) }} tokens in and {{ "{:,}".format(panel_spend.tokens_out) }} out{% if panel_spend.priced %},
     about ${{ "%.2f"|format(panel_spend.dollars) }} so far; at this rate about
-    ${{ "%.2f"|format(panel_spend.month_end) }} by the month's end, at the provider's list prices.
+    ${{ "%.2f"|format(panel_spend.month_end) }} by the month's end, at the provider's list prices{% endif %}.
     {% if panel_spend.unpriced %}No price known for {{ panel_spend.unpriced | join(", ") }}.{% endif %}
     {% else %}
     Nothing sent this month.

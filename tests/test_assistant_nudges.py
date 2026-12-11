@@ -266,6 +266,13 @@ class TestTheSettingsCard:
         assert "about $3.00 so far" in page
         assert 'value="7"' in page
 
+    def test_no_price_no_dollars(self, client, session):
+        chat.record_usage(session, "my-local-model", providers.Turn(input_tokens=500), utcnow())
+        session.commit()
+        page = client.get("/settings/assistant").text
+        assert "No price known for my-local-model" in page
+        assert "so far" not in page
+
     def test_a_bad_cap_is_refused(self, client):
         response = client.post("/settings/assistant/panel", data={
             "provider": "anthropic", "key": KEY, "nudge_cap": "5000",
