@@ -215,6 +215,14 @@ Your own AI plan pays for the AI; Zakvaska only answers it.
 It works on this computer only, cannot delete anything, and what it writes
 is marked "by assistant". See [docs/assistant.md](docs/assistant.md).
 
+Or chat inside Zakvaska itself: under **Use in Zakvaska** on the same page,
+pick Anthropic, OpenAI, Google Gemini or an OpenAI-compatible server
+(OpenRouter, or Ollama and LM Studio on this computer), paste your key and
+switch it on. An **Ask** button then opens a panel on the home page and on a
+bake's page, counter mode included; each thing it writes shows as a line you
+can undo. Off until you switch it on, and the key never leaves this computer
+except to the provider you picked, nor goes into a backup.
+
 ## First run
 
 An empty notebook offers a **demo**: two rye jars with a few days of feedings

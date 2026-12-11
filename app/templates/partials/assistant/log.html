@@ -1,0 +1,32 @@
+{#- The conversation as the panel shows it. While a reply is being worked
+    out it asks again every second; once done it stops. Each write the
+    assistant made is one line, with its Undo while it can be taken back. -#}
+<div class="assistant-log" id="assistant-log" aria-live="polite"
+     {% if busy %}hx-get="/assistant/chat/{{ chat.id }}/log" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+  {% if not chat_messages %}
+  <p class="muted small assistant-empty">
+    Ask about a jar or a bake, what to do next, or tell it what you just did and it writes it down.
+  </p>
+  {% endif %}
+  {% for m in chat_messages %}
+    {% if m.role == "action" %}
+    <div class="assistant-action{% if m.undone_at %} is-undone{% endif %}">
+      <span>{{ m.text }}{% if m.undone_at %} · undone{% endif %}</span>
+      {% if can_undo(m) %}
+      <button class="btn btn-secondary btn-small" type="button"
+              hx-post="/assistant/message/{{ m.id }}/undo" hx-target="#assistant-log" hx-swap="outerHTML">Undo</button>
+      {% endif %}
+    </div>
+    {% elif m.role == "error" %}
+    <p class="assistant-msg assistant-error" role="alert">{{ m.text }}</p>
+    {% else %}
+    <div class="assistant-msg assistant-{{ m.role }}">
+      <p>{{ m.text }}</p>
+      <span class="muted small">{{ m.created_at | local_time }}</span>
+    </div>
+    {% endif %}
+  {% endfor %}
+  {% if busy %}<p class="muted small assistant-busy">Thinking…</p>{% endif %}
+  {% if notice %}<p class="notice small" role="status">{{ notice }}</p>{% endif %}
+  {% if problem %}<p class="assistant-msg assistant-error" role="alert">{{ problem }}</p>{% endif %}
+</div>

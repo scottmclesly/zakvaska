@@ -1,0 +1,90 @@
+{#- Settings → AI assistant → Use in Zakvaska: the assistant panel's
+    provider, model and key (routes/assistant.py, services/assistant/chat.py).
+    The key is never put on this page: the box is always empty, and the
+    words beside it show only its last four characters. -#}
+<section class="card stack" id="use-in-zakvaska">
+  <h2>Use in Zakvaska</h2>
+  <p>
+    Chat with an assistant right here, beside a bake or on the home page, with your own account
+    at Anthropic, OpenAI or Google, or a model on this computer. It uses the same {{ tool_count }} tools,
+    and everything it writes shows as a line you can undo. Off until you switch it on.
+  </p>
+  <p class="muted small">
+    When it is on, what you ask and what the notebook answers are sent to the provider you pick,
+    and the provider charges your account for it.
+  </p>
+
+  {% if panel_errors %}
+  <div class="errors" role="alert"><ul>{% for error in panel_errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+  {% endif %}
+
+  <form class="form" method="post" action="/settings/assistant/panel">
+    <label class="check">
+      <input type="checkbox" name="enabled" value="1" {% if panel.enabled %}checked{% endif %}>
+      <span>Show the assistant in Zakvaska</span>
+    </label>
+
+    <div class="field-row">
+      <label>
+        <span>Provider</span>
+        <select name="provider">
+          {% for one in providers %}
+          <option value="{{ one.key }}" {% if one.key == panel.provider %}selected{% endif %}>{{ one.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        <span>Model</span>
+        <input name="model" list="assistant-models" autocomplete="off" autocapitalize="off" spellcheck="false"
+               value="{{ panel.model }}"
+               placeholder="{{ panel.info.default_model if panel.info and panel.info.default_model else 'the model id' }}">
+        <datalist id="assistant-models">
+          {% for one in providers %}{% for model in one.models %}<option value="{{ model }}">{{ one.name }}</option>{% endfor %}{% endfor %}
+        </datalist>
+        <em class="muted small">Blank for the provider's default{% if panel.info and panel.info.default_model %} ({{ panel.info.default_model }}){% endif %}.</em>
+      </label>
+    </div>
+
+    <div class="field-row">
+      <label>
+        <span>API key</span>
+        <input name="key" type="password" autocomplete="off" value=""
+               placeholder="{{ ('Saved (' ~ panel.key_hint ~ '). Leave blank to keep it') if panel.key else 'Paste it here' }}">
+        <em class="muted small">{{ panel.info.key_help if panel.info else '' }} Kept on this computer only, and never in a backup.</em>
+      </label>
+      <label>
+        <span>Server address <em>(OpenAI-compatible only)</em></span>
+        <input name="base_url" type="url" inputmode="url" autocomplete="off" list="assistant-bases"
+               value="{{ panel.base_url }}" placeholder="http://localhost:11434/v1">
+        <datalist id="assistant-bases">
+          {% for label, url in compatible_bases %}<option value="{{ url }}">{{ label }}</option>{% endfor %}
+        </datalist>
+      </label>
+    </div>
+
+    {% if panel.key %}
+    <label class="check">
+      <input type="checkbox" name="forget_key" value="1">
+      <span>Forget the saved key ({{ panel.key_hint }})</span>
+    </label>
+    {% endif %}
+
+    <div class="actions">
+      <button class="btn" type="submit">Save</button>
+      <button class="btn btn-secondary" type="submit" formaction="/settings/assistant/panel/check"
+              hx-post="/settings/assistant/panel/check" hx-target="#panel-check" hx-swap="innerHTML">Check it</button>
+    </div>
+    <p class="muted small">Check it uses what is saved: save first.</p>
+    <div id="panel-check">{% include "settings/assistant_check.html" %}</div>
+  </form>
+
+  <p class="muted small" id="panel-spend">
+    {% if panel_spend.calls %}
+    This month: {{ panel_spend.calls }} request{{ '' if panel_spend.calls == 1 else 's' }},
+    {{ "{:,}".format(panel_spend.tokens_in) }} tokens in and {{ "{:,}".format(panel_spend.tokens_out) }} out.
+    {% else %}
+    Nothing sent this month.
+    {% endif %}
+    {% if panel.enabled and panel.missing %}<strong>Not ready yet: {{ panel.missing }}</strong>{% endif %}
+  </p>
+</section>

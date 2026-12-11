@@ -87,6 +87,57 @@ There is also one prompt, **bake_coach**, which opens a chat about the bake in
 hand with what it needs to know (for a rye: no folds, no poke test, and the day
 it rests before cutting).
 
+## Use in Zakvaska: the assistant panel
+
+Since 1.18.0 you can also chat with an assistant inside Zakvaska, with your own
+account at a model provider. **Settings → AI assistant → Use in Zakvaska**:
+
+1. Pick a provider and, if you want, a model (blank takes the default).
+2. Paste an API key. The box is always empty afterwards; the page shows only
+   the key's last four characters. **Forget the saved key** removes it.
+3. Tick **Show the assistant in Zakvaska**, **Save**, then **Check it**, which
+   sends one tiny request and says what came back, or what went wrong.
+
+An **Ask** button then sits in the corner of the home page and of a bake's page.
+It opens a drawer, above counter mode too, with one conversation for each bake
+and one general one; **New conversation** puts the old one away (it is kept,
+never deleted). Enter sends, Shift+Enter is a new line, Escape closes it.
+
+The panel uses the same tools as an assistant connected through MCP. Each thing
+it writes shows as a line ("Logged a feed for Old Rye at 19:32") with an
+**Undo**, which takes back a feed (and the schedule it moved), a note on a jar,
+or a bake step it started, finished, noted on or answered the peak for, as long
+as nothing has been done on top of it since. Re-planning, snoozing and
+dismissing show as lines without an Undo: the bake page and the banner put
+those right in one tap.
+
+| Provider | API | Default model | Others offered |
+|---|---|---|---|
+| Anthropic | Messages, `api.anthropic.com/v1/messages` | `claude-sonnet-5-5` | `claude-opus-5-5`, `claude-haiku-5-5` |
+| OpenAI | Responses, `api.openai.com/v1/responses` | `gpt-6.2-sol` | `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6-luna` |
+| Google Gemini | `generateContent`, `generativelanguage.googleapis.com/v1beta` | `gemini-3.8-flash` | `gemini-4-hydrogen`, `gemini-3.6-flash`, `gemini-3.5-flash-lite` |
+| OpenAI-compatible | Chat Completions at the address you give | (you name it) | OpenRouter `https://openrouter.ai/api/v1`, Ollama `http://localhost:11434/v1`, LM Studio `http://localhost:1234/v1` (no key) |
+
+Any other model id can be typed. The ids come from each provider's own model
+list ([Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview),
+[OpenAI](https://developers.openai.com/api/docs/models),
+[Gemini](https://aistudio.google.com/docs/models.md)); a local model must support
+tool calling for the panel to log anything.
+
+What it costs: the provider bills your account for every request. A question
+that needs a couple of lookups is two or three requests, each carrying the
+conversation so far and the tools' descriptions (a few thousand tokens). The
+settings card shows this month's requests and tokens.
+
+What leaves this computer: while the panel is switched on, what you type and
+what the notebook's tools answer for it go to the provider you picked, and
+nothing else. Nothing is sent while it is off. The key is kept in the notebook's
+settings on this computer and is never put in a backup export.
+
+When something goes wrong the panel says what: the key was refused, too many
+requests (wait a minute), the account is out of credit, the model or address is
+unknown, or the server could not be reached.
+
 ## Who is let in
 
 - Only this computer. The endpoint refuses any other address, any `Host` or

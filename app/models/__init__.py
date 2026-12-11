@@ -1,6 +1,7 @@
 """ORM models. Import every model here so Alembic autogenerate sees them."""
 
 from app.models.alert import Alert
+from app.models.assistant_chat import AssistantChat, AssistantMessage
 from app.models.bake import Bake, BakeIngredientUse, BakeResult, BakeStageLog
 from app.models.base import Base
 from app.models.box import BoxFrame, BoxReading, JarRoi, Probe, ProbeReading, RiseReading
@@ -40,6 +41,8 @@ from app.models.setting import Setting
 __all__ = [
     "Alert",
     "AlertKind",
+    "AssistantChat",
+    "AssistantMessage",
     "Bake",
     "BakeIngredientUse",
     "BakeMethod",

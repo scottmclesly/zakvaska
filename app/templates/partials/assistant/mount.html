@@ -1,0 +1,5 @@
+{#- Where a page puts the assistant panel: home and a bake's page. Fetched
+    after the page has drawn, so a page never waits on it. Expects
+    `assistant_bake_id` (None for the general conversation). -#}
+<div class="assistant-mount" hx-get="/assistant/launcher{% if assistant_bake_id %}?bake_id={{ assistant_bake_id }}{% endif %}"
+     hx-trigger="load" hx-swap="innerHTML"></div>

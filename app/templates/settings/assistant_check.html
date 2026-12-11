@@ -1,0 +1,6 @@
+{#- How the "Check it" button went (routes/assistant.py, panel/check). -#}
+{% if panel_check %}
+<p class="notice small {% if not panel_check.ok %}push-failure{% endif %}" role="status" id="panel-check-result">
+  {{ panel_check.message }}
+</p>
+{% endif %}

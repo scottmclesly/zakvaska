@@ -15,4 +15,5 @@
 {% else %}
   {% include "bakes/parts/running.html" %}
 {% endif %}
+{% with assistant_bake_id = bake.id %}{% include "partials/assistant/mount.html" %}{% endwith %}
 {% endblock %}

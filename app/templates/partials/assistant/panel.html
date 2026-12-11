@@ -1,0 +1,22 @@
+{#- The drawer's contents: whose conversation it is, the conversation, and
+    the box to ask in (routes/assistant_panel.py). -#}
+<header class="assistant-head">
+  <div>
+    <h2 class="assistant-title">Assistant</h2>
+    <p class="muted small">{% if about %}About {{ about }}{% else %}General{% endif %} · {{ panel.model_or_default }} ({{ panel.info.short if panel.info else panel.provider }})</p>
+  </div>
+  <div class="assistant-head-actions">
+    <button class="btn btn-secondary btn-small" type="button"
+            hx-post="/assistant/chat/{{ chat.id }}/new" hx-target="closest .assistant-drawer-inner"
+            hx-swap="innerHTML">New conversation</button>
+    <button class="btn btn-secondary btn-small" type="button" data-assistant-close aria-label="Close">Close</button>
+  </div>
+</header>
+{% include "partials/assistant/log.html" %}
+<form class="assistant-ask" hx-post="/assistant/chat/{{ chat.id }}/ask" hx-target="#assistant-log"
+      hx-swap="outerHTML" hx-on::after-request="if (event.detail.successful) this.reset()">
+  <label class="sr-only" for="assistant-text">Ask the assistant</label>
+  <textarea id="assistant-text" name="text" rows="2" maxlength="4000" required
+            placeholder="Ask, or say what you did: “fed Old Rye 50/50/50”"></textarea>
+  <button class="btn" type="submit">Send</button>
+</form>
