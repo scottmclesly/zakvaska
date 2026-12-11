@@ -1,0 +1,14 @@
+{#- Whether an assistant has connected: refreshed every few seconds while the
+    page is open, so connecting one shows here without a reload. -#}
+<section class="card stack" id="assistant-status"
+         hx-get="/settings/assistant/status" hx-trigger="every 10s" hx-swap="outerHTML">
+  <h2>Connection</h2>
+  {% if status.client or status.seen_at %}
+  <p><span class="assistant-dot{% if status.recent %} is-live{% endif %}" aria-hidden="true"></span>
+    {%- if status.recent %} Connected just now{% else %} Last connected {{ status.seen_at | since(now) }}{% endif %}
+    {%- if status.client %}: <strong>{{ status.client }}</strong>{% endif %}.</p>
+  {% else %}
+  <p><span class="assistant-dot" aria-hidden="true"></span> No assistant has connected yet.</p>
+  {% endif %}
+  <p class="muted small">Address: <code>{{ url }}</code></p>
+</section>

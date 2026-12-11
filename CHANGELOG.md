@@ -7,6 +7,38 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.17.0] - 2026-12-10
+
+Claude, or any AI assistant that speaks MCP, can read the notebook and log
+for you.
+
+### Added
+
+- **An AI assistant endpoint.** Zakvaska answers the Model Context Protocol
+  at `/mcp`. An assistant can see what is due, read jars, recipes and bakes,
+  work out a bake's timing, plan a bake, log a feeding, start and finish a
+  bake's steps, answer whether a levain peaked, replan, add notes, and snooze
+  or dismiss alerts. It cannot delete or archive anything. It answers this
+  computer only, never a paired phone. A notebook that answers the whole
+  network (`ZAKVASKA_HOST=0.0.0.0`, Docker) wants an access token from it.
+- **"By assistant".** A feeding, note or bake step an assistant wrote is
+  marked that way on the jar's timeline and the bake sheet.
+- **A bake coach.** The `bake_coach` prompt starts a chat about the bake in
+  hand, knowing what is wrong for a rye.
+- **Settings → AI assistant.** One page to connect one: an "Add to Claude"
+  button for Claude Desktop (a desktop extension, `zakvaska.mcpb`, also
+  attached to each release); the command or setting to copy for Claude Code,
+  Gemini CLI, Codex (CLI, IDE and the ChatGPT desktop app), Windsurf (now
+  Devin Desktop), Zed, LM Studio, Cursor and VS Code, each with a link to
+  that app's own instructions; and whether an assistant has connected. Bring
+  the AI plan you already use. ChatGPT, Gemini and Claude on the web need a
+  public `https` address and are planned for later.
+
+### Changed
+
+- The server now carries the official MCP SDK and what it brings
+  (cryptography among them); `THIRD-PARTY-NOTICES.md` lists them.
+
 ## [1.16.1] - 2026-12-10
 
 A jar's edit page no longer puts the jar back on the app's feeding rhythm.

@@ -4725,3 +4725,24 @@ table.steps tr.is-clash td {
   color: var(--ink-soft);
   vertical-align: middle;
 }
+
+/* --- Settings → AI assistant ------------------------------------------- */
+/* Something to paste: kept whole, scrolled sideways rather than wrapped. */
+.snippet {
+  margin: 0;
+  overflow-x: auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--text-sm);
+}
+.snippet code { background: none; border: 0; padding: 0; overflow-wrap: normal; white-space: pre; }
+.assistant-dot {
+  display: inline-block;
+  width: 0.6em; height: 0.6em;
+  border-radius: 50%;
+  background: var(--line);
+  margin-right: var(--s-1);
+}
+.assistant-dot.is-live { background: var(--ok); }
