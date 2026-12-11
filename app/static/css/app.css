@@ -4711,3 +4711,17 @@ table.steps tr.is-clash td {
 }
 @keyframes ra-ping { 0% { opacity: 0; } 30% { opacity: 0.75; } 100% { opacity: 0; } }
 @keyframes ra-hover { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4px); } }
+
+/* A row an AI assistant wrote through the MCP endpoint (app/services/assistant/):
+   said quietly, beside the facts, so the notebook shows who said so. */
+.by-assistant {
+  display: inline-block;
+  margin-left: var(--s-0);
+  padding: 0 0.4em;
+  border: 1px dashed currentColor;
+  border-radius: 0.6em;
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--ink-soft);
+  vertical-align: middle;
+}

@@ -146,10 +146,12 @@ class TestEsptoolStaysApart:
 
     def test_what_the_server_must_not_hold_is_named(self):
         only = _load("desktop/build_server.py").ESPTOOL_ONLY
-        for name in ("esptool", "espefuse", "espsecure", "esp_pylib", "cryptography", "rich"):
+        for name in ("esptool", "espefuse", "espsecure", "esp_pylib", "rich"):
             assert name in only, name
-        # The server needs these three for itself: uvicorn, the nodes, pydantic.
-        for name in ("click", "serial", "typing_extensions"):
+        # The server needs these for itself: uvicorn, the nodes, pydantic,
+        # and the MCP SDK behind /mcp (cryptography, through PyJWT).
+        for name in ("click", "serial", "typing_extensions",
+                     "cryptography", "cffi", "_cffi_backend", "pycparser"):
             assert name not in only, name
 
     def test_what_the_esptool_program_holds_has_a_notice(self):

@@ -19,6 +19,10 @@ Comparing jars and iterating recipes is the point, so the data must be structure
 - **Pillow** (+ **pillow-heif**, so iPhone HEIC opens) for photo renditions and thumbnails
 - **pytest** + **httpx2** TestClient (starlette 1.10 deprecated plain `httpx` here)
 - **tzdata** (data only): Windows and slim containers have no zone database
+- The official **MCP** Python SDK (`mcp`), for the AI assistant endpoint at
+  `/mcp` (Scott, 2026-12-11). It brings httpx2, jsonschema, PyJWT and
+  cryptography into the runtime; cryptography is the server's own now, not
+  esptool's alone (`desktop/build_server.py`)
 - Build-time only, never imported by `app/`: **PyInstaller** (freezes the server) and
   **Tauri 2** (Rust shell; its CLI comes from npm in `desktop/`). The app itself still
   has no JS build step.
@@ -411,6 +415,35 @@ choose: the counter node and the box node have the same USB id.
   `NETLIFY_AUTH_TOKEN`, else the Netlify CLI login) is a `SECRET_SETTINGS`
   key and never rendered. Netlify deploys whole sites, so both the app and
   `scripts/deploy_loaf_site.py` deploy by file digest and keep `loaf/p/`.
+
+**The AI assistant endpoint** (`/mcp`, 1.17.0). The notebook is a Model
+Context Protocol server, so Claude and other assistants can read it and log
+to it. Things to hold to:
+- **One registry.** Every tool is in `app/services/assistant/tools.py`:
+  name, description, JSON schema, read-only or not, and a function taking
+  the page's own `ViewContext`. Tools call the services the pages call, in
+  the pages' order (`plan_timing`/`plan_bake` go through the planner's own
+  `routes.plan._read_inputs`); nothing is worked out a second way. Skip a
+  tool rather than invent logic for it.
+- **No deleting.** No tool archives, clears, undoes or removes anything.
+  `call` commits a write and rolls a read back.
+- **Marked.** What an assistant writes carries `source = "assistant"`
+  (`Feeding.source`, `Observation.source`, `BakeStageLog.source`) and the
+  pages say "by assistant". A tap on the bake page writes `source = None`,
+  so the mark always names whoever said it last.
+- **Display units out, written quantities in**, through
+  `forms.req_weight`/`opt_total_weight` as a form field does; times in are
+  the kitchen's wall clock.
+- **Who gets in** (`app/routes/mcp.py`): loopback address and loopback Host
+  with no foreign `Origin` while the notebook listens to this computer; a
+  bearer token (`mcp_token`, a `SECRET_SETTINGS` key, made on first use,
+  shown only on Settings) for everyone when `ZAKVASKA_HOST=0.0.0.0`. `/mcp`
+  is in `lan.LOCAL_ONLY`, so a paired phone never reaches it.
+- Stateless Streamable HTTP with JSON answers: the SDK serves both the
+  2025-11-25 handshake and the 2026-07-28 stateless protocol, and
+  `tests/test_mcp.py` runs the SDK's own client through both.
+- The last client's name and time are `mcp_last_client`/`mcp_last_seen`,
+  written at most once a minute.
 
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with

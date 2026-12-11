@@ -20,6 +20,7 @@
       <h3>
         {{ icon(step_icon(log.step_key, log.name)) }}{{ log.name }}
         {%- if log.hands_on %}<span class="badge badge-handson">hands on</span>{% endif %}
+        {%- if log.source == "assistant" %}<span class="by-assistant" title="Written by an AI assistant">by assistant</span>{% endif %}
       </h3>
       <span class="stage-facts muted">
         {%- if log.is_done %}

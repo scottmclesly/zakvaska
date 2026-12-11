@@ -50,6 +50,13 @@ from app.models.base import Base
 #   server_id               this notebook's name for itself in the mDNS
 #                           advertisement. Made once, on first use; it has
 #                           no default.
+#
+# The AI assistant endpoint (app/routes/mcp.py), no defaults:
+#   mcp_token               the bearer token an assistant needs when the
+#                           notebook answers the network. Made on first use.
+#                           Never logged or exported.
+#   mcp_last_client         what the last assistant to connect called itself.
+#   mcp_last_seen           when it was last heard from, UTC ISO.
 DEFAULT_SETTINGS = {
     "temp_unit": "F",
     "weight_unit": "g",
@@ -72,7 +79,7 @@ DEFAULT_SETTINGS = {
 }
 
 #: Settings that never leave this machine in an export.
-SECRET_SETTINGS = frozenset({"push_token", "netlify_token"})
+SECRET_SETTINGS = frozenset({"push_token", "netlify_token", "mcp_token"})
 
 #: Offered in the settings form. One or two feeds a day; more is a levain.
 FEEDS_PER_DAY_CHOICES = (1, 2)

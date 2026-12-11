@@ -56,6 +56,9 @@ if firmware_bundle.is_dir():
     datas.append((str(firmware_bundle), "app/firmware_bundle"))
 else:
     print("zakvaska-server.spec: no app/firmware_bundle; freezing without node firmware")
+# The AI assistant endpoint (app/routes/mcp.py): the MCP SDK and its types,
+# whose protocol eras and transports are picked by name at run time.
+hiddenimports += collect_submodules("mcp.server") + collect_submodules("mcp_types")
 # Serial ports: pyserial picks its implementation by the system at run time.
 hiddenimports += collect_submodules("serial")
 # Other people's work, named: the page About links to reads this file.
@@ -77,7 +80,8 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=["pytest", "httpx2", "tkinter", *ESPTOOL_ONLY],
+    # httpx2 is not excluded any more: the MCP SDK imports it at start-up.
+    excludes=["pytest", "tkinter", *ESPTOOL_ONLY],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

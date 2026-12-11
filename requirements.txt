@@ -33,6 +33,17 @@ pillow-heif==1.8.1
 # button (app/services/barcode_image.py imports it only when asked).
 zxing-cpp==3.2.0.post1
 
+# AI assistants (app/routes/mcp.py): the official Model Context Protocol SDK,
+# which serves the notebook's tools at /mcp to Claude and other assistants.
+# Chosen by Scott 2026-12-11 over writing the protocol by hand. It brings
+# mcp-types, httpx2, sse-starlette, jsonschema (with attrs, referencing,
+# rpds-py), PyJWT and, through PyJWT's "crypto" extra, cryptography with cffi
+# and pycparser: all MIT, BSD or Apache-2.0 (THIRD-PARTY-NOTICES.md). The
+# server imports cryptography for itself now, so it is no longer esptool's
+# alone (desktop/build_server.py). Move the version only with a check of
+# tests/test_mcp.py, which runs both protocol eras through it.
+mcp==2.3.0
+
 # Time zones. Windows ships no zone database and neither does a slim
 # container, and zoneinfo falls back to this package when the system has
 # none. Data only, no code path of ours changes.

@@ -54,6 +54,9 @@ class Observation(Base):
     texture: Mapped[str | None] = mapped_column(String(80))
 
     notes: Mapped[str | None] = mapped_column(Text)
+    #: Who wrote it: null for the notebook's own forms, "assistant" for an
+    #: AI assistant through the MCP endpoint (app/services/assistant/).
+    source: Mapped[str | None] = mapped_column(String(16))
     created_at = created_at_column()
 
     jar: Mapped[Jar] = relationship(back_populates="observations")

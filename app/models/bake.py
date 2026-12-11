@@ -178,6 +178,11 @@ class BakeStageLog(Base):
     #: how fast this jar really is.
     at_peak: Mapped[bool | None] = mapped_column(Boolean)
     notes: Mapped[str | None] = mapped_column(Text)
+    #: Who last wrote what happened (the times, the peak, the note): null
+    #: for the bake page, "assistant" for an AI assistant through the MCP
+    #: endpoint. A tap on the page clears it, because the page is then the
+    #: one who said so.
+    source: Mapped[str | None] = mapped_column(String(16))
 
     bake: Mapped[Bake] = relationship(back_populates="stage_logs")
     alerts: Mapped[list[Alert]] = relationship(

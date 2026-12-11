@@ -18,6 +18,9 @@ if TYPE_CHECKING:
 
 SOURCE_MANUAL = "manual"
 SOURCE_SCALE = "scale"
+#: Written by an AI assistant through the notebook's MCP endpoint
+#: (app/services/assistant/). Shown as "by assistant" wherever the feed is.
+SOURCE_ASSISTANT = "assistant"
 
 
 class Feeding(Base):
@@ -50,8 +53,9 @@ class Feeding(Base):
     # A plain integer added in place: this table is never rebuilt.
     water_ingredient_id: Mapped[int | None] = mapped_column(Integer)
 
-    # Where the numbers came from: typed into the form ("manual") or weighed
-    # at the feeding station ("scale").
+    # Where the numbers came from: typed into the form ("manual"), weighed
+    # at the feeding station ("scale"), or told to an AI assistant
+    # ("assistant").
     source: Mapped[str] = mapped_column(
         String(16), nullable=False, default=SOURCE_MANUAL, server_default=SOURCE_MANUAL
     )
