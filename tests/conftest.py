@@ -101,8 +101,16 @@ def _no_model_providers(monkeypatch):
         with sessions()() as s:
             chat.reply(s, chat_id)
 
+    from app.services.assistant import nudges
+
+    def inline_line(alert_id):
+        with sessions()() as s:
+            nudges.write_line(s, alert_id)
+
     monkeypatch.setattr(providers, "http_post", unreachable)
     monkeypatch.setattr(chat, "spawn", inline)
+    monkeypatch.setattr(nudges, "spawn", inline_line)
+    nudges.forget()
     yield
 
 

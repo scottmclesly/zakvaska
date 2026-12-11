@@ -28,7 +28,13 @@ Chat with an assistant inside Zakvaska, with your own key.
 - **Clear errors**: a refused key, too many requests, an account out of
   credit, an unknown model or address, or no network, each said plainly in
   the panel.
-- This month's requests and tokens on the settings card.
+- **Nudges** (off until switched on): a few minutes before a feed or a bake
+  step is due, the assistant is asked for one short line (what to do now,
+  when to be back). It goes under the alert on your phone and into the
+  panel. If the model is slow or fails, or the day's limit (20 by default)
+  is reached, the alert goes out exactly as before.
+- This month's requests and tokens on the settings card, and what they come
+  to at the provider's list prices, so far and by the month's end.
 
 ### Privacy
 

@@ -220,7 +220,8 @@ pick Anthropic, OpenAI, Google Gemini or an OpenAI-compatible server
 (OpenRouter, or Ollama and LM Studio on this computer), paste your key and
 switch it on. An **Ask** button then opens a panel on the home page and on a
 bake's page, counter mode included; each thing it writes shows as a line you
-can undo. Off until you switch it on, and the key never leaves this computer
+can undo. It can also add one line of advice to a feed or bake alert on
+your phone (nudges, at most 20 a day). Off until you switch it on, and the key never leaves this computer
 except to the provider you picked, nor goes into a backup.
 
 ## First run

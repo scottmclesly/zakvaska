@@ -134,6 +134,22 @@ what the notebook's tools answer for it go to the provider you picked, and
 nothing else. Nothing is sent while it is off. The key is kept in the notebook's
 settings on this computer and is never put in a backup export.
 
+### Nudges
+
+Tick **Add a line from the assistant to feed and bake alerts** on the same card
+and a feed or a bake step gets one short line from the model, such as "Turn it
+out onto a wet board now; back at 14:10 to shape." It is asked for about ten
+minutes before the alert is due, on its own thread with a 20-second limit, so
+it is ready when the alert fires; it then sits under the alert in the ntfy
+push and appears in the panel (the bake's conversation, or the general one for
+a jar). The alert itself never waits for it: if the line has not come, the
+model failed, or the day's limit is used (20 by default, up to 200), the push
+goes out as it always has. Supplies running low get no line.
+
+The card shows this month's requests and tokens and, for the models whose
+price is known, roughly what they cost so far and at this rate by the month's
+end, at the provider's list prices. The bill itself is the provider's.
+
 When something goes wrong the panel says what: the key was refused, too many
 requests (wait a minute), the account is out of credit, the model or address is
 unknown, or the server could not be reached.

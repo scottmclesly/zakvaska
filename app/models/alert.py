@@ -81,6 +81,10 @@ class Alert(Base):
     pushed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     push_error: Mapped[str | None] = mapped_column(Text)
     push_failed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # One short line from the assistant panel's model about what to do now
+    # (services/assistant/nudges.py), asked for a few minutes before the
+    # alert is due so it is ready when it fires. Null is a plain alert.
+    nudge: Mapped[str | None] = mapped_column(Text)
 
     created_at = created_at_column()
 

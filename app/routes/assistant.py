@@ -21,7 +21,9 @@ from app import lan
 from app.config import get_settings
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
-from app.services.assistant import bundle, chat, providers, server, tools
+import calendar
+
+from app.services.assistant import bundle, chat, nudges, providers, server, tools
 from app.templates_env import render
 
 router = APIRouter(prefix="/settings/assistant")
@@ -207,17 +209,44 @@ def panel_context(ctx: ViewContext) -> dict:
         "providers": list(providers.PROVIDERS.values()),
         "compatible_bases": providers.COMPATIBLE_BASES,
         "panel_spend": spend(ctx),
+        "nudges_on": nudges.enabled(ctx.session),
+        "nudge_cap": nudges.cap(ctx.session),
+        "nudges_today": nudges.used_today(ctx.session, ctx.now),
     }
 
 
 def spend(ctx: ViewContext) -> dict:
-    """This month's tokens, from what the providers reported."""
-    month = f"{ctx.now.astimezone(ctx.tz):%Y-%m}"
-    used = chat.usage_for(ctx.session, month)
+    """This month's tokens, from what the providers reported, and what they
+    come to at the providers' list prices (providers.PRICES), so far and at
+    this rate by the month's end. Only an estimate: the bill is the
+    provider's."""
+    local = ctx.now.astimezone(ctx.tz)
+    used = chat.usage_for(ctx.session, f"{local:%Y-%m}")
     calls = sum(row[2] for row in used.values())
     tokens_in = sum(row[0] for row in used.values())
     tokens_out = sum(row[1] for row in used.values())
-    return {"calls": calls, "tokens_in": tokens_in, "tokens_out": tokens_out}
+    dollars = 0.0
+    priced = False
+    unpriced = []
+    for model, (t_in, t_out, _n) in sorted(used.items()):
+        price = providers.PRICES.get(model)
+        if price is None:
+            if t_in or t_out:
+                unpriced.append(model)
+            continue
+        priced = True
+        dollars += t_in / 1e6 * price[0] + t_out / 1e6 * price[1]
+    days = calendar.monthrange(local.year, local.month)[1]
+    elapsed = max(1.0, local.day - 1 + local.hour / 24)
+    return {
+        "calls": calls,
+        "tokens_in": tokens_in,
+        "tokens_out": tokens_out,
+        "dollars": dollars,
+        "priced": priced,
+        "month_end": dollars / elapsed * days,
+        "unpriced": unpriced,
+    }
 
 
 def _context(request: Request, ctx: ViewContext) -> dict:
@@ -256,6 +285,8 @@ def assistant_panel_save(
     key: Annotated[str, Form()] = "",
     forget_key: Annotated[str | None, Form()] = None,
     enabled: Annotated[str | None, Form()] = None,
+    nudges_on: Annotated[str | None, Form()] = None,
+    nudge_cap: Annotated[str, Form()] = "",
 ):
     """Keep the panel's provider, model and key.
 
@@ -263,6 +294,7 @@ def assistant_panel_save(
     saved key: a blank keeps it, and forgetting it is its own tick box.
     """
     try:
+        cap = nudges.clean_cap(nudge_cap)
         chat.save_config(
             ctx.session,
             provider=provider,
@@ -271,6 +303,8 @@ def assistant_panel_save(
             key=key,
             enabled=f.checkbox(enabled),
             forget_key=f.checkbox(forget_key),
+            nudges=f.checkbox(nudges_on),
+            nudge_cap=cap,
         )
     except chat.ConfigError as exc:
         ctx.session.rollback()
