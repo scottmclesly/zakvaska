@@ -124,6 +124,7 @@ class TestTheDoorForPhones:
     @pytest.mark.parametrize("path", [
         "/settings", "/settings/connections", "/settings/devices", "/settings/node",
         "/backup", "/backup/export", "/api/nodes", "/api/nodes/bridge", "/docs", "/openapi.json",
+        "/mcp",
     ])
     def test_what_stays_on_the_computer_is_forbidden_to_it(self, door, cookie, path):
         answer = ask(door, "GET", path, headers=as_phone(cookie))
@@ -134,7 +135,7 @@ class TestTheDoorForPhones:
         "/settings/devices/pair", "/settings/devices/access", "/settings/devices/1/revoke",
         "/settings/lan", "/settings/units", "/settings/node/connect", "/settings/node/update",
         "/settings/node/web/begin", "/backup/restore", "/backup/inspect", "/api/nodes/bridge",
-        "/demo/load",
+        "/demo/load", "/mcp",
     ])
     def test_nor_can_it_change_any_of_it(self, door, cookie, path):
         assert ask(door, "POST", path, headers=as_phone(cookie, **SAME))["status"] == 403, path

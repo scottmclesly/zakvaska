@@ -31,10 +31,12 @@ HERE = Path(__file__).resolve().parent
 
 #: Top-level modules that only esptool needs. The server's recipe excludes
 #: them and `esptool_inside` looks for them. click, serial and
-#: typing_extensions are not here: the server needs those for itself.
+#: typing_extensions are not here: the server needs those for itself. Nor,
+#: since the AI assistant endpoint (1.17.0), are cryptography, cffi and
+#: pycparser: the MCP SDK imports cryptography, so the server carries them
+#: as its own, under their own permissive licences (THIRD-PARTY-NOTICES.md).
 ESPTOOL_ONLY = [
     "esptool", "espefuse", "espsecure", "esp_rfc2217_server", "esp_pylib",
-    "cryptography", "cffi", "_cffi_backend", "pycparser",
     "intelhex", "reedsolo", "yaml", "_yaml",
     "rich", "rich_click", "pygments", "markdown_it", "mdurl",
 ]

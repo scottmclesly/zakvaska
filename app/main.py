@@ -27,6 +27,7 @@ from app.routes import (
     hints,
     home,
     jars,
+    mcp,
     node_bridge,
     nodes,
     photos,
@@ -60,7 +61,9 @@ async def lifespan(app: FastAPI):
     # The second listener, for the network, if the notebook asks for one.
     await lan.startup(app)
     try:
-        yield
+        # The assistant endpoint's session manager lives as long as the app.
+        async with mcp.endpoint.running():
+            yield
     finally:
         await lan.shutdown()
         scheduler.shutdown()
@@ -100,6 +103,9 @@ def create_app() -> FastAPI:
     app.include_router(heater.router)
     app.include_router(node_bridge.router)
     app.include_router(nodes.router)
+    # An AI assistant's way in (Model Context Protocol). Not in the API docs:
+    # it speaks JSON-RPC, which they cannot describe.
+    app.router.routes.append(mcp.route())
 
     # Served from the root so the service worker's scope covers the whole app.
     @app.api_route("/sw.js", methods=["GET", "HEAD"], include_in_schema=False)

@@ -199,6 +199,9 @@ _NOT_FOUND = b'{"detail":"Not Found"}'
 #: pairing page with it, because they are all at `/settings/...`.
 LOCAL_ONLY = (
     "/settings", "/backup", "/api/nodes", "/demo", "/docs", "/redoc", "/openapi.json",
+    # The AI assistant's endpoint: it can write to the notebook and has no
+    # login of its own on this computer (app/routes/mcp.py).
+    "/mcp",
 )
 #: Where a phone that is not yet paired brings its token.
 _PAIR = re.compile(rb"/pair/[A-Za-z0-9_-]{20,64}")

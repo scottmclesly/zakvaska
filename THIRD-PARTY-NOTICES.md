@@ -127,6 +127,35 @@ the full flash of a blank board says it cannot be done on this install.
 The desktop build installs the same file and freezes esptool into its own
 executable, never into the server.
 
+## The MCP SDK (the AI assistant endpoint)
+
+Since 1.17.0 the server answers AI assistants at `/mcp`
+(`app/routes/mcp.py`) through the official Model Context Protocol SDK for
+Python. It is imported by the server, so unlike esptool it is part of the
+server program in every install. It and what it needs are under permissive
+licences, as each package states about itself:
+
+| Package | Licence |
+|---|---|
+| mcp | MIT |
+| mcp-types | MIT |
+| httpx2, httpcore2 | BSD-3-Clause |
+| sse-starlette | BSD-3-Clause |
+| jsonschema, jsonschema-specifications, referencing | MIT |
+| rpds-py | MIT |
+| attrs | MIT |
+| PyJWT | MIT |
+| cryptography | Apache-2.0 or BSD-3-Clause |
+| cffi | MIT-0 |
+| pycparser | BSD-3-Clause |
+
+The last three are also in esptool's list above. Before 1.17.0 they were
+esptool's alone and the desktop server was built without them; the MCP SDK
+imports cryptography (through PyJWT), so the server now carries them as its
+own. Their licence files are in each package's `.dist-info` folder in
+Docker; in the desktop app they have not been gathered yet (see below).
+The SDK's home is <https://github.com/modelcontextprotocol/python-sdk>.
+
 ## Open Food Facts (data, not software)
 
 When a barcode is scanned that the notebook has not seen, Zakvaska may ask
@@ -147,7 +176,7 @@ what esptool brings. It is **not** a list of everything in an install:
 
 - **The server's own Python packages** (FastAPI, Starlette, Uvicorn,
   SQLAlchemy, Alembic, Jinja2, APScheduler, Pillow, pillow-heif, zxing-cpp, pyserial,
-  tzdata and what they need; pinned in `requirements.txt`) are under
+  tzdata, the MCP SDK and what they need; pinned in `requirements.txt`) are under
   permissive licences as far as is known (MIT, BSD, Apache-2.0, HPND), but
   their notices have not been gathered here. In Docker each package's own
   licence file is in Python's packages, in its `.dist-info` folder.

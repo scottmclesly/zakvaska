@@ -198,11 +198,21 @@ def get_stage(session: Session, bake: Bake, log_id: int) -> BakeStageLog | None:
 
 
 def start_stage(
-    session: Session, bake: Bake, log: BakeStageLog, when: datetime
+    session: Session,
+    bake: Bake,
+    log: BakeStageLog,
+    when: datetime,
+    *,
+    source: str | None = None,
 ) -> BakeStageLog:
-    """Tapping a stage started also starts the bake, if it had not begun."""
+    """Tapping a stage started also starts the bake, if it had not begun.
+
+    `source` is who said so: None for the bake page, "assistant" for an AI
+    assistant. It is written every time, so a tap clears an assistant's mark.
+    """
     log.actual_start = when
     log.actual_end = None
+    log.source = source
     if bake.started_at is None:
         bake.started_at = when
     if bake.status is BakeStatus.PLANNED:
@@ -212,13 +222,19 @@ def start_stage(
 
 
 def end_stage(
-    session: Session, bake: Bake, log: BakeStageLog, when: datetime
+    session: Session,
+    bake: Bake,
+    log: BakeStageLog,
+    when: datetime,
+    *,
+    source: str | None = None,
 ) -> BakeStageLog:
     # Ending a stage nobody started is still useful: it records that the
     # stage happened, even if the start went untapped.
     if log.actual_start is None:
         log.actual_start = when
     log.actual_end = when
+    log.source = source
     if bake.status is BakeStatus.PLANNED:
         bake.status = BakeStatus.IN_PROGRESS
     session.flush()
@@ -229,14 +245,20 @@ def clear_stage(session: Session, log: BakeStageLog) -> BakeStageLog:
     """Undo a mistaken tap."""
     log.actual_start = None
     log.actual_end = None
+    log.source = None
     session.flush()
     return log
 
 
 def annotate_stage(
-    session: Session, log: BakeStageLog, notes: str | None
+    session: Session,
+    log: BakeStageLog,
+    notes: str | None,
+    *,
+    source: str | None = None,
 ) -> BakeStageLog:
     log.notes = notes
+    log.source = source
     session.flush()
     return log
 

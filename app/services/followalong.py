@@ -433,9 +433,14 @@ def peak_to_ask(bake: Bake) -> BakeStageLog | None:
 
 
 def answer_peak(
-    session: Session, log: BakeStageLog, *, at_peak: bool
+    session: Session,
+    log: BakeStageLog,
+    *,
+    at_peak: bool,
+    source: str | None = None,
 ) -> BakeStageLog:
     log.at_peak = at_peak
+    log.source = source
     session.flush()
     return log
 

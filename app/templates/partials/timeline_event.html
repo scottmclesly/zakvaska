@@ -18,6 +18,7 @@
         {{ feeding.water_g | weigh(weight_unit, "water", "water") }} water
         {%- if feeding.flour_type %} · {{ feeding.flour_type }}{% endif %}
         {%- if feeding.source == "scale" %} · weighed{% endif %}
+        {%- if feeding.source == "assistant" %} · <span class="by-assistant" title="Written by an AI assistant">by assistant</span>{% endif %}
         {%- if feeding.fresh_jar %} · into a clean jar{% endif %}
         {%- if feeding.unverified %} · unverified{% endif %}
       </p>
@@ -46,6 +47,7 @@
         {%- if observation.bubbles %} · {{ observation.bubbles.label }} bubbles{% endif -%}
         {%- if observation.smell %} · smells {{ observation.smell }}{% endif -%}
         {%- if observation.texture %} · {{ observation.texture }}{% endif -%}
+        {%- if observation.source == "assistant" %} · <span class="by-assistant" title="Written by an AI assistant">by assistant</span>{% endif -%}
       </p>
       {% if observation.notes %}<p class="timeline-note">{{ observation.notes }}</p>{% endif %}
       {% with shots = (observation_photos or {}).get(observation.id) %}
