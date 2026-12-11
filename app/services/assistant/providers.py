@@ -114,6 +114,26 @@ PROVIDERS: dict[str, ProviderInfo] = {
     ),
 }
 
+#: US dollars per million tokens, (in, out), from each provider's own price
+#: list; for the estimate on the settings page only. A model not here has
+#: no estimate. Checked 2026-12-10: platform.claude.com pricing,
+#: developers.openai.com/api/docs/pricing (up to 272K input),
+#: aistudio.google.com/docs/pricing (the two Flash models double on
+#: 2027-01-01).
+PRICES: dict[str, tuple[float, float]] = {
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-opus-5-5": (4.00, 20.00),
+    "claude-haiku-5-5": (0.10, 0.50),
+    "gpt-6.2-sol": (2.00, 10.00),
+    "gpt-6.2-astra": (8.00, 40.00),
+    "gpt-6.1-terra": (1.00, 5.00),
+    "gpt-6-luna": (0.10, 0.50),
+    "gemini-3.8-flash": (0.75, 3.75),
+    "gemini-4-hydrogen": (1.50, 7.50),
+    "gemini-3.6-flash": (0.75, 3.75),
+    "gemini-3.5-flash-lite": (0.30, 2.50),
+}
+
 #: Base URLs offered for the compatible provider.
 COMPATIBLE_BASES = (
     ("OpenRouter", "https://openrouter.ai/api/v1"),
@@ -197,13 +217,19 @@ def _host(url: str) -> str:
     return urlsplit(url).netloc or url
 
 
-def _post(url: str, headers: dict[str, str], payload: dict[str, Any], who: str) -> dict[str, Any]:
+def _post(
+    url: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    who: str,
+    timeout: float = TIMEOUT_S,
+) -> dict[str, Any]:
     headers = {
         "Content-Type": "application/json",
         "User-Agent": f"Zakvaska/{__version__}",
         **headers,
     }
-    status, raw = http_post(url, headers, json.dumps(payload).encode("utf-8"), TIMEOUT_S)
+    status, raw = http_post(url, headers, json.dumps(payload).encode("utf-8"), timeout)
     try:
         answer = json.loads(raw.decode("utf-8")) if raw else {}
     except (UnicodeDecodeError, ValueError):
@@ -276,6 +302,8 @@ class Provider:
     name = ""
 
     def __init__(self, *, api_key: str, model: str, base_url: str = "") -> None:
+        #: Seconds one request may take; a nudge asks for less.
+        self.timeout: float = TIMEOUT_S
         self.api_key = api_key
         self.model = model
         self.base_url = base_url.rstrip("/")
@@ -339,6 +367,7 @@ class Anthropic(Provider):
             {"x-api-key": self.api_key, "anthropic-version": ANTHROPIC_VERSION},
             payload,
             self.name,
+            self.timeout,
         )
         content = answer.get("content") or []
         turn = Turn(stop=str(answer.get("stop_reason") or ""))
@@ -398,7 +427,9 @@ class OpenAI(Provider):
             "store": False,
             "include": ["reasoning.encrypted_content"],
         }
-        answer = _post(self.url, {"Authorization": f"Bearer {self.api_key}"}, payload, self.name)
+        answer = _post(
+            self.url, {"Authorization": f"Bearer {self.api_key}"}, payload, self.name, self.timeout
+        )
         output = answer.get("output") or []
         turn = Turn(stop=str(answer.get("status") or ""))
         turn.append = list(output)
@@ -463,7 +494,7 @@ class Gemini(Provider):
             "generationConfig": {"maxOutputTokens": MAX_OUTPUT_TOKENS},
         }
         url = f"{self.base}/{self.model}:generateContent"
-        answer = _post(url, {"x-goog-api-key": self.api_key}, payload, self.name)
+        answer = _post(url, {"x-goog-api-key": self.api_key}, payload, self.name, self.timeout)
         candidates = answer.get("candidates") or []
         if not candidates:
             blocked = (answer.get("promptFeedback") or {}).get("blockReason")
@@ -532,7 +563,7 @@ class Compatible(Provider):
         }
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         who = _host(self.base_url)
-        answer = _post(f"{self.base_url}/chat/completions", headers, payload, who)
+        answer = _post(f"{self.base_url}/chat/completions", headers, payload, who, self.timeout)
         choices = answer.get("choices") or []
         if not choices:
             raise ProviderError(f"{who} answered with nothing.", "other")

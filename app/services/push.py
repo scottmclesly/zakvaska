@@ -31,7 +31,7 @@ import re
 import secrets
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -193,7 +193,17 @@ def _clock(moment: datetime, tz: ZoneInfo) -> str:
 def message_for(
     alert: Alert, *, temp_unit: str, tz: ZoneInfo, base_url: str = ""
 ) -> Message:
-    """One alert as a notification: what it is about, what to do, and when."""
+    """One alert as a notification: what it is about, what to do, and when,
+    and the assistant's line under it if one came in time (nudges.py)."""
+    plain = _plain_message(alert, temp_unit=temp_unit, tz=tz, base_url=base_url)
+    if alert.nudge and not alert.kind.is_reorder:
+        return replace(plain, body=f"{plain.body}\n{alert.nudge}")
+    return plain
+
+
+def _plain_message(
+    alert: Alert, *, temp_unit: str, tz: ZoneInfo, base_url: str = ""
+) -> Message:
     when = _clock(alert.effective_due_at, tz)
     click = f"{base_url}{alert.url}" if base_url else None
     tags = _TAGS.get(alert.kind, ())

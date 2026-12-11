@@ -136,6 +136,8 @@ def save_config(
     key: str | None,
     enabled: bool,
     forget_key: bool = False,
+    nudges: bool | None = None,
+    nudge_cap: int | None = None,
 ) -> PanelConfig:
     """Keep the panel's settings. A blank `key` keeps the one stored."""
     if provider not in providers.PROVIDERS:
@@ -159,6 +161,10 @@ def save_config(
     elif key:
         settings_store.set_setting(session, KEY, key)
     settings_store.set_setting(session, "assistant_enabled", "1" if enabled else "0")
+    if nudges is not None:
+        settings_store.set_setting(session, "assistant_nudges", "1" if nudges else "0")
+    if nudge_cap is not None:
+        settings_store.set_setting(session, "assistant_nudge_cap", str(nudge_cap))
     return config(session)
 
 

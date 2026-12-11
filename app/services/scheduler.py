@@ -42,7 +42,9 @@ def reconcile_now() -> alerts.ReconcileResult:
                 )
         else:
             session.rollback()
+        _nudges_fired(session, result)
         _push(session)
+        _nudges_ahead(session)
         _heater(session)
         _network()
         return result
@@ -64,6 +66,35 @@ def _push(session) -> None:
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         log.warning("phone push skipped: %s", type(exc).__name__)
+
+
+def _nudges_fired(session, result) -> None:
+    """Put the assistant's line of each alert that just fired into the
+    panel. Its own guard, as the push has: nothing here can stop a tick."""
+    try:
+        from app.services.assistant import nudges
+
+        if result.fired and nudges.post_fired(session, result.fired, utcnow()):
+            session.commit()
+        else:
+            session.rollback()
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        log.warning("assistant nudges skipped: %s", type(exc).__name__)
+
+
+def _nudges_ahead(session) -> None:
+    """Start asking for the lines of alerts due in the next few minutes.
+    After the push, and only starting threads: the tick never waits on a
+    model."""
+    try:
+        from app.services.assistant import nudges
+
+        nudges.request(session, utcnow())
+    except Exception as exc:  # noqa: BLE001
+        log.warning("assistant nudges skipped: %s", type(exc).__name__)
+    finally:
+        session.rollback()
 
 
 def _heater(session) -> None:

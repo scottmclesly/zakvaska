@@ -83,6 +83,9 @@ DEFAULT_SETTINGS = {
     "assistant_model": "",
     "assistant_base_url": "",
     "assistant_key": "",
+    # Nudges: one line from the model in an alert's push and the panel.
+    "assistant_nudges": "0",
+    "assistant_nudge_cap": "20",
 }
 
 #: Settings that never leave this machine in an export.

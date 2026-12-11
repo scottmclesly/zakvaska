@@ -69,6 +69,24 @@
     </label>
     {% endif %}
 
+    <fieldset class="stack">
+      <legend>Nudges</legend>
+      <label class="check">
+        <input type="checkbox" name="nudges_on" value="1" {% if nudges_on %}checked{% endif %}>
+        <span>Add a line from the assistant to feed and bake alerts</span>
+      </label>
+      <p class="muted small">
+        A few minutes before an alert is due the assistant is asked for one short line (what to do now,
+        when to be back). It goes under the alert on your phone and in the panel. If it is slow, fails,
+        or the day's limit is reached, the alert goes out as it always has.
+      </p>
+      <label>
+        <span>At most this many a day</span>
+        <input name="nudge_cap" type="number" min="1" max="200" inputmode="numeric" value="{{ nudge_cap }}">
+        <em class="muted small">{{ nudges_today }} used today.</em>
+      </label>
+    </fieldset>
+
     <div class="actions">
       <button class="btn" type="submit">Save</button>
       <button class="btn btn-secondary" type="submit" formaction="/settings/assistant/panel/check"
@@ -81,7 +99,10 @@
   <p class="muted small" id="panel-spend">
     {% if panel_spend.calls %}
     This month: {{ panel_spend.calls }} request{{ '' if panel_spend.calls == 1 else 's' }},
-    {{ "{:,}".format(panel_spend.tokens_in) }} tokens in and {{ "{:,}".format(panel_spend.tokens_out) }} out.
+    {{ "{:,}".format(panel_spend.tokens_in) }} tokens in and {{ "{:,}".format(panel_spend.tokens_out) }} out,
+    about ${{ "%.2f"|format(panel_spend.dollars) }} so far; at this rate about
+    ${{ "%.2f"|format(panel_spend.month_end) }} by the month's end, at the provider's list prices.
+    {% if panel_spend.unpriced %}No price known for {{ panel_spend.unpriced | join(", ") }}.{% endif %}
     {% else %}
     Nothing sent this month.
     {% endif %}

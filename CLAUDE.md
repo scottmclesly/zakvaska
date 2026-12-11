@@ -477,6 +477,12 @@ for (Settings → AI assistant → Use in Zakvaska). Things to hold to:
 - **The key** (`assistant_key`) is a `SECRET_SETTINGS` key: never rendered
   beyond its last four characters, never exported, and taken out of any
   traceback that is logged (`chat._log_fault`).
+- **Nudges** (`services/assistant/nudges.py`, off: `assistant_nudges`)
+  ask for an alert's line `LEAD` before it is due, on a thread with a
+  20 s timeout, and keep it on `Alert.nudge`; `push.message_for` adds it
+  when it is there. The scheduler only starts threads: a slow or failed
+  model never holds up or drops a push. At most `assistant_nudge_cap` a
+  kitchen day, counted when asked.
 - A reply runs on a background thread with its own session; the panel
   polls `/assistant/chat/{id}/log` while `busy_since` is set. Tests run it
   in line (`chat.spawn`, replaced in `tests/conftest.py`).
