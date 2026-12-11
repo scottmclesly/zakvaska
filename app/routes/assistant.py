@@ -1,5 +1,6 @@
 """Settings → AI assistant: how to connect Claude (or another MCP client) to
-this notebook, and whether one has.
+this notebook, and whether one has; and the "Use in Zakvaska" card, which
+sets up the assistant panel (a provider, a key, a model).
 
 The endpoint itself is `app/routes/mcp.py`; this page only says how to reach
 it. Everything here is under `/settings`, which a paired phone is never
@@ -13,13 +14,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app import lan
 from app.config import get_settings
+from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
-from app.services.assistant import bundle, server, tools
+from app.services.assistant import bundle, chat, providers, server, tools
 from app.templates_env import render
 
 router = APIRouter(prefix="/settings/assistant")
@@ -197,6 +199,27 @@ def more_agents(url: str, token: str | None) -> list[Agent]:
     ]
 
 
+def panel_context(ctx: ViewContext) -> dict:
+    """What the "Use in Zakvaska" card shows. Never the key: its last four."""
+    cfg = chat.config(ctx.session)
+    return {
+        "panel": cfg,
+        "providers": list(providers.PROVIDERS.values()),
+        "compatible_bases": providers.COMPATIBLE_BASES,
+        "panel_spend": spend(ctx),
+    }
+
+
+def spend(ctx: ViewContext) -> dict:
+    """This month's tokens, from what the providers reported."""
+    month = f"{ctx.now.astimezone(ctx.tz):%Y-%m}"
+    used = chat.usage_for(ctx.session, month)
+    calls = sum(row[2] for row in used.values())
+    tokens_in = sum(row[0] for row in used.values())
+    tokens_out = sum(row[1] for row in used.values())
+    return {"calls": calls, "tokens_in": tokens_in, "tokens_out": tokens_out}
+
+
 def _context(request: Request, ctx: ViewContext) -> dict:
     needs_token = lan.main_is_open()
     token = server.token(ctx.session) if needs_token else None
@@ -211,6 +234,7 @@ def _context(request: Request, ctx: ViewContext) -> dict:
         "snippets": snippets(url, token),
         "agents": more_agents(url, token),
         "tool_count": len(tools.REGISTRY),
+        **panel_context(ctx),
     }
 
 
@@ -220,6 +244,72 @@ def assistant_page(request: Request, ctx: Ctx) -> HTMLResponse:
         request=request, ctx=ctx, name="settings/assistant.html",
         context=_context(request, ctx),
     )
+
+
+@router.post("/panel")
+def assistant_panel_save(
+    request: Request,
+    ctx: Ctx,
+    provider: Annotated[str, Form()] = "anthropic",
+    model: Annotated[str, Form()] = "",
+    base_url: Annotated[str, Form()] = "",
+    key: Annotated[str, Form()] = "",
+    forget_key: Annotated[str | None, Form()] = None,
+    enabled: Annotated[str | None, Form()] = None,
+):
+    """Keep the panel's provider, model and key.
+
+    The key box always arrives empty, because the page never holds the
+    saved key: a blank keeps it, and forgetting it is its own tick box.
+    """
+    try:
+        chat.save_config(
+            ctx.session,
+            provider=provider,
+            model=model,
+            base_url=base_url,
+            key=key,
+            enabled=f.checkbox(enabled),
+            forget_key=f.checkbox(forget_key),
+        )
+    except chat.ConfigError as exc:
+        ctx.session.rollback()
+        context = _context(request, ctx)
+        context["panel_errors"] = [str(exc)]
+        return render(
+            request=request, ctx=ctx, name="settings/assistant.html",
+            context=context, status_code=400,
+        )
+    ctx.session.commit()
+    return RedirectResponse("/settings/assistant#use-in-zakvaska", status_code=303)
+
+
+@router.post("/panel/check", response_class=HTMLResponse)
+def assistant_panel_check(request: Request, ctx: Ctx) -> HTMLResponse:
+    """One small request with the saved settings, to see that they work.
+
+    Works with the switch off, so it can be tried first. Answers the line
+    that says how it went.
+    """
+    cfg = chat.config(ctx.session)
+    missing = cfg.missing
+    if missing:
+        outcome = {"ok": False, "message": missing}
+    else:
+        try:
+            said = chat.check(cfg)
+        except providers.ProviderError as exc:
+            outcome = {"ok": False, "message": str(exc)}
+        else:
+            outcome = {"ok": True, "message": f"It works. {cfg.model_or_default} said: {said}"}
+    if request.headers.get("HX-Request"):
+        return render(
+            request=request, ctx=ctx, name="settings/assistant_check.html",
+            context={"panel_check": outcome},
+        )
+    context = _context(request, ctx)
+    context["panel_check"] = outcome
+    return render(request=request, ctx=ctx, name="settings/assistant.html", context=context)
 
 
 @router.get("/status", response_class=HTMLResponse)

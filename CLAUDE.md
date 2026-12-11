@@ -122,7 +122,7 @@ Two install paths, both built by `.github/workflows/release.yml` on a `v*.*.*` t
   name (`is-desktop` on `<html>`), used only to hide the browser-notification offer.
   A link the window should save (an export) needs nothing special; a link that
   leaves `127.0.0.1` opens in the real browser.
-- **The server never calls out**, with four exceptions: the ntfy phone push
+- **The server never calls out**, with five exceptions: the ntfy phone push
   (`app/services/push.py`) and the proofing box's heater plug, which is on the LAN
   and never the internet (`app/services/shelly.py`), each of which the baker
   switches on; and a barcode lookup (`app/services/barcode_lookup.py`), made only
@@ -130,8 +130,12 @@ Two install paths, both built by `.github/workflows/release.yml` on a `v*.*.*` t
   number, and switched off on the Supplies page (`barcode_lookup`); and a gift
   sticker's loaf photo (`app/services/gift_photo.py`), off by default
   (`gift_photos`), sent to api.netlify.com only when the baker presses "Write
-  gift sticker" on a bake with a photo, smaller and without its EXIF. The update
-  check is the browser asking GitHub, on a button press. Keep it that way.
+  gift sticker" on a bake with a photo, smaller and without its EXIF; and the
+  assistant panel (`app/services/assistant/providers.py`), off by default
+  (`assistant_enabled`), which sends what the baker asks and what the tools
+  answer to the model provider the baker picked, with the baker's own key,
+  only when the baker asks in the panel. The update check is the browser
+  asking GitHub, on a button press. Keep it that way.
 - **The heater plug** (a Shelly Plug, switched by `app/services/heater.py` from the
   scheduler tick) is off by default and must never block or break anything: plain
   `urllib` with a 3 s timeout, every failure caught and kept as `last_error`. The
@@ -450,6 +454,32 @@ to it. Things to hold to:
   (`zakvaska.mcpb`) is built on request by `services/assistant/bundle.py`
   from `app/mcpb/server/bridge.js`, a dependency-free Node relay that keeps
   nothing; `scripts/build_mcpb.py` writes the same file for each release.
+
+**The assistant panel** (1.18.0): a drawer on home and a bake's page,
+counter mode included, where the baker chats with a model they bring a key
+for (Settings → AI assistant → Use in Zakvaska). Things to hold to:
+- **One loop, four formats.** `services/assistant/chat.py` runs the loop
+  over the same registry as `/mcp` (`tools.call`), at most `MAX_ROUNDS`
+  model calls a reply. `providers.py` speaks each provider's own tool
+  format: Anthropic Messages, OpenAI Responses (stateless, reasoning
+  carried back encrypted), Gemini `generateContent`, and Chat Completions
+  for OpenRouter, Ollama and LM Studio. Plain urllib, one `http_post` that
+  tests replace; nothing in the suite reaches a provider.
+- **The wire is append-only.** What a provider answered goes back to it
+  word for word (`AssistantChat.wire_json`): thinking blocks, reasoning
+  items and thought signatures depend on it. The system prompt is fixed for
+  a conversation; the time rides on each message. A change of provider or
+  model rebuilds the wire from what the panel shows.
+- **Undo is the baker's, not a tool.** Each write is an `AssistantMessage`
+  line; `services/assistant/undo.py` takes back a feed (and the schedule it
+  moved), a jar note, or a step's start, finish, note or peak, only while
+  nothing has been done on top of it. The MCP tools still cannot delete.
+- **The key** (`assistant_key`) is a `SECRET_SETTINGS` key: never rendered
+  beyond its last four characters, never exported, and taken out of any
+  traceback that is logged (`chat._log_fault`).
+- A reply runs on a background thread with its own session; the panel
+  polls `/assistant/chat/{id}/log` while `busy_since` is set. Tests run it
+  in line (`chat.spawn`, replaced in `tests/conftest.py`).
 
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with

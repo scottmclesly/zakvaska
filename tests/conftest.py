@@ -86,6 +86,26 @@ def _no_barcode_lookups(monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _no_model_providers(monkeypatch):
+    """No test asks a model provider anything, and a reply is worked out
+    in line rather than on a thread. tests/test_assistant_panel.py puts
+    scripted providers in place of the network."""
+    from app.db import get_sessionmaker as sessions
+    from app.services.assistant import chat, providers
+
+    def unreachable(url, headers, body, timeout):
+        raise providers.ProviderError("the suite does not reach the network", "network")
+
+    def inline(chat_id):
+        with sessions()() as s:
+            chat.reply(s, chat_id)
+
+    monkeypatch.setattr(providers, "http_post", unreachable)
+    monkeypatch.setattr(chat, "spawn", inline)
+    yield
+
+
 @pytest.fixture
 def data_dir() -> Path:
     return _TMP_DATA_DIR

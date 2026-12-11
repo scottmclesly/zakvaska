@@ -794,3 +794,59 @@ document.addEventListener("click", function (event) {
     selectIt();
   }
 });
+
+// The assistant panel (partials/assistant/). The Ask button opens a drawer
+// from the right; its conversation is fetched the first time it opens.
+// Escape closes the drawer before it leaves counter mode, so it is caught
+// first. The conversation keeps itself scrolled to its newest line.
+(function () {
+  var root = document.documentElement;
+
+  function drawer() { return document.getElementById("assistant-drawer"); }
+
+  function bottom() {
+    var log = document.getElementById("assistant-log");
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+
+  function open(on) {
+    var found = drawer();
+    if (!found) return;
+    found.hidden = !on;
+    root.classList.toggle("assistant-open", on);
+    document.querySelectorAll("[data-assistant-open]").forEach(function (button) {
+      button.setAttribute("aria-expanded", on ? "true" : "false");
+    });
+    if (on) {
+      document.body.dispatchEvent(new CustomEvent("assistant-open"));
+      bottom();
+      var box = document.getElementById("assistant-text");
+      if (box) box.focus();
+    }
+  }
+
+  document.addEventListener("click", function (event) {
+    if (event.target.closest("[data-assistant-open]")) open(true);
+    else if (event.target.closest("[data-assistant-close]")) open(false);
+  });
+  window.addEventListener("keydown", function (event) {
+    var found = drawer();
+    if (event.key === "Escape" && found && !found.hidden) {
+      open(false);
+      event.stopImmediatePropagation();
+    }
+    // Enter sends, Shift+Enter is a new line.
+    if (event.key === "Enter" && !event.shiftKey && event.target.id === "assistant-text") {
+      event.preventDefault();
+      var form = event.target.form;
+      if (form && event.target.value.trim()) form.requestSubmit();
+    }
+  }, true);
+  document.addEventListener("htmx:afterSwap", function (event) {
+    if (event.target.closest && event.target.closest(".assistant-drawer")) {
+      bottom();
+      var box = document.getElementById("assistant-text");
+      if (box && document.activeElement === document.body) box.focus();
+    }
+  });
+})();

@@ -4746,3 +4746,76 @@ table.steps tr.is-clash td {
   margin-right: var(--s-1);
 }
 .assistant-dot.is-live { background: var(--ok); }
+
+/* --- The assistant panel (partials/assistant/) ------------------------------
+   An Ask button in the corner and a drawer from the right. Both sit above
+   counter mode (z-index 50), so the panel can be opened at the bench. */
+.assistant-fab {
+  position: fixed;
+  right: max(var(--s-4), env(safe-area-inset-right));
+  bottom: max(var(--s-4), env(safe-area-inset-bottom));
+  z-index: 60;
+  padding: var(--s-2) var(--s-4);
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.18);
+  cursor: pointer;
+}
+.assistant-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 61;
+  width: min(28rem, 100vw);
+  background: var(--paper);
+  color: var(--ink);
+  border-left: 1px solid var(--line);
+  box-shadow: -4px 0 18px rgb(0 0 0 / 0.14);
+}
+.assistant-drawer[hidden] { display: none; }
+.assistant-drawer-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding:
+    max(var(--s-4), env(safe-area-inset-top)) var(--s-4)
+    max(var(--s-4), env(safe-area-inset-bottom));
+  gap: var(--s-3);
+  text-align: left;
+}
+.assistant-head { display: flex; justify-content: space-between; gap: var(--s-3); align-items: flex-start; }
+.assistant-head p { margin: 0; }
+.assistant-title { margin: 0; font-size: 1.15rem; }
+.assistant-head-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; justify-content: flex-end; }
+.assistant-log {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.assistant-msg { margin: 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-md); max-width: 92%; }
+.assistant-msg p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-user { align-self: flex-end; background: var(--card); border: 1px solid var(--line); }
+.assistant-assistant, .assistant-nudge { align-self: flex-start; background: var(--card); }
+.assistant-nudge { border-left: 3px solid var(--accent); }
+.assistant-error { align-self: stretch; background: var(--danger-bg); color: var(--ink); }
+.assistant-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-3);
+  border-left: 3px solid var(--ok);
+  font-size: 0.92em;
+  color: var(--ink-soft);
+}
+.assistant-action.is-undone { border-left-color: var(--line); text-decoration: line-through; }
+.assistant-ask { display: flex; gap: var(--s-2); align-items: flex-end; }
+.assistant-ask textarea { flex: 1; resize: vertical; min-height: 3rem; }
+.assistant-open .assistant-fab { display: none; }

@@ -7,6 +7,37 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.18.0] - 2026-12-11
+
+Chat with an assistant inside Zakvaska, with your own key.
+
+### Added
+
+- **The assistant panel.** Settings → AI assistant → **Use in Zakvaska**:
+  pick Anthropic, OpenAI, Google Gemini or an OpenAI-compatible server
+  (OpenRouter, or Ollama and LM Studio on this computer), paste your key,
+  pick a model and switch it on. **Check it** sends one tiny request to
+  show the key and model work. An **Ask** button then opens a drawer on the
+  home page and on a bake's page, counter mode included, with one
+  conversation for each bake and one general one.
+- **Undo for what it wrote.** Each thing the panel's assistant writes shows
+  as one line ("Logged a feed for Old Rye at 19:32"). A feed, a note on a
+  jar, or a bake step it started, finished, noted on or answered the peak
+  for can be taken back with **Undo** while nothing has been done on top of
+  it. Everything it writes is marked "by assistant", as before.
+- **Clear errors**: a refused key, too many requests, an account out of
+  credit, an unknown model or address, or no network, each said plainly in
+  the panel.
+- This month's requests and tokens on the settings card.
+
+### Privacy
+
+- Off until you switch it on. While it is on, what you type in the panel and
+  what the notebook's tools answer for it go to the provider you picked, and
+  nothing else. The key stays on this computer: the page only ever shows its
+  last four characters, it is never logged, and it is never put in a backup
+  export.
+
 ## [1.17.0] - 2026-12-10
 
 Claude, or any AI assistant that speaks MCP, can read the notebook and log

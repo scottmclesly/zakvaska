@@ -1,0 +1,14 @@
+{#- The assistant panel's Ask button and drawer (routes/assistant_panel.py).
+    Fetched by partials/assistant/mount.html; empty while the panel is off.
+    It sits above counter mode, so it can be opened at the bench too. -#}
+{% if panel.ready %}
+<button class="assistant-fab" type="button" data-assistant-open aria-controls="assistant-drawer"
+        aria-expanded="false">Ask</button>
+<aside class="assistant-drawer" id="assistant-drawer" aria-label="Assistant" hidden>
+  <div class="assistant-drawer-inner"
+       hx-get="/assistant/chat{% if bake_id %}?bake_id={{ bake_id }}{% endif %}"
+       hx-trigger="assistant-open from:body once" hx-swap="innerHTML">
+    <p class="muted small">Opening…</p>
+  </div>
+</aside>
+{% endif %}
