@@ -15,6 +15,7 @@ from app.logging_config import setup_logging
 from app.routes import (
     about,
     alerts,
+    assistant,
     backup,
     bakes,
     box,
@@ -92,6 +93,7 @@ def create_app() -> FastAPI:
     app.include_router(backup.router)
     app.include_router(about.router)
     app.include_router(settings.router)
+    app.include_router(assistant.router)
     app.include_router(hints.router)
     app.include_router(demo.router)
     app.include_router(devices.router)

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{#- Settings → AI assistant: how to connect Claude, or any assistant that
+    speaks MCP, to this notebook, and whether one has. The endpoint is
+    app/routes/mcp.py; the wording of the tips is in app/data/hints.py.
+    Reached only on this computer (app/lan.py, LOCAL_ONLY). -#}
+{% block content %}
+{% with tab = "assistant" %}{% include "partials/settings_tabs.html" %}{% endwith %}
+<div class="tab-narrow assistant-page">
+  <p class="tab-sub muted">
+    An AI assistant can read this notebook and log for you: what is due, your jars, recipes and
+    bakes; a feeding, a bake's steps, a note. It talks to Zakvaska at
+    <code>{{ url }}</code>, on this computer only{% if needs_token %} and with the token below{% endif %},
+    and it cannot delete or archive anything.
+  </p>
+
+  {% with hint_list = hints.at(["assistant"]), hints_open = true %}{% include "partials/hints.html" %}{% endwith %}
+
+  {% include "settings/assistant_status.html" %}
+
+  <section class="card stack" id="claude-desktop">
+    <h2>Claude Desktop</h2>
+    <p>Add Zakvaska as an extension: download it, then open the file and Claude asks to install it.</p>
+    <div><a class="btn" href="/settings/assistant/zakvaska.mcpb" download>Add to Claude</a></div>
+    <p class="muted small">Zakvaska must be running while you chat. The extension is set to port
+      {{ port }}{% if needs_token %}; paste the token below into its settings{% endif %}.</p>
+  </section>
+
+  <section class="card stack" id="claude-code">
+    <h2>Claude Code</h2>
+    <p>Run this once in a terminal:</p>
+    <pre class="snippet" id="snippet-claude-code"><code>{{ snippets.claude_code }}</code></pre>
+    <div><button class="btn btn-secondary btn-small" type="button" data-copy="snippet-claude-code">Copy</button></div>
+  </section>
+
+  <section class="card stack" id="other-clients">
+    <h2>Cursor, VS Code and others</h2>
+    <p>Any assistant that speaks MCP over HTTP can use the address above. For Cursor,
+      in <code>.cursor/mcp.json</code>:</p>
+    <pre class="snippet" id="snippet-cursor"><code>{{ snippets.cursor }}</code></pre>
+    <div><button class="btn btn-secondary btn-small" type="button" data-copy="snippet-cursor">Copy</button></div>
+    <p>For VS Code, in <code>.vscode/mcp.json</code>:</p>
+    <pre class="snippet" id="snippet-vscode"><code>{{ snippets.vscode }}</code></pre>
+    <div><button class="btn btn-secondary btn-small" type="button" data-copy="snippet-vscode">Copy</button></div>
+  </section>
+
+  <section class="card stack" id="chatgpt">
+    <h2>ChatGPT</h2>
+    <p class="muted">Not yet. ChatGPT reaches its connectors from the internet, over a public
+      <code>https</code> address, and this notebook never leaves your computer. A way to offer one
+      safely is planned for later.</p>
+  </section>
+
+  {% if needs_token %}
+  <section class="card stack" id="token">
+    <h2>Access token</h2>
+    <p>This notebook answers the whole network (<code>ZAKVASKA_HOST=0.0.0.0</code>, or Docker), so an
+      assistant must show this token. The snippets above already carry it.</p>
+    <pre class="snippet" id="snippet-token"><code>{{ token }}</code></pre>
+    <div class="row-actions">
+      <button class="btn btn-secondary btn-small" type="button" data-copy="snippet-token">Copy</button>
+      <form method="post" action="/settings/assistant/token"
+            onsubmit="return confirm('Make a new token? Every assistant given the old one will need the new one.')">
+        <button class="btn btn-secondary btn-small" type="submit">Make a new token</button>
+      </form>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

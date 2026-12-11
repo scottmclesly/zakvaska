@@ -26,6 +26,8 @@ datas = [
     (str(ROOT / "migrations"), "migrations"),
     (str(ROOT / "app" / "templates"), "app/templates"),
     (str(ROOT / "app" / "static"), "app/static"),
+    # The Claude Desktop extension's relay, zipped up on request.
+    (str(ROOT / "app" / "mcpb"), "app/mcpb"),
 ]
 binaries = []
 hiddenimports = []

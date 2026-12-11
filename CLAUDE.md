@@ -444,6 +444,12 @@ to it. Things to hold to:
   `tests/test_mcp.py` runs the SDK's own client through both.
 - The last client's name and time are `mcp_last_client`/`mcp_last_seen`,
   written at most once a minute.
+- **Settings → AI assistant** (`app/routes/assistant.py`) gives out the
+  address the page was opened on (the desktop app may not be on 8420), and
+  its tips are hints (place `assistant`). The Claude Desktop extension
+  (`zakvaska.mcpb`) is built on request by `services/assistant/bundle.py`
+  from `app/mcpb/server/bridge.js`, a dependency-free Node relay that keeps
+  nothing; `scripts/build_mcpb.py` writes the same file for each release.
 
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with

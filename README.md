@@ -204,6 +204,15 @@ you do not trust.
 the whole network at `http://<address>:8420`, as you chose, and pairing is
 not used.
 
+## Use it from an AI assistant
+
+Claude (or any assistant that speaks MCP) can read the notebook and log for
+you from a chat: what is due, a feeding, a bake's steps, a note. Open
+**Settings → AI assistant**: for Claude Desktop press **Add to Claude** and
+open the file it downloads; for Claude Code run the command shown there.
+It works on this computer only, cannot delete anything, and what it writes
+is marked "by assistant". See [docs/assistant.md](docs/assistant.md).
+
 ## First run
 
 An empty notebook offers a **demo**: two rye jars with a few days of feedings

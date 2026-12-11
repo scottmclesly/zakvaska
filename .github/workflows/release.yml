@@ -69,6 +69,15 @@ jobs:
           name: release-notes
           path: release-notes.md
 
+      # The Claude Desktop extension: a manifest and a Node relay, the same
+      # bundle the app serves on Settings → AI assistant.
+      - name: Claude Desktop extension
+        run: python scripts/build_mcpb.py --out mcpb/zakvaska.mcpb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcpb
+          path: mcpb/zakvaska.mcpb
+
   # The nodes' firmware, built once here and carried inside the desktop app
   # and the Docker image as app/firmware_bundle/ (it is not in git). If this
   # job fails the release stops, as it does for any other job: a release
@@ -296,10 +305,14 @@ jobs:
         with:
           name: release-notes
           path: artifacts/release-notes
+      - uses: actions/download-artifact@v4
+        with:
+          name: mcpb
+          path: artifacts/mcpb
       - name: Gather the files
         run: |
           mkdir release
-          find artifacts -type f \( -name '*.dmg' -o -name '*.exe' \) -exec cp {} release/ \;
+          find artifacts -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.mcpb' \) -exec cp {} release/ \;
           cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Create the release
         env:

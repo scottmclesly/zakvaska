@@ -763,3 +763,34 @@ document.addEventListener("input", (event) => {
   }
   ask();
 })();
+
+// --- Copy buttons -----------------------------------------------------------
+// A button with data-copy="<id>" copies that element's text: the snippets on
+// Settings → AI assistant. The page is served from 127.0.0.1, which counts
+// as secure, so the clipboard is there; if it is not, the text is selected
+// for the baker to copy by hand.
+document.addEventListener("click", function (event) {
+  var button = event.target.closest("[data-copy]");
+  if (!button) return;
+  var source = document.getElementById(button.getAttribute("data-copy"));
+  if (!source) return;
+  var text = source.textContent;
+  var said = button.textContent;
+  function done(word) {
+    button.textContent = word;
+    setTimeout(function () { button.textContent = said; }, 1500);
+  }
+  function selectIt() {
+    var range = document.createRange();
+    range.selectNodeContents(source);
+    var picked = window.getSelection();
+    picked.removeAllRanges();
+    picked.addRange(range);
+    done("Selected: copy it");
+  }
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(function () { done("Copied"); }, selectIt);
+  } else {
+    selectIt();
+  }
+});

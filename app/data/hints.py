@@ -70,6 +70,8 @@ PLACES = {
     "machine_load": "Loading the bread maker and choosing its program.",
     "machine_knead": "The bread maker kneading.",
     "machine_program": "The bread maker running its program through.",
+    # Settings → AI assistant.
+    "assistant": "The page for connecting an AI assistant.",
 }
 
 POT = ("dutch_oven",)
@@ -765,5 +767,26 @@ HINTS: tuple[Hint, ...] = (
             "an hour and the crust steams soft."
         ),
         methods=MACHINE,
+    ),
+    # --- Settings → AI assistant --------------------------------------
+    Hint(
+        id="assistant-marks",
+        place="assistant",
+        text=(
+            "Whatever an assistant writes is marked \"by assistant\" on the "
+            "timeline and the bake sheet, so its entries never pass for yours."
+        ),
+        more=(
+            "It can log a feeding, start and finish steps and add notes. It "
+            "cannot delete or archive anything: that stays on these pages."
+        ),
+    ),
+    Hint(
+        id="assistant-new-chat",
+        place="assistant",
+        text=(
+            "Once it is connected, start a new chat: one that was already "
+            "open does not see Zakvaska's tools."
+        ),
     ),
 )
