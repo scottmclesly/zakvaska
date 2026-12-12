@@ -21,6 +21,9 @@ const char* name();  // "i2c" or "uart"
 void begin();
 // Before the first command, and after the reader stopped answering.
 void wake();
+// After the reader has not answered for a while: the link itself started
+// over (the I2C controller, or the UART), not only the reader woken.
+void reset();
 bool send(const pn532::Bytes& frame);
 // A whole frame, if one is waiting: copied to `out` (at most `want` bytes),
 // its length returned; 0 when none is waiting yet.

@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "ndef.h"
+#include "ota.h"
 #include "out.h"
 #include "pins.h"
 #include "pn532.h"
@@ -28,6 +29,11 @@ Stage stage = Stage::Idle;
 uint32_t deadline = 0, next_at = 0, last_tag_line = 0;
 uint8_t failures = 0;
 bool ready = false, said_absent = false;
+// A reader that answered once this boot and then stopped: how many times it
+// has been tried again since, and when the node restarts for it (0: not).
+bool ever_ready = false;
+uint8_t lost_runs = 0;
+uint32_t restart_at = 0;
 pn532::PresenceSet presence;
 pn532::Tag round_tags[pn532::PresenceSet::SLOTS];  // what this round has found so far
 int round_n = 0;
@@ -108,6 +114,17 @@ void lost(uint32_t now) {
     failures = 0;
     step = Step::Firmware;
     next_at = now + NFC_RETRY_MS;
+    pn532link::reset();  // the link started over, not only the reader woken
+    // The reader answered earlier and has not since, whatever the link was
+    // told: restart the node, once. A reader that was never there (or is
+    // still hung after the restart) never answered this boot, so this does
+    // not loop. Not while an update or a sticker is under way, and not on
+    // an image that has yet to prove itself: a restart then is a rollback.
+    if (ever_ready && ++lost_runs >= NFC_RESTART_AFTER && !restart_at && !job.active && !ota::busy() &&
+        !ota::receiving() && !ota::pending()) {
+        say_state("restarting");
+        restart_at = now + NFC_RESTART_DELAY_MS;  // the line goes out first
+    }
 }
 
 // Every tag this round found, as one answer to the presence tracker.
@@ -176,6 +193,8 @@ void on_reply(const Bytes& data, uint32_t now) {
             char extra[24];
             snprintf(extra, sizeof extra, ",\"fw\":\"%u.%u\"", data[2], data[3]);
             ready = true;
+            ever_ready = true;
+            lost_runs = 0;
             said_absent = false;
             say_state("ready", extra);
             start(Step::Sam);
@@ -290,6 +309,7 @@ void sticker(const hostline::Sticker& s) {
 
 void loop(uint32_t now) {
     uint8_t buf[40];
+    if (restart_at && (int32_t)(now - restart_at) >= 0) ESP.restart();
     say_again(now);
     if (job.active && stage == Stage::Idle && (int32_t)(now - job.until) >= 0 &&
         step != Step::ReadCc && step != Step::WritePage && step != Step::Verify)

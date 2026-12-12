@@ -297,6 +297,39 @@ class TestEachLine:
         assert [e.grams for e in session.scalars(select(ScaleEvent))] == [7.0]
 
 
+class TestAnUpdateKeepsTheReadersBuild:
+    """A C6 with the I2C PN532 board runs its own build. An update must
+    never send it the UART build, which cannot see that reader."""
+
+    @pytest.fixture
+    def c6(self, bench, session, tmp_path):
+        bench.carry(fake_node.make_bundle(tmp_path, "0.6.1", chip="esp32c6"))
+        bench.carry(fake_node.make_bundle(tmp_path, "0.6.1", chip="esp32c6_i2c"))
+        board = FakeNode(chip="esp32c6", fw="0.6.0")
+        fake_node.pair(session, board)
+        return board
+
+    def test_an_i2c_reader_gets_the_i2c_build(self, client, session, c6):
+        c6.post(client, '{"type":"nfc","state":"ready","transport":"i2c"}')
+        assert nodes.request_update(session) == "wifi"
+        assert c6.post(client).json()["ota"]["url"] == "/api/nodes/firmware/esp32c6_i2c.bin"
+
+    def test_a_uart_reader_gets_the_plain_build(self, client, session, c6):
+        c6.post(client, '{"type":"nfc","state":"ready","transport":"uart"}')
+        nodes.request_update(session)
+        assert c6.post(client).json()["ota"]["url"] == "/api/nodes/firmware/esp32c6.bin"
+
+    def test_nothing_is_sent_before_the_node_says_which(self, client, session, c6):
+        c6.post(client)
+        with pytest.raises(nodes.NodeError, match="which tag reader"):
+            nodes.request_update(session)
+        assert nodes.panel(session).newer is None
+
+    def test_the_variant_is_served(self, client, session, c6):
+        c6.post(client, '{"type":"nfc","state":"absent","transport":"i2c"}')
+        assert nodes.panel(session).newer == "0.6.1"
+
+
 class TestAnUpdateOverWifi:
     @pytest.fixture
     def newer(self, bench, tmp_path):

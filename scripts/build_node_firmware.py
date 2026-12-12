@@ -50,6 +50,11 @@ NODES = {
         "esp32s3": "esp32s3",
         "esp32c5": "xiao_esp32c5",
         "esp32c6": "esp32c6",
+        # The same C6 with the I2C PN532 board in place of the Grove NFC.
+        # Not a chip esptool knows: a variant, picked over Wi-Fi for a node
+        # that says its reader is on I2C (nodes.firmware_chip), and never
+        # for a board on USB, whose chip-id is plain esp32c6.
+        "esp32c6_i2c": "esp32c6_i2c",
     },
     "box-node": {
         "esp32s3": "xiao_esp32s3",
@@ -160,7 +165,7 @@ def bundle_chip(node: str, chip: str, env: str, pio: Path, project: Path, out: P
     python = pio.parent / ("python.exe" if os.name == "nt" else "python")
     done = subprocess.run(
         [str(python if python.is_file() else sys.executable), "-m", "esptool",
-         "--chip", chip, "image-info", str(placed["bootloader.bin"][1])],
+         "--chip", chip.split("_", 1)[0], "image-info", str(placed["bootloader.bin"][1])],
         capture_output=True, text=True,
     )
     if done.returncode != 0:

@@ -209,7 +209,10 @@ case the token rule on the bridge's endpoints below is for.
 
 ### The bundle
 
-Each release carries, per chip, under `app/firmware_bundle/<node>/<chip>/`:
+Each release carries, per chip, under `app/firmware_bundle/<node>/<chip>/`
+(a chip may also have a variant, `<chip>_<transport>`, such as `esp32c6_i2c`
+for a C6 with the I2C PN532 board: an update over Wi-Fi picks it for a node
+whose `nfc` line says that transport, and offers nothing until it has said):
 `bootloader.bin`, `partitions.bin`, `boot_app0.bin`, `firmware.bin` and
 
     manifest.json
@@ -329,6 +332,7 @@ counter node's are refused while a guided feeding is in progress.
 Lines the node says, on the same route as the rest:
 
     {"type":"nfc","state":"ready","transport":"uart","fw":"1.6","ts":..}   the reader, on its transport
+    {"type":"nfc","state":"restarting","transport":"i2c","ts":..}          it answered, then stopped: the node restarts once (0.6.1)
     {"type":"i2c","device":"st25dv64","state":"present","found":["53","57"],"missing":[],"ts":..}
     {"type":"taptag","state":"written","url":"http://192.168.1.20:8421/tap","ts":..}   or same, failed, absent
     {"type":"leds","state":"ready","count":10,"ts":..}                     or none, failed

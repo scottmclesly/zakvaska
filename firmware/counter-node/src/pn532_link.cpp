@@ -27,6 +27,12 @@ void wake() {
     framer.clear();
 }
 
+void reset() {
+    port.end();
+    begin();
+    framer.clear();
+}
+
 bool send(const pn532::Bytes& frame) {
     framer.clear();
     return port.write(frame.data(), frame.size()) == frame.size();
@@ -57,6 +63,8 @@ const char* name() { return "i2c"; }
 void begin() {}  // the bus is started by src/bus.cpp
 
 void wake() { bus::recover(); }  // a stuck bus is why a reader stops answering
+
+void reset() { bus::reset(); }
 
 bool send(const pn532::Bytes& frame) {
     Wire.beginTransmission(pn532::I2C_ADDRESS);
