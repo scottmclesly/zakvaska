@@ -785,7 +785,7 @@ code {
 /* Every box you type in or pick from, wherever it sits. :where() keeps this
    at no specificity, so a place that needs a smaller or paler one says so
    in a single class and wins. */
-:where(.form, .inline-form, .snooze-custom, .shot-caption, .upload, .field)
+:where(.form, .inline-form, .snooze-custom, .shot-caption, .upload, .field, .assistant-ask)
   :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
          select, textarea) {
   font: inherit;
@@ -4757,7 +4757,7 @@ table.steps tr.is-clash td {
   z-index: 60;
   padding: var(--s-2) var(--s-4);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--accent);
   color: var(--accent-ink);
   font: inherit;
@@ -4783,15 +4783,24 @@ table.steps tr.is-clash td {
   flex-direction: column;
   height: 100%;
   padding:
-    max(var(--s-4), env(safe-area-inset-top)) var(--s-4)
-    max(var(--s-4), env(safe-area-inset-bottom));
-  gap: var(--s-3);
+    max(var(--s-3), env(safe-area-inset-top)) var(--s-3)
+    max(var(--s-3), env(safe-area-inset-bottom));
+  gap: var(--s-2);
   text-align: left;
 }
-.assistant-head { display: flex; justify-content: space-between; gap: var(--s-3); align-items: flex-start; }
-.assistant-head p { margin: 0; }
-.assistant-title { margin: 0; font-size: 1.15rem; }
-.assistant-head-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; justify-content: flex-end; }
+/* One row: who it is about on the left, cut short rather than wrapped,
+   then New conversation and the close button. */
+.assistant-head { display: flex; gap: var(--s-2); align-items: center; }
+.assistant-head-text { flex: 1; min-width: 0; }
+.assistant-title { margin: 0; font-size: var(--text-lg); line-height: var(--leading-tight); }
+.assistant-about {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.assistant-head .btn { flex: none; }
+.assistant-close { min-width: var(--tap-sm); padding: 0; font-size: var(--text-lg); }
 .assistant-log {
   flex: 1;
   overflow-y: auto;
@@ -4812,10 +4821,12 @@ table.steps tr.is-clash td {
   gap: var(--s-2);
   padding: var(--s-1) var(--s-3);
   border-left: 3px solid var(--ok);
-  font-size: 0.92em;
+  font-size: var(--text-sm);
   color: var(--ink-soft);
 }
 .assistant-action.is-undone { border-left-color: var(--line); text-decoration: line-through; }
 .assistant-ask { display: flex; gap: var(--s-2); align-items: flex-end; }
-.assistant-ask textarea { flex: 1; resize: vertical; min-height: 3rem; }
+/* The box is the app's own field (the controls rule above), one line
+   high, growing with what is typed, as a step's note does. */
+.assistant-ask textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 10lh; }
 .assistant-open .assistant-fab { display: none; }

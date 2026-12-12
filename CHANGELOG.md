@@ -7,6 +7,21 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.18.2] - 2026-12-12
+
+The assistant panel looks like the rest of the app and takes less room.
+
+### Fixed
+
+- **The box you type in uses the app's own font and size.** It was left to
+  the browser's default for a text box; it now gets the same rule as every
+  other field. It starts one line high and grows as you type.
+- **One header row.** "General · model (server)" stays on one line and is
+  cut short with "…" when the drawer is narrow (the whole line shows on
+  hover). Close is now a × beside New conversation.
+- **Less padding** around the drawer, and the panel's sizes are the
+  stylesheet's own: no sizes of its own any more.
+
 ## [1.18.1] - 2026-12-12
 
 The counter node gets its tag reader back by itself.

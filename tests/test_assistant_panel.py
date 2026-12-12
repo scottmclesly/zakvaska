@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import zipfile
+from pathlib import Path
 from datetime import timedelta
 
 import pytest
@@ -521,3 +522,35 @@ class TestRoutes:
         monkeypatch.setattr(providers, "http_post", Script((401, {"error": {"message": "no"}})))
         answer = client.post("/settings/assistant/panel/check", headers={"HX-Request": "true"}).text
         assert "refused the key" in answer
+
+
+class TestThePanelLooksLikeTheApp:
+    """The drawer uses the stylesheet's own sizes and its own field rule:
+    the ask box was once left to the browser's default textarea font."""
+
+    CSS = (Path(__file__).resolve().parents[1] / "app/static/css/app.css").read_text()
+
+    def section(self):
+        start = self.CSS.index("/* --- The assistant panel")
+        return self.CSS[start:self.CSS.index(".assistant-open .assistant-fab", start)]
+
+    def test_no_sizes_of_its_own(self):
+        import re
+
+        sizes = re.findall(r"font-size:\s*([^;]+);", self.section())
+        assert sizes and all(s.strip().startswith("var(--text-") for s in sizes), sizes
+        for prop, value in re.findall(r"\b(padding|gap|margin|border-radius):\s*([^;]+);", self.section()):
+            assert not re.search(r"\b\d+(\.\d+)?(rem|em|px)\b", value), (prop, value)
+
+    def test_the_ask_box_is_the_apps_field(self):
+        rule = self.CSS[self.CSS.index(":where(.form, .inline-form"):]
+        assert ".assistant-ask)" in rule[: rule.index("{")]
+
+    def test_one_header_row_with_an_x(self, client, session):
+        chat.save_config(session, provider="anthropic", model="", base_url="", key=KEY, enabled=True)
+        session.commit()
+        page = client.get("/assistant/chat").text
+        head = page[page.index('<header class="assistant-head">'):page.index("</header>")]
+        assert 'aria-label="Close"' in head and "&times;" in head and ">Close<" not in head
+        assert "New conversation" in head
+        assert 'class="muted assistant-about"' in head and "<br" not in head
