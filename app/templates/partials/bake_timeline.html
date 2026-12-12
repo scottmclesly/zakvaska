@@ -97,12 +97,18 @@
   {%- endif %}
 
   {%- for bar in timeline.bars %}
-  <g class="step-bar {% if bar.clashes %}is-clash{% endif %}
+  {#- Done steps sit where they really happened, a step under way runs to
+      now, and only what has not begun is at its planned time. A step done
+      in no time at all (skipped, or folded into the one before) is a thin
+      mark rather than the block its plan would have drawn. -#}
+  <g class="step-bar is-{{ bar.state }} {% if bar.is_moment %}is-moment{% endif %}
+            {% if bar.clashes %}is-clash{% endif %}
             {% if bar.hands_on %}is-handson{% endif %}">
     <rect x="{{ bar.x1 | round(2) }}" y="{{ bar.y | round(2) }}"
-          width="{{ bar.width | round(2) }}" height="{{ bar.height }}" rx="4">
-      <title>{{ bar.name }} — {{ bar.start | local_time }} to
-        {{ bar.end | local_time }}{% if bar.clashes %} (inside {{ bar.conflict_label }}){% endif %}</title>
+          width="{{ bar.width | round(2) }}" height="{{ bar.height }}"
+          rx="{{ 1.5 if bar.is_moment else 4 }}">
+      <title>{{ bar.name }} — {% if bar.is_moment %}at {{ bar.start | local_time }}, no time of its own{% else %}{{ bar.start | local_time }} to
+        {{ bar.end | local_time }}{% if bar.state == 'running' %} (under way){% endif %}{% endif %}{% if bar.clashes %} (inside {{ bar.conflict_label }}){% endif %}</title>
     </rect>
     {#- The name goes inside the bar when the bar is long enough to hold
         it, after the bar when there is room before the edge, and before it
@@ -114,8 +120,8 @@
     {%- if bar.width > text_w %}
     <text class="step-label is-inside" x="{{ (bar.x1 + 6) | round(2) }}"
           y="{{ text_y }}">{{ bar.name }}</text>
-    {%- elif bar.x2 + text_w < plot.right %}
-    <text class="step-label" x="{{ (bar.x2 + 6) | round(2) }}"
+    {%- elif bar.x1 + bar.width + text_w < plot.right %}
+    <text class="step-label" x="{{ (bar.x1 + bar.width + 6) | round(2) }}"
           y="{{ text_y }}">{{ bar.name }}</text>
     {%- else %}
     <text class="step-label" x="{{ (bar.x1 - 6) | round(2) }}" text-anchor="end"

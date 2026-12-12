@@ -165,7 +165,8 @@ def test_ticks_are_not_doubled_on_the_hour_that_does_not_exist():
 
 def test_a_feed_draws_a_curve_cut_into_readiness_bands():
     feed = ribbon.FeedMark(at=_at(1, 6), peak_h=5.0, ratio_label="1:1:1")
-    drawn = _draw([_series(feeds=(feed,))])
+    # Seen once the whole cycle is behind now, so all of it is solid.
+    drawn = _draw([_series(feeds=(feed,))], now=_at(1, 23))
 
     curve = drawn.rows[0].curves[0]
     bands = [segment.band for segment in curve.segments]
@@ -195,7 +196,7 @@ def test_the_curve_peaks_at_the_predicted_peak():
 
 def test_the_curve_starts_and_ends_on_the_baseline():
     feed = ribbon.FeedMark(at=_at(1, 6), peak_h=5.0)
-    row = _draw([_series(feeds=(feed,))]).rows[0]
+    row = _draw([_series(feeds=(feed,))], now=_at(1, 23)).rows[0]
     curve = row.curves[0]
     points = [point for one in curve.segments for point in one.points]
 
@@ -297,9 +298,50 @@ def test_the_latest_cycle_runs_its_full_course():
     """Nothing has ended it yet, so it is drawn all the way back down."""
     feed = ribbon.FeedMark(at=_at(1, 6), peak_h=5.0)
     row = _draw([_series(feeds=(feed,))]).rows[0]
-    points = [point for one in row.curves[0].segments for point in one.points]
+    curve = row.curves[0]
+    # Past now the rest of it is the forecast part, drawn dashed.
+    points = [
+        point
+        for one in (*curve.segments, *curve.ahead_segments)
+        for point in one.points
+    ]
 
     assert points[-1][1] == pytest.approx(row.bottom, abs=0.5)
+
+
+def test_a_real_rise_is_solid_only_up_to_now():
+    """Solid is what happened: the part of tonight's rise still to come is
+    the forecast, drawn dashed, and the two meet at now."""
+    feed = ribbon.FeedMark(at=_at(1, 6), peak_h=5.0)
+    drawn = _draw([_series(feeds=(feed,))], now=_at(1, 9))
+    curve = drawn.rows[0].curves[0]
+    now_x = drawn.now_x
+
+    solid = [x for one in curve.segments for x, _ in one.points]
+    ahead = [x for one in curve.ahead_segments for x, _ in one.points]
+    assert max(solid) == pytest.approx(now_x, abs=0.01)
+    assert min(ahead) == pytest.approx(now_x, abs=0.01)
+    assert max(ahead) > now_x + 10
+    # The soft fill is what happened too.
+    area_xs = [float(pair.split(",")[0]) for pair in curve.area.split()]
+    assert max(area_xs) <= now_x + 0.01
+
+
+def test_a_rise_that_ended_before_now_has_nothing_ahead():
+    feed = ribbon.FeedMark(at=_at(1, 6), peak_h=2.0)
+    curve = _draw([_series(feeds=(feed,))], now=_at(1, 12)).rows[0].curves[0]
+    assert curve.ahead_segments == ()
+
+
+def test_the_forecast_part_stops_at_the_next_planned_feed():
+    feed = ribbon.FeedMark(at=_at(1, 10), peak_h=8.0)
+    planned = ribbon.FeedMark(at=_at(1, 14), peak_h=8.0)
+    drawn = _draw(
+        [_series(feeds=(feed,), projected=(planned,))], now=_at(1, 11)
+    )
+    row = drawn.rows[0]
+    ahead = [x for one in row.curves[0].ahead_segments for x, _ in one.points]
+    assert max(ahead) <= min(_xs(row.projections[0])) + 0.01
 
 
 def _xs(curve):
@@ -524,7 +566,7 @@ def test_the_bands_drawn_are_the_bands_the_model_defines():
     """The ribbon must not keep its own copy of where the peak window is."""
     feed = ribbon.FeedMark(at=_at(1, 6), peak_h=10.0)
     curve = _draw(
-        [_series(feeds=(feed,))], start=_at(1), end=_at(2, 12)
+        [_series(feeds=(feed,))], start=_at(1), end=_at(2, 12), now=_at(2, 6)
     ).rows[0].curves[0]
 
     peak_segment = next(
@@ -632,3 +674,48 @@ def test_a_jar_never_fed_is_not_drawn_waiting():
     )
 
     assert drawn.rows[0].hungry_since is None
+
+
+# --- Labels kept clear of the now line ------------------------------------
+
+
+def test_the_ratio_sits_right_of_its_feed_when_there_is_room():
+    feed = ribbon.FeedMark(at=_at(1, 6), peak_h=5.0, ratio_label="1:5.4:5.4")
+    drawn = _draw([_series(feeds=(feed,))], now=_at(2, 12))
+    curve = drawn.rows[0].curves[0]
+
+    assert curve.ratio_anchor == "start"
+    assert curve.ratio_x == pytest.approx(curve.x + ribbon.RATIO_GAP)
+
+
+def test_the_ratio_moves_off_the_now_line():
+    """Fed forty minutes ago: printed to the right it ran under the red
+    line, which struck out its first figure."""
+    feed = ribbon.FeedMark(at=_at(1, 6), peak_h=5.0, ratio_label="1:5.4:5.4")
+    drawn = _draw([_series(feeds=(feed,))], now=_at(1, 6, 40))
+    curve = drawn.rows[0].curves[0]
+    width = len(feed.ratio_label) * ribbon.CHAR_W
+
+    if curve.ratio_anchor == "start":
+        x1, x2 = curve.ratio_x, curve.ratio_x + width
+    else:
+        x1, x2 = curve.ratio_x - width, curve.ratio_x
+    assert not (x1 - 1 < drawn.now_x < x2 + 1)
+
+
+def test_the_ratio_keeps_off_a_planned_feeds_ring():
+    feed = ribbon.FeedMark(at=_at(1, 6), peak_h=5.0, ratio_label="1:5.4:5.4")
+    plan = ribbon.PlannedMark(at=_at(1, 7, 30), index=1)
+    drawn = _draw(
+        [_series(feeds=(feed,), planned=(plan,))], now=_at(2, 12)
+    )
+    row = drawn.rows[0]
+    curve = row.curves[0]
+    ring = row.planned[0].x
+    width = len(feed.ratio_label) * ribbon.CHAR_W
+
+    if curve.ratio_anchor == "start":
+        x1, x2 = curve.ratio_x, curve.ratio_x + width
+    else:
+        x1, x2 = curve.ratio_x - width, curve.ratio_x
+    assert not (x1 - 4 < ring < x2 + 4)

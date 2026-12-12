@@ -151,3 +151,22 @@ def test_three_jars_and_the_empty_slot_fit_without_scrolling(base_url, browser, 
             assert scroll <= client, f"at {width}px the shelf scrolls: {scroll} in {client}"
     finally:
         context.close()
+
+
+def test_the_enlarge_button_stays_beside_the_title_on_a_phone(base_url, browser, notebook):
+    """On a jar's page "This jar's cycle" is long enough that, left in the
+    flex row, the button wrapped to a line of its own under the title."""
+    context = browser.new_context(viewport={"width": 375, "height": 812})
+    page = context.new_page()
+    try:
+        page.goto(base_url + "/jars/1", wait_until="networkidle")
+        title, button = page.evaluate(
+            "(() => { const h = document.querySelector('[data-chart] .chart-head');"
+            " const t = h.querySelector('.section-title').getBoundingClientRect();"
+            " const b = h.querySelector('.chart-zoom').getBoundingClientRect();"
+            " return [[t.top, t.bottom, t.right], [b.top, b.bottom, b.left]]; })()"
+        )
+        assert button[0] < title[1], "the button dropped below the title"
+        assert button[2] >= title[2], "the button sits over the title"
+    finally:
+        context.close()

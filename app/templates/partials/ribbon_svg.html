@@ -13,6 +13,11 @@
 <div class="chart-fit">
 {%- for ribbon in (ribbon.sizes or (ribbon,)) %}
 {%- set plot = ribbon.plot %}
+{#- The now flag's place on the axis, worked out first so that the hour
+    labels can stand clear of it: a label half under the flag left a stray
+    "15:0" or "1" showing beside the time. -#}
+{%- set flag_w = 46 %}
+{%- set flag_x = [[ribbon.now_x - flag_w / 2, plot.x] | max, plot.right - flag_w] | min %}
 <svg class="ribbon fit fit-{{ ribbon.width | int }}" viewBox="{{ ribbon.viewbox }}" role="img"
      aria-label="Feeding ribbon for
        {%- for row in ribbon.rows %} {{ row.name }}{% if not loop.last %},{% endif %}{% endfor %}:
@@ -42,7 +47,8 @@
           y="{{ plot.y - 6 }}" text-anchor="start">{{ tick.day_label }}</text>
     {%- endif %}
     {#- Labels at the very edges would hang off the picture. -#}
-    {%- if tick.x > plot.x + 18 and tick.x < plot.right - 18 %}
+    {%- if tick.x > plot.x + 18 and tick.x < plot.right - 18
+          and (tick.x < flag_x - 17 or tick.x > flag_x + flag_w + 17) %}
     <text class="ribbon-xlabel" x="{{ tick.x | round(2) }}"
           y="{{ ribbon.axis_y + 17 }}" text-anchor="middle">{{ tick.label }}</text>
     {%- endif %}
@@ -57,27 +63,6 @@
 
   {%- for row in ribbon.rows %}
   <g class="ribbon-row slot-{{ row.slot }} {% if row.is_control %}is-control{% endif %}">
-    {#- The jar's lid colour, so a row can be matched to the jar on the
-        shelf without reading the name. -#}
-    {%- if row.cap_color %}
-    {#- A jar the colour of its lid: lid solid, glass tinted with it. -#}
-    <g class="ribbon-cap" style="--cap: {{ row.cap_color }}"
-       transform="translate({{ plot.x }} {{ row.label_y - 11.5 }})">
-      <rect class="ribbon-cap-lid" x="2.2" y="0" width="5.6" height="2.6" rx="0.9"/>
-      <path class="ribbon-cap-glass"
-            d="M3 2.6 v0.9 q-2.5 1 -2.5 3.2 v4.3 q0 1.5 1.5 1.5 h6 q1.5 0 1.5 -1.5 v-4.3 q0 -2.2 -2.5 -3.2 v-0.9 z"/>
-    </g>
-    {%- endif %}
-    <text class="ribbon-name" x="{{ plot.x + (14 if row.cap_color else 0) }}"
-          y="{{ row.label_y }}">
-      {{ row.name }}{% if row.is_control %} · control{% endif -%}
-      {#- Whether the curve is the model's guess or this jar's own habit is
-          said on the jar's page; here it was one word too many on every row,
-          so it is a tooltip. -#}
-      {%- if row.is_estimate %}<title>The curve is the model's guess until this jar has three recorded peaks</title>{% endif %}
-      {%- if row.note %} <tspan class="ribbon-note">· {{ row.note }}</tspan>{% endif %}
-    </text>
-
     {#- The line the rise is measured from. -#}
     <line class="ribbon-baseline" x1="{{ plot.x }}" y1="{{ row.bottom }}"
           x2="{{ plot.right }}" y2="{{ row.bottom }}"/>
@@ -112,6 +97,19 @@
       </polyline>
       {%- endif %}
       {%- endfor %}
+      {#- The rest of this rise, past now: a forecast, so dashed. -#}
+      {%- if curve.ahead_segments %}
+      <g class="ribbon-curve is-projected">
+        {%- for segment in curve.ahead_segments %}
+        {%- if segment.points | length > 1 %}
+        <polyline class="ribbon-path band-{{ segment.band_key }}"
+                  points="{{ segment.polyline }}">
+          <title>{{ segment.band.label }} (expected) — {{ segment.band.blurb }}</title>
+        </polyline>
+        {%- endif %}
+        {%- endfor %}
+      </g>
+      {%- endif %}
 
       {#- The feed that set this curve off, when it is inside the window;
           one before it would be drawn at the edge, on top of another. -#}
@@ -133,8 +131,11 @@
       </g>
       {%- endif %}
       {#- Under the baseline, where no curve is ever drawn over it. -#}
-      {%- if curve.fed_in_window and curve.feed.ratio_label and curve.x < plot.right - 60 %}
-      <text class="ribbon-ratio" x="{{ (curve.x + 7) | round(2) }}"
+      {#- Where `ribbon.place_ratio` found room: clear of the now line and
+          of the planned feeds' rings. -#}
+      {%- if curve.fed_in_window and curve.feed.ratio_label and curve.ratio_x is not none %}
+      <text class="ribbon-ratio" x="{{ curve.ratio_x | round(2) }}"
+            text-anchor="{{ curve.ratio_anchor }}"
             y="{{ row.bottom + 13 }}">{{ curve.feed.ratio_label }}</text>
       {%- endif %}
 
@@ -219,8 +220,6 @@
       time on the axis under it, on a flag that covers whatever tick label
       it lands on. "Where am I on this" is the first thing the chart has to
       answer. Just the time: the red line and the flag already say "now". -#}
-  {%- set flag_w = 46 %}
-  {%- set flag_x = [[ribbon.now_x - flag_w / 2, plot.x] | max, plot.right - flag_w] | min %}
   <g class="ribbon-now">
     <line x1="{{ ribbon.now_x | round(2) }}" y1="{{ plot.y - 3 }}"
           x2="{{ ribbon.now_x | round(2) }}" y2="{{ ribbon.axis_y + 5 }}"/>
@@ -231,6 +230,34 @@
           y="{{ ribbon.axis_y + 16.5 }}" text-anchor="middle">{{ ribbon.now | local_time }}</text>
     <title>Now, {{ ribbon.now | local_dt }}</title>
   </g>
+  {#- The jars' names last, over the now line on a halo of the card's own
+      colour: the line crossed straight through "Old Rye" when a jar had
+      been fed in the first hour of the window. -#}
+  {%- for row in ribbon.rows %}
+  <g class="ribbon-label slot-{{ row.slot }} {% if row.is_control %}is-control{% endif %}">
+    {#- The jar's lid colour, so a row can be matched to the jar on the
+        shelf without reading the name. -#}
+    {%- if row.cap_color %}
+    {#- A jar the colour of its lid: lid solid, glass tinted with it. -#}
+    <g class="ribbon-cap" style="--cap: {{ row.cap_color }}"
+       transform="translate({{ plot.x }} {{ row.label_y - 11.5 }})">
+      <rect class="ribbon-cap-lid" x="2.2" y="0" width="5.6" height="2.6" rx="0.9"/>
+      <path class="ribbon-cap-glass"
+            d="M3 2.6 v0.9 q-2.5 1 -2.5 3.2 v4.3 q0 1.5 1.5 1.5 h6 q1.5 0 1.5 -1.5 v-4.3 q0 -2.2 -2.5 -3.2 v-0.9 z"/>
+    </g>
+    {%- endif %}
+    <text class="ribbon-name" x="{{ plot.x + (14 if row.cap_color else 0) }}"
+          y="{{ row.label_y }}">
+      {{ row.name }}{% if row.is_control %} · control{% endif -%}
+      {#- Whether the curve is the model's guess or this jar's own habit is
+          said on the jar's page; here it was one word too many on every row,
+          so it is a tooltip. -#}
+      {%- if row.is_estimate %}<title>The curve is the model's guess until this jar has three recorded peaks</title>{% endif %}
+      {%- if row.note %} <tspan class="ribbon-note">· {{ row.note }}</tspan>{% endif %}
+    </text>
+
+  </g>
+  {%- endfor %}
 </svg>
 {%- endfor %}
 </div>

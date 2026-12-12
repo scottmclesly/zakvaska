@@ -372,6 +372,80 @@ class TestPlannedStepsReadBack:
         assert followalong.planned_steps(bake) == ()
 
 
+class TestTheDayDrawsWhatHappened:
+    """"The day" on a bake page: a finished step where it really happened,
+    one under way up to now, and the plan only for what has not begun.
+    Bake 12 drew a proof begun at 14:20 before a mix planned for 17:17."""
+
+    def _logs(self, bake):
+        return list(bake.stage_logs)
+
+    def test_a_finished_step_is_drawn_from_when_it_really_ran(self, session):
+        bake, _ = _started(session)
+        first = self._logs(bake)[0]
+        began = first.planned_start - timedelta(hours=3)
+        first.actual_start, first.actual_end = began, began + timedelta(hours=2)
+
+        drawn = followalong.drawn_steps(bake, now=began + timedelta(hours=5))
+
+        assert drawn[0].state == followalong.DONE
+        assert (drawn[0].start, drawn[0].end) == (
+            began, began + timedelta(hours=2)
+        )
+
+    def test_a_step_under_way_runs_to_now(self, session):
+        bake, _ = _started(session)
+        first = self._logs(bake)[0]
+        first.actual_start = first.planned_start
+        now = first.planned_start + timedelta(minutes=40)
+
+        drawn = followalong.drawn_steps(bake, now=now)
+
+        assert drawn[0].state == followalong.RUNNING
+        assert (drawn[0].start, drawn[0].end) == (first.planned_start, now)
+
+    def test_a_step_not_begun_keeps_its_planned_time(self, session):
+        bake, _ = _started(session)
+        logs = self._logs(bake)
+
+        drawn = followalong.drawn_steps(bake, now=logs[0].planned_start)
+
+        assert all(one.state == followalong.AHEAD for one in drawn)
+        assert [(one.start, one.end) for one in drawn] == [
+            (log.planned_start, log.planned_end or log.planned_start)
+            for log in logs
+        ]
+
+    def test_a_skipped_step_is_a_moment_not_its_planned_block(self, session):
+        bake, _ = _started(session)
+        log = self._logs(bake)[1]
+        at = log.planned_start - timedelta(hours=4)
+        log.actual_start = log.actual_end = at
+
+        drawn = followalong.drawn_steps(bake, now=at + timedelta(hours=1))
+
+        assert drawn[1].is_moment
+        assert drawn[1].start == drawn[1].end == at
+
+    def test_what_already_happened_warns_of_no_clash(self, session):
+        _sleep(session)
+        start = _at(16, 0)
+        bake, _ = _started(session, start=start)
+        for log in bake.stage_logs:
+            log.actual_start = log.planned_start
+            log.actual_end = log.planned_end or log.planned_start
+        intervals = busy_service.busy_intervals(
+            session, start - timedelta(days=1), start + timedelta(days=2),
+            __import__("zoneinfo").ZoneInfo(TZ),
+        )
+
+        drawn = followalong.drawn_steps(
+            bake, now=start + timedelta(days=1), busy=intervals
+        )
+
+        assert not any(one.clashes for one in drawn)
+
+
 # --- Moving what has not happened yet -----------------------------------
 
 

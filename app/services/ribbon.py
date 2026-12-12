@@ -201,6 +201,13 @@ class RiseCurve:
     #: planned feed, whose own projected rise takes over there. None when
     #: the curve runs its course, or was ended by a real feed.
     planned_cut: datetime | None = None
+    #: The part of a real feed's rise still ahead of now, drawn dashed like
+    #: a projection: solid is what happened, and this has not yet.
+    ahead_segments: tuple[CurveSegment, ...] = ()
+    #: Where the feed's ratio is printed under the baseline, and which way
+    #: it reads from there ("start" or "end"). None: no room for it.
+    ratio_x: float | None = None
+    ratio_anchor: str = "start"
 
     @property
     def has_shape(self) -> bool:
@@ -435,6 +442,46 @@ def _ticks(
     return tuple(found)
 
 
+#: About how wide one character of the ratio's type (`--text-xs`) runs, in
+#: chart units; the bake timeline goes by the same figure.
+CHAR_W = 6.4
+#: How close the ratio may come to a mark it must not touch: the now line,
+#: a planned feed's ring (radius 4) and its own feed's dot.
+RATIO_GAP = 7.0
+
+
+def place_ratio(
+    curve: RiseCurve, marks: Sequence[float], plot: PlotBox
+) -> tuple[float, str] | None:
+    """Where the feed's ratio goes under the baseline, clear of `marks`.
+
+    Right of the feed's dot first, which is where the eye looks; else left
+    of it; else just past the nearest mark to its right. None when there is
+    nowhere: then the dot's tooltip still says it.
+    """
+    label = curve.feed.ratio_label
+    if not label:
+        return None
+    width = len(label) * CHAR_W
+
+    def clear(x1: float, x2: float) -> bool:
+        if x1 < plot.x or x2 > plot.right:
+            return False
+        return all(not (x1 - RATIO_GAP < x < x2 + RATIO_GAP) for x in marks)
+
+    right = curve.x + RATIO_GAP
+    if clear(right, right + width):
+        return right, "start"
+    left = curve.x - RATIO_GAP
+    if clear(left - width, left):
+        return left, "end"
+    for mark in sorted(x for x in marks if x > curve.x):
+        after = mark + RATIO_GAP
+        if clear(after, after + width):
+            return after, "start"
+    return None
+
+
 def _curve_points(
     feed: FeedMark,
     *,
@@ -603,6 +650,7 @@ def _ribbon_at(
         fraction = (at - start).total_seconds() / seconds
         return plot.x + min(max(fraction, 0.0), 1.0) * plot.w
 
+    now_in = start <= now <= end
     rows: list[RibbonRow] = []
     for slot, one in enumerate(series, start=1):
         top = plot.y + (0 if overlay else row_h * (slot - 1))
@@ -610,10 +658,22 @@ def _ribbon_at(
         curve_top = top + label_h
         baseline = curve_top + curve_h
 
-        def lay(feed: FeedMark, cut: datetime | None = None) -> RiseCurve:
+        def lay(
+            feed: FeedMark, cut: datetime | None = None, *, real: bool = False
+        ) -> RiseCurve:
+            # A real feed's curve is solid only up to now; the rest of it is
+            # a forecast and is drawn as one ("solid is what happened").
+            solid_cut = cut
+            ahead: list[tuple[float, float, Band]] = []
+            if real and now < end:
+                solid_cut = now if cut is None else min(cut, now)
+                ahead = _curve_points(
+                    feed, start=max(start, now), end=end, x_for=x_for,
+                    baseline=baseline, height=curve_h, cut=cut,
+                )
             sampled = _curve_points(
                 feed, start=start, end=end, x_for=x_for,
-                baseline=baseline, height=curve_h, cut=cut,
+                baseline=baseline, height=curve_h, cut=solid_cut,
             )
             peak_at = feed.at + timedelta(hours=feed.peak_h)
             if cut is not None and peak_at > cut:
@@ -631,6 +691,7 @@ def _ribbon_at(
                 baseline=baseline,
                 fed_in_window=feed.at >= start,
                 planned_cut=cut,
+                ahead_segments=_segment(ahead) if len(ahead) > 1 else (),
             )
 
         # The rise still running hands over at the next planned feed, as a
@@ -655,7 +716,7 @@ def _ribbon_at(
                 return first_ahead
             return None
 
-        curves = [lay(feed, cut_for(feed)) for feed in one.feeds]
+        curves = [lay(feed, cut_for(feed), real=True) for feed in one.feeds]
         projections = tuple(
             lay(feed) for feed in one.projected if start <= feed.at < end
         )
@@ -712,6 +773,19 @@ def _ribbon_at(
                         since=since, until=following,
                     )
                 )
+
+        planned_xs = [
+            x_for(mark.at) for mark in one.planned if start <= mark.at <= end
+        ]
+        if now_in:
+            planned_xs.append(x_for(now))  # the now line is a mark to keep off
+        curves = [
+            replace(curve, **dict(zip(
+                ("ratio_x", "ratio_anchor"),
+                place_ratio(curve, planned_xs, plot) or (None, "start"),
+            )))
+            for curve in curves
+        ]
 
         rows.append(
             RibbonRow(
@@ -801,9 +875,16 @@ class StepBar:
     start: datetime
     end: datetime
     conflict_label: str | None = None
+    #: "done", "running" or "ahead" (`followalong.DONE` and the rest): what
+    #: happened, what is happening, what the plan still says.
+    state: str = "ahead"
+    #: Done and took no time: a skipped step, drawn as a thin mark.
+    is_moment: bool = False
 
     @property
     def width(self) -> float:
+        if self.is_moment:
+            return MOMENT_W
         return max(self.x2 - self.x1, 0.6)
 
     @property
@@ -863,6 +944,8 @@ class Timeline:
 #: stacking them keeps every name readable without a tooltip.
 BAR_H = 20.0
 BAR_GAP = 4.0
+#: How wide a step that took no time is drawn: a mark, not a block.
+MOMENT_W = 3.0
 #: The strip above the bars holding the jar's readiness curve.
 JAR_BAND_H = 40.0
 
@@ -955,6 +1038,8 @@ def _timeline_at(
                 conflict_label=(
                     step.conflict.label if step.conflict is not None else None
                 ),
+                state=getattr(step, "state", "ahead"),
+                is_moment=bool(getattr(step, "is_moment", False)),
             )
         )
 
