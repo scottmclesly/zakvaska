@@ -289,6 +289,31 @@ def newer_firmware(chip: str | None, fw: str | None, kind: str = COUNTER_NODE) -
         return None
 
 
+class ReaderUnknown(Exception):
+    """The node's chip has more than one build and it has not yet said
+    which reader it has."""
+
+
+def firmware_chip(kind: str, chip: str | None, transport: str | None) -> str | None:
+    """Which bundle a node takes: `chip`, or the variant of it built for the
+    reader it says it has (`esp32c6_i2c` for a C6 with the I2C board), so an
+    update never swaps an I2C reader's firmware for the UART one. Raises
+    ReaderUnknown when there is such a variant and the node has not said yet."""
+    if not chip:
+        return chip
+    try:
+        firmware = _firmware()
+    except ImportError:
+        return chip
+    variants = [c for c in firmware.chips(kind) if c.startswith(chip + "_")]
+    if not variants:
+        return chip
+    if not transport:
+        raise ReaderUnknown(chip)
+    wanted = f"{chip}_{transport}"
+    return wanted if wanted in variants else chip
+
+
 def bundle_for(kind: str, chip: str) -> Any | None:
     """The firmware this app carries for a node's chip, or None."""
     try:
@@ -742,7 +767,11 @@ def request_update(session: Session, kind: str = COUNTER_NODE) -> str:
     node = the_node(session, kind)
     live = registry.online(node.mac) if node is not None else None
     if node is not None and live is not None:
-        chip = live.chip or node.chip
+        try:
+            chip = firmware_chip(kind, live.chip or node.chip, live.transport)
+        except ReaderUnknown:
+            raise NodeError("The node has not said yet which tag reader it has. "
+                            "Try again in a minute.") from None
         bundle = newer_firmware(chip, live.fw or node.fw, kind)
         if bundle is None:
             raise NodeError("The node is already on the newest firmware this Zakvaska has.")
@@ -760,9 +789,16 @@ def request_update(session: Session, kind: str = COUNTER_NODE) -> str:
 def _update_usb(kind: str = COUNTER_NODE) -> str:
     port, link, hello = _find(may_flash=False, kind=kind)
     try:
-        chip, fw = hello.get("chip"), hello.get("fw")
-        bundle = newer_firmware(chip if isinstance(chip, str) else None,
-                                fw if isinstance(fw, str) else None, kind)
+        chip, fw, mac = hello.get("chip"), hello.get("fw"), hello.get("mac")
+        mac = node_lines.clean_mac(mac) if isinstance(mac, str) else None
+        heard = registry.get(mac) if mac else None
+        try:
+            chip = firmware_chip(kind, chip if isinstance(chip, str) else None,
+                                 heard.transport if heard is not None else None)
+        except ReaderUnknown:
+            return ("Not updated: this board has more than one build and has not said "
+                    "which tag reader it has. Update it over Wi-Fi instead.")
+        bundle = newer_firmware(chip, fw if isinstance(fw, str) else None, kind)
         if bundle is None:
             return f"Already on the newest firmware ({fw})." if fw else "Nothing newer to send."
         if kind == COUNTER_NODE and node_lines.feeding_in_progress():
@@ -918,6 +954,10 @@ def panel(session: Session) -> Panel:
     live = registry.online(node.mac) if node is not None and node.paired else None
     fw = (live.fw if live else None) or (node.fw if node else None)
     chip = (live.chip if live else None) or (node.chip if node else None)
+    try:
+        chip = firmware_chip(COUNTER_NODE, chip, live.transport if live else None)
+    except ReaderUnknown:
+        chip = None  # nothing offered until the node says
     bundle = newer_firmware(chip, fw)
     by_name, by_number = server_urls()
     current = job()

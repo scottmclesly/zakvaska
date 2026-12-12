@@ -102,6 +102,13 @@ bool recover() {
     return true;
 }
 
+void reset() {
+    Wire.end();
+    say_recovery(unstick());
+    start();
+    check();
+}
+
 void loop(uint32_t) {
 #if HAS_TAP_TAG
     static bool was_wifi = false;

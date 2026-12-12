@@ -7,6 +7,23 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.18.1] - 2026-12-12
+
+The counter node gets its tag reader back by itself.
+
+### Fixed
+
+- **A tag reader that locks up comes back without unplugging.** Counter
+  node firmware 0.6.1 starts the reader's link over each time it retries,
+  and if the reader answered earlier and then stopped, the node restarts
+  itself once, about half a minute after it stopped. Not during an update or
+  a sticker write. If the reader still does not answer after that, the page
+  still says to unplug the node.
+- **An update keeps the reader's build.** A C6 counter node with the I2C
+  PN532 board is now sent the I2C build (`esp32c6_i2c`), never the UART one,
+  which cannot see that reader. Nothing is offered until the node has said
+  which reader it has.
+
 ## [1.18.0] - 2026-12-11
 
 Chat with an assistant inside Zakvaska, with your own key.

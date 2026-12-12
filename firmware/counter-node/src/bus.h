@@ -27,5 +27,9 @@
 namespace bus {
 void begin();
 bool recover();  // true if the bus was held and an attempt was made
+// The controller started over whatever the lines say: the C6's I2C driver
+// can be left refusing every transfer after a run of timeouts with both
+// lines high, which recover() does not touch. Clocks and a STOP go out too.
+void reset();
 void loop(uint32_t now_ms);
 }  // namespace bus
