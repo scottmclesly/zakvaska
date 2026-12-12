@@ -82,3 +82,42 @@ def test_no_block_pins_its_own_column_width_in_pixels():
     """A second hard-coded width is how the two drifted apart before."""
     pinned = re.findall(r"max-width:\s*(\d{4})px", BARE_CSS)
     assert pinned == [], f"hard-coded column widths left behind: {pinned}"
+
+
+# --- The stylesheet parses ---------------------------------------------
+
+
+def _stray_closers(css: str) -> list[int]:
+    """Line numbers of every `}` that closes nothing."""
+    stray, depth = [], 0
+    for number, line in enumerate(css.split("\n"), 1):
+        for char in line:
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth < 0:
+                    stray.append(number)
+                    depth = 0
+    return stray
+
+
+def test_every_brace_in_the_stylesheets_closes_something():
+    """A stray `}` is not an error to a browser: it becomes the start of the
+    next rule's selector, and that whole rule is dropped without a word.
+    One after the recipes' phone block once took `.jar-edit` with it, so the
+    jar page's pencil and its hidden "Edit this jar" caption were placed
+    against the page instead of the jar, and the caption pushed every jar
+    page about a hundred pixels wider than the window."""
+    for path in sorted(Path("app/static/css").glob("*.css")):
+        # Comments become blank lines, so the numbers still point at the file.
+        bare = re.sub(
+            r"/\*.*?\*/", lambda m: "\n" * m.group().count("\n"), path.read_text(), flags=re.S
+        )
+        assert _stray_closers(bare) == [], f"{path}: stray '}}' on line(s) {_stray_closers(bare)}"
+        assert bare.count("{") == bare.count("}"), f"{path}: a block is never closed"
+
+
+def test_the_jar_is_what_its_pencil_and_caption_are_placed_against():
+    """Both are absolutely positioned; without this they hang off the page."""
+    assert "position: relative" in _block(".jar-edit")

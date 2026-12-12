@@ -7,6 +7,40 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.19.0] - 2026-12-12
+
+The charts show what really happened, and a late feed no longer brings the
+next fixed-time feed three hours later.
+
+### Changed
+
+- **A fixed-time feed too soon after a late one is skipped.** Fed at 16:20
+  after a couple of days unfed, a jar fixed at 19:30 is no longer asked for
+  another feed at 19:30 the same evening: a slot less than half a cycle after
+  a real feed (12 hours for a jar fed once a day, 6 for twice) is passed
+  over, and no alert is raised for it. The time stays fixed, so the next feed
+  is 19:30 tomorrow. The jar's page says "19:30 skipped: fed at 16:20". A
+  feed you moved yourself is never skipped.
+
+### Fixed
+
+- **"The day" on a bake's page draws the day as it went.** Finished steps
+  sit where they really happened, a step under way runs up to now, and only
+  steps not yet begun are at their planned times. A step that took no time
+  (a skipped bulk rise) is a thin mark, not a block the length of its plan.
+  Before, every step was drawn at its planned time, so a proof could appear
+  before the mix.
+- **A jar's rise is solid only up to now.** The part still to come is a
+  forecast and is drawn dashed, as the note under the chart says.
+- **Labels stay clear of the now line.** The hour hidden under the time
+  flag is left out instead of showing a cut-off "15:0"; a feed's ratio moves
+  off the now line and the planned-feed rings; the jars' names are drawn over
+  the line.
+- **The jar page fits the window.** A hidden "Edit this jar" caption made
+  every jar page about 107 px wider than the screen, and the home shelf
+  could scroll to show nothing at some laptop widths. On a phone the Enlarge
+  button stays beside a chart's title.
+
 ## [1.18.2] - 2026-12-12
 
 The assistant panel looks like the rest of the app and takes less room.

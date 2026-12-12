@@ -38,6 +38,13 @@ from app.services.timing import Band, Readiness
 #: this, the feed confirmation offers to shift the schedule instead.
 LATE_GRACE_H = 1.0
 
+#: A fixed-time slot that comes sooner than this share of a cycle after a
+#: real feed is skipped (Scott, 2026-12-12): fed late at 16:20, a jar fixed
+#: at 19:30 every 24 h is not asked for another feed three hours on, but at
+#: 19:30 tomorrow. The time stays fixed; only that one slot is passed over.
+#: Half a cycle: 12 h for a jar fed once a day, 6 h for twice.
+SKIP_WITHIN = 0.5
+
 #: The nudge buttons beside a planned feed, in minutes. Dragging a marker on
 #: a phone is fiddly and needs JavaScript; four buttons and a time picker do
 #: the same job with neither.
@@ -92,6 +99,15 @@ class PlannedFeed:
 
 
 @dataclass(frozen=True)
+class SkippedSlot:
+    """A fixed-time feed passed over because the jar was fed too near it."""
+
+    at: datetime
+    #: The real feed that made it too soon.
+    fed_at: datetime
+
+
+@dataclass(frozen=True)
 class JarPlan:
     """Everything the ribbon and the alerts need to know about one jar."""
 
@@ -107,6 +123,8 @@ class JarPlan:
     factor: float = 1.0
     #: How many recorded peaks that correction rests on.
     peaks_recorded: int = 0
+    #: The fixed-time slot skipped after a late feed, if one was.
+    skipped: SkippedSlot | None = None
 
     @property
     def is_estimate(self) -> bool:
@@ -272,6 +290,47 @@ def _next_planned_from_anchor(
     return cycles_on(anchor, cycle, _steps_from_anchor(anchor, cycle, after))
 
 
+def _first_owed(
+    anchor: datetime,
+    cycle: timedelta,
+    last_fed_at: datetime | None,
+    *,
+    anchored: bool,
+) -> tuple[int, SkippedSlot | None]:
+    """The first slot still owed after the last feed, and any slot skipped.
+
+    The earliest slot on the grid after the last actual feed, unless the
+    jar's time is fixed and that slot comes less than `SKIP_WITHIN` of a
+    cycle after the feed: then the one after it. The anchor's own slot is
+    never skipped.
+    """
+    if last_fed_at is None:
+        return 0, None
+    first = _steps_from_anchor(anchor, cycle, last_fed_at)
+    if cycles_on(anchor, cycle, first) <= last_fed_at:
+        first += 1
+    at = cycles_on(anchor, cycle, first)
+    # Never the anchor itself: that is a feed someone moved to exactly
+    # there, and passing over it would undo the move.
+    if anchored and first > 0 and at - last_fed_at < cycle * SKIP_WITHIN:
+        return first + 1, SkippedSlot(at=at, fed_at=last_fed_at)
+    return first, None
+
+
+def skipped_slot(
+    session: Session, jar: Jar, *, last_fed_at: datetime | None
+) -> SkippedSlot | None:
+    """The fixed-time slot the plan passes over after the last feed, if any."""
+    if not jar.state.wants_feeding or jar.schedule_anchor_utc is None:
+        return None
+    cycle = timedelta(hours=cycle_hours(session, jar))
+    if cycle <= timedelta(0):
+        return None
+    return _first_owed(
+        jar.schedule_anchor_utc, cycle, last_fed_at, anchored=True
+    )[1]
+
+
 def planned_feeds(
     session: Session,
     jar: Jar,
@@ -310,12 +369,9 @@ def planned_feeds(
     # precisely the overdue feed the app should be asking about — rolling
     # forward to the next future slot would mean a jar fed twenty hours ago
     # on a twelve-hour cycle was never reported as due at all.
-    if last_fed_at is None:
-        first = 0
-    else:
-        first = _steps_from_anchor(anchor, cycle, last_fed_at)
-        if slot(first) <= last_fed_at:
-            first += 1
+    # A fixed time's slot too soon after a late feed is skipped
+    # (`SKIP_WITHIN`); the feed after it keeps the fixed time.
+    first, _ = _first_owed(anchor, cycle, last_fed_at, anchored=anchored)
 
     feeds: list[PlannedFeed] = []
     index = 1
@@ -372,6 +428,9 @@ def jar_plan(
         anchored=anchored,
         factor=factor,
         peaks_recorded=learned.count,
+        skipped=skipped_slot(
+            session, jar, last_fed_at=previous.fed_at if previous else None
+        ),
     )
 
 

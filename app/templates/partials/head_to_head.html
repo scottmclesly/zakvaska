@@ -93,6 +93,13 @@
       </polyline>
       {%- endif %}
       {%- endfor %}
+      {%- for segment in curve.ahead_segments %}
+      {%- if segment.points | length > 1 %}
+      <polyline class="duel-path is-ahead" points="{{ segment.polyline }}">
+        <title>{{ row.name }} — {{ segment.band.label }} (expected)</title>
+      </polyline>
+      {%- endif %}
+      {%- endfor %}
       <circle class="duel-feed" cx="{{ curve.x | round(2) }}" cy="{{ row.bottom }}" r="4">
         <title>{{ row.name }} fed {{ curve.feed.at | local_dt }}</title>
       </circle>

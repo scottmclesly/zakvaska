@@ -47,6 +47,14 @@
     <span class="badge badge-readonly" title="This jar's feeds are on a time you chose.">fixed time</span>
     {% endif %}
   </div>
+  {#- A slot passed over because the jar was fed too near it: said, not
+      silently dropped, so the gap in the plan has a reason beside it. -#}
+  {% if plan.skipped and plan.skipped.at >= now %}
+  <p class="feedplan-skipped muted small">
+    {{ plan.skipped.at | local_time }} skipped: fed at {{ plan.skipped.fed_at | local_time }},
+    too soon before it.
+  </p>
+  {% endif %}
 
   {#- A moved feed is not a one-off: it becomes the time the jar is fed
       from then on. Left unsaid, a stale one makes every jar look hours

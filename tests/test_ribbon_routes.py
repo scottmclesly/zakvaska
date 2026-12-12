@@ -935,3 +935,24 @@ def test_the_page_says_how_long_the_wait_is(client, session):
 
     assert 'class="ribbon-wait is-projected"' in page
     assert "until the feed planned at" in page
+
+
+def test_the_jar_page_says_why_a_fixed_slot_was_skipped(client, session):
+    """Scott, 2026-12-12: fed late, the slot three hours on is skipped, and
+    the page says so rather than leaving a gap with no reason."""
+    from app.models.base import utcnow
+
+    now = utcnow()
+    slot = (now + timedelta(hours=3)).replace(microsecond=0)
+    jar = _jar(
+        session, feeds_per_day=1,
+        schedule_anchor_utc=slot - timedelta(days=2),
+    )
+    _feed(session, jar, at=now - timedelta(minutes=10))
+    jar_id = jar.id
+    _release(session)
+
+    page = client.get(f"/jars/{jar_id}")
+
+    assert page.status_code == 200
+    assert "skipped: fed at" in page.text

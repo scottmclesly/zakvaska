@@ -228,6 +228,77 @@ def planned_steps(
     return tuple(steps)
 
 
+#: What a step on the bake's timeline is drawn as: what happened, what is
+#: happening, or what the plan still says.
+DONE = "done"
+RUNNING = "running"
+AHEAD = "ahead"
+
+
+@dataclass(frozen=True)
+class DrawnStep(Step):
+    """A step placed where it belongs on the bake's own timeline."""
+
+    state: str = AHEAD
+
+    @property
+    def is_moment(self) -> bool:
+        """Done, and took no time at all: a step skipped, or folded into
+        the one before it. Drawn as a mark, never as a block."""
+        return self.state == DONE and self.end <= self.start
+
+
+def drawn_steps(
+    bake: Bake, *, now: datetime, busy: Sequence[BusyInterval] = ()
+) -> tuple[DrawnStep, ...]:
+    """The bake's steps as they really went, for drawing "The day".
+
+    A finished step runs from when it really began to when it really
+    ended, one under way from when it began to now, and only a step not yet
+    begun keeps its planned time. `planned_steps` is the plan as written,
+    which is what the planner compares; a timeline of a bake already baked
+    drew every step at its planned hour and length, so a proof begun at
+    14:20 sat before a mix planned for 17:17.
+    """
+    intervals = list(busy)
+    steps: list[DrawnStep] = []
+    for log in bake.stage_logs:
+        spec = StepSpec(
+            key=log.step_key or f"stage-{log.seq}",
+            name=log.name,
+            duration_min=float(log.planned_min or 0),
+            hands_on=log.hands_on,
+            must_be_home=log.must_be_home,
+        )
+        if log.actual_start is not None and log.actual_end is not None:
+            start, end = log.actual_start, max(log.actual_end, log.actual_start)
+            state = DONE
+        elif log.actual_start is not None:
+            start, end = log.actual_start, max(now, log.actual_start)
+            state = RUNNING
+        elif log.planned_start is not None:
+            start = log.planned_start
+            end = log.planned_end or log.planned_start
+            state = AHEAD
+        else:
+            continue
+        steps.append(
+            DrawnStep(
+                spec=spec,
+                start=start,
+                end=end,
+                # What already happened clashes with nothing worth warning of.
+                conflict=(
+                    bakeplan.conflict_for(spec, start, end, intervals)
+                    if state == AHEAD
+                    else None
+                ),
+                state=state,
+            )
+        )
+    return tuple(steps)
+
+
 def has_plan(bake: Bake) -> bool:
     return any(log.planned_start is not None for log in bake.stage_logs)
 
@@ -605,6 +676,11 @@ def preheat_span(bake: Bake) -> tuple[datetime, datetime] | None:
     log = preheat_log(bake)
     if log is None or log.preheat_at is None:
         return None
+    # Once the loaf has gone in, the preheat led up to when it really did,
+    # so the band stays against the bake bar the timeline draws there.
+    if log.actual_start is not None:
+        lead = timedelta(minutes=log.preheat_lead_min)
+        return log.actual_start - lead, log.actual_start
     return log.preheat_at, log.planned_start
 
 

@@ -172,6 +172,103 @@ def test_an_anchor_puts_the_plan_on_its_own_grid(session):
     assert made.next_feed_at == _utc(1, 13)
 
 
+# --- A late feed and the fixed time (Scott, 2026-12-12) -------------------
+
+
+def _fixed_daily(session, *, feeds_per_day=1):
+    """A jar fixed at 19:30 New York (23:30 UTC), set two days back."""
+    return _jar(
+        session, feeds_per_day=feeds_per_day,
+        schedule_anchor_utc=_utc(1, 23, 30),
+    )
+
+
+def test_a_late_feed_three_hours_before_the_slot_skips_it(session):
+    """Fed at 16:20 after two days unfed: no feed asked for at 19:30 the
+    same evening, but at 19:30 tomorrow, which stays the fixed time."""
+    jar = _fixed_daily(session)
+    fed = _utc(3, 20, 30)
+    _feed(session, jar, at=fed)
+
+    made = plan.jar_plan(session, jar, now=_utc(3, 21), until=_utc(6, 0))
+
+    assert made.next_feed_at == _utc(4, 23, 30)
+    assert made.skipped == plan.SkippedSlot(at=_utc(3, 23, 30), fed_at=fed)
+    assert [one.at for one in made.planned][:2] == [
+        _utc(4, 23, 30), _utc(5, 23, 30)
+    ]
+
+
+def test_a_feed_thirteen_hours_before_the_slot_keeps_it(session):
+    jar = _fixed_daily(session)
+    _feed(session, jar, at=_utc(3, 10, 30))
+
+    made = plan.jar_plan(session, jar, now=_utc(3, 11), until=_utc(5, 11))
+
+    assert made.next_feed_at == _utc(3, 23, 30)
+    assert made.skipped is None
+
+
+def test_a_twice_a_day_jar_skips_within_six_hours(session):
+    """Fixed at 07:30 and 19:30 New York: half its cycle is six hours."""
+    jar = _fixed_daily(session, feeds_per_day=2)
+    _feed(session, jar, at=_utc(3, 18, 30))  # 14:30, five hours before
+
+    made = plan.jar_plan(session, jar, now=_utc(3, 19), until=_utc(5, 19))
+    assert made.next_feed_at == _utc(4, 11, 30)
+    assert made.skipped is not None
+
+
+def test_a_twice_a_day_jar_fed_seven_hours_before_keeps_the_slot(session):
+    jar = _fixed_daily(session, feeds_per_day=2)
+    _feed(session, jar, at=_utc(3, 16, 30))  # 12:30, seven hours before
+
+    made = plan.jar_plan(session, jar, now=_utc(3, 17), until=_utc(5, 17))
+    assert made.next_feed_at == _utc(3, 23, 30)
+    assert made.skipped is None
+
+
+def test_a_feed_moved_to_just_after_the_last_one_is_never_skipped(session):
+    """The anchor is a feed someone put there on purpose."""
+    jar = _jar(session, feeds_per_day=1, schedule_anchor_utc=_utc(3, 23, 30))
+    _feed(session, jar, at=_utc(3, 20, 30))
+
+    made = plan.jar_plan(session, jar, now=_utc(3, 21), until=_utc(5, 21))
+    assert made.next_feed_at == _utc(3, 23, 30)
+    assert made.skipped is None
+
+
+def test_a_jar_on_its_own_rhythm_has_nothing_to_skip(session):
+    jar = _jar(session, feeds_per_day=1)
+    _feed(session, jar, at=_utc(3, 20, 30))
+
+    made = plan.jar_plan(session, jar, now=_utc(3, 21), until=_utc(5, 21))
+    assert made.next_feed_at == _utc(4, 20, 30)
+    assert made.skipped is None
+
+
+def test_no_feed_alert_is_raised_for_a_skipped_slot(session):
+    from app.models.alert import Alert
+    from app.models.enums import AlertKind
+    from app.services import alerts
+    from sqlalchemy import select
+
+    jar = _fixed_daily(session)
+    _feed(session, jar, at=_utc(3, 20, 30))
+
+    alerts.reconcile(session, _utc(4, 0))  # past the skipped 19:30
+    session.flush()
+
+    due = session.scalars(
+        select(Alert.due_at).where(
+            Alert.jar_id == jar.id, Alert.kind == AlertKind.FEED_DUE
+        )
+    ).all()
+    assert _utc(3, 23, 30).replace(tzinfo=None) not in [
+        one.replace(tzinfo=None) for one in due
+    ]
+
+
 def test_an_anchor_in_the_past_still_sets_the_grid(session):
     """The anchor is a phase, not a date: it says 01:00 and 13:00, forever.
 
