@@ -7,6 +7,32 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.20.0] - 2026-12-12
+
+The assistant can put a wrong entry right.
+
+### Added
+
+- **Corrections**, for the panel and every connected assistant. Tell it what
+  is wrong and it changes only that, with the same checks as the page's own
+  form:
+  - `edit_feeding`: a feed's time, amounts, flour, temperatures or notes;
+  - `edit_note`: a note on a jar, or whether it said the jar had peaked;
+  - `edit_step`: when a bake step started or finished, or its notes;
+  - `edit_bake_result`: how a bake turned out, as its result form does;
+  - `edit_jar`: what a jar's Edit page changes (name, flour, state, feeds a
+    day, intervals, control, lid colour, notes);
+  - `edit_recipe`: a recipe, as its Edit page does, saved as a new version
+    with every earlier version kept.
+- Each correction is one line in the panel, from and to ("Changed feed 85
+  (Old Rye): flour type bread flour → whole rye"), with an Undo that puts
+  every field back. A recipe edit is not undone: the old version is still
+  there.
+- A feed or a jar note an assistant corrected keeps how it was first
+  written (weighed, typed) and says **edited by assistant** on the timeline.
+
+Still nothing can be deleted or archived from a chat.
+
 ## [1.19.0] - 2026-12-12
 
 The charts show what really happened, and a late feed no longer brings the

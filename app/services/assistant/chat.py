@@ -582,6 +582,8 @@ def action_label(
         if result.get("observation_id") is not None:
             return f"Noted on {jar_name()}" + (" (at its peak)" if result.get("peaked") else "")
         return f"Noted on {step_name}"
+    if name.startswith("edit_") and result.get("edited"):
+        return _edit_label(session, name, result)
     if name == "replan_bake":
         return "Re-planned the rest of the bake from now"
     if name == "plan_bake":
@@ -591,6 +593,41 @@ def action_label(
     if name == "dismiss_alert":
         return f"Dismissed “{result.get('what', 'an alert')}”"
     return f"Ran {name}"
+
+
+def _edit_label(session: Session, name: str, result: dict[str, Any]) -> str:
+    """"Changed feed 85 (Old Rye): flour type bread flour → whole rye"."""
+    what = {
+        "edit_feeding": f"feed {result.get('feeding_id')} ({result.get('jar')})",
+        "edit_note": f"a note on {result.get('jar')}",
+        "edit_step": f"{(result.get('step') or {}).get('name', 'a step')}",
+        "edit_bake_result": f"the result of {result.get('bake')}",
+        "edit_jar": f"{result.get('jar')}",
+    }.get(name)
+    if name == "edit_recipe":
+        return (
+            f"Saved {result.get('recipe')} as v{result.get('new_version')}"
+            f" (v{result.get('previous_version')} kept)"
+        )
+    changed = result.get("changed") or {}
+    if not changed:
+        return f"Checked {what}: nothing to change"
+    parts = []
+    for key, change in list(changed.items())[:3]:
+        label = key.replace("_", " ")
+        old = _short(change.get("from"))
+        new = _short(change.get("to"))
+        parts.append(f"{label} {old} → {new}")
+    more = f" and {len(changed) - 3} more" if len(changed) > 3 else ""
+    return f"Changed {what}: " + "; ".join(parts) + more
+
+
+def _short(value: Any) -> str:
+    if value in (None, ""):
+        return "none"
+    text = str(value)
+    text = re.sub(r" \((?:in |)[^)]*(?:ago|from now|now)\)$", "", text)
+    return text if len(text) <= 40 else text[:39] + "…"
 
 
 def action_of(message: AssistantMessage) -> dict[str, Any]:

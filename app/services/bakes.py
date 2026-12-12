@@ -241,6 +241,27 @@ def end_stage(
     return log
 
 
+def correct_stage_times(
+    session: Session,
+    log: BakeStageLog,
+    *,
+    start: datetime | None,
+    end: datetime | None,
+    source: str | None = None,
+) -> BakeStageLog:
+    """Put a step's recorded start and finish right, for a tap made late or
+    on the wrong step. A finish needs a start at or before it."""
+    if end is not None and start is None:
+        raise ValueError("A step cannot have finished without starting.")
+    if start is not None and end is not None and end < start:
+        raise ValueError(f"{log.name} cannot finish before it started.")
+    log.actual_start = start
+    log.actual_end = end
+    log.source = source
+    session.flush()
+    return log
+
+
 def clear_stage(session: Session, log: BakeStageLog) -> BakeStageLog:
     """Undo a mistaken tap."""
     log.actual_start = None

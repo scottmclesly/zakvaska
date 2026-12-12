@@ -50,7 +50,8 @@ INSTRUCTIONS = (
     "clock (its zone is in whats_happening); weights and temperatures come "
     "back in the units the baker reads, and amounts may be written out "
     "(\"50 g\", \"1/4 cup\"). Write only what the baker has told you "
-    "happened; nothing can be deleted from here."
+    "happened, and correct an entry only when the baker says it is wrong; "
+    "nothing can be deleted from here."
 )
 
 

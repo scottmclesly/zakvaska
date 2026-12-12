@@ -115,6 +115,32 @@ def log_observation(session: Session, jar: Jar, **fields: Any) -> Observation:
     return observation
 
 
+def update_feeding(
+    session: Session, feeding: Feeding, *, edited_by: str | None, now: datetime, **changes: Any
+) -> Feeding:
+    """Correct a feeding that was written down wrong. Only the fields given
+    change; `source` keeps saying how it was first written, and `edited_by`
+    says who put it right."""
+    for key, value in changes.items():
+        setattr(feeding, key, value)
+    feeding.edited_by = edited_by
+    feeding.edited_at = now
+    session.flush()
+    return feeding
+
+
+def update_observation(
+    session: Session, observation: Observation, *, edited_by: str | None, now: datetime, **changes: Any
+) -> Observation:
+    """Correct a note on a jar's timeline, as update_feeding does a feed."""
+    for key, value in changes.items():
+        setattr(observation, key, value)
+    observation.edited_by = edited_by
+    observation.edited_at = now
+    session.flush()
+    return observation
+
+
 def feeding_defaults(session: Session, jar: Jar) -> dict[str, Any]:
     """Pre-fill the 'Fed it' form from this jar's last feeding.
 

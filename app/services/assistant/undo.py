@@ -16,6 +16,14 @@ What can be taken back:
   a peak it recorded (each step goes back to what it was, and the bake to
   planned if the assistant's tap was what started it).
 
+- a correction it made (edit_feeding, edit_note, edit_step, edit_jar,
+  edit_bake_result): every field goes back to what it was before. A
+  result the edit created is taken away again, and a bake it marked
+  finished goes back to how it stood.
+
+A recipe edit is not taken back: it made a new version and the old one is
+still there, unchanged, to bake from or edit again.
+
 Snoozing, dismissing and re-planning are not offered an Undo: the banner
 and the bake page already put those right in one tap.
 
@@ -25,6 +33,7 @@ two together are kept on the message as its `action_json`.
 
 from __future__ import annotations
 
+import enum
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -38,11 +47,27 @@ from app.models.feeding import SOURCE_ASSISTANT, Feeding
 from app.models.jar import Jar
 from app.models.observation import Observation
 from app.services import alerts as alert_service
+from app.services import jars as jar_service
 
 ASSISTANT = SOURCE_ASSISTANT
 
 #: The tools whose writes are on a bake's steps.
-_STEP_TOOLS = frozenset({"start_step", "finish_step", "answer_peak"})
+_STEP_TOOLS = frozenset({"start_step", "finish_step", "answer_peak", "edit_step"})
+
+#: The corrections whose rows are put back field by field: the model, the
+#: argument naming the row, and the columns the tool may change.
+_ROW_TOOLS: dict[str, tuple[type, str, tuple[str, ...]]] = {
+    "edit_feeding": (Feeding, "feeding_id", (
+        "fed_at", "starter_g", "flour_g", "water_g", "flour_type", "water_temp_c",
+        "ambient_temp_c", "notes", "edited_by", "edited_at",
+    )),
+    "edit_note": (Observation, "observation_id", ("notes", "peaked", "edited_by", "edited_at")),
+    "edit_jar": (Jar, "jar_id", (
+        "name", "origin", "culture_name", "flour_type", "state", "feeds_per_day",
+        "feed_interval_room_h", "feed_interval_fridge_h", "is_control", "cap_color", "notes",
+    )),
+}
+_RESULT_FIELDS = ("rating", "crust", "crumb", "taste", "rise", "next_time")
 
 
 class UndoError(ValueError):
@@ -82,8 +107,53 @@ def _int(value: Any) -> int | None:
         return None
 
 
+def _plain(value: Any) -> Any:
+    """A column's value as JSON: a time as ISO, an enum as its value."""
+    if isinstance(value, datetime):
+        return {"t": value.isoformat()}
+    if isinstance(value, enum.Enum):
+        return value.value
+    return value
+
+
+def _columns(row: Any, fields: tuple[str, ...]) -> dict[str, Any]:
+    return {key: _plain(getattr(row, key)) for key in fields}
+
+
+def _restore(model: type, row: Any, values: dict[str, Any]) -> None:
+    for key, value in values.items():
+        if isinstance(value, dict) and "t" in value:
+            value = datetime.fromisoformat(value["t"])
+        else:
+            enum_class = getattr(model.__table__.c[key].type, "enum_class", None)
+            if enum_class is not None and value is not None:
+                value = enum_class(value)
+        setattr(row, key, value)
+
+
+def _result_state(bake: Bake) -> dict[str, Any]:
+    result = bake.result
+    return {
+        "result": None if result is None else {key: getattr(result, key) for key in _RESULT_FIELDS},
+        "status": bake.status.value,
+        "started_at": _iso(bake.started_at),
+        "finished_at": _iso(bake.finished_at),
+    }
+
+
 def before(session: Session, name: str, args: dict[str, Any]) -> dict[str, Any] | None:
     """What a write is about to change, taken before it runs."""
+    if name in _ROW_TOOLS:
+        model, key, fields = _ROW_TOOLS[name]
+        row = session.get(model, _int(args.get(key)))
+        if row is None:
+            return None
+        return {"row": name, "id": row.id, "before": _columns(row, fields)}
+    if name == "edit_bake_result":
+        bake = session.get(Bake, _int(args.get("bake_id")))
+        if bake is None:
+            return None
+        return {"result_of": bake.id, **_result_state(bake)}
     if name == "log_feeding":
         jar = session.get(Jar, _int(args.get("jar_id")))
         if jar is None:
@@ -104,6 +174,22 @@ def record(
     result: dict[str, Any],
 ) -> dict[str, Any] | None:
     """How to take back the write that just ran, or None if it cannot be."""
+    if name in _ROW_TOOLS and snapshot is not None and result.get("edited"):
+        model, _key, fields = _ROW_TOOLS[name]
+        row = session.get(model, snapshot["id"])
+        if row is None:
+            return None
+        after = _columns(row, fields)
+        if after == snapshot["before"]:
+            return None
+        return {"kind": "row", "tool": name, "id": row.id, "before": snapshot["before"], "after": after}
+    if name == "edit_bake_result" and snapshot is not None and result.get("edited"):
+        bake = session.get(Bake, snapshot["result_of"])
+        if bake is None:
+            return None
+        session.refresh(bake)
+        was = {k: v for k, v in snapshot.items() if k != "result_of"}
+        return {"kind": "result", "bake_id": bake.id, "before": was, "after": _result_state(bake)}
     if name == "log_feeding" and result.get("logged") and snapshot is not None:
         return {
             "kind": "feeding",
@@ -149,6 +235,10 @@ def undo(session: Session, action: dict[str, Any], now: datetime) -> Undone:
         return _undo_observation(session, action)
     if kind == "steps":
         return _undo_steps(session, action, now)
+    if kind == "row":
+        return _undo_row(session, action, now)
+    if kind == "result":
+        return _undo_result(session, action)
     raise UndoError("That cannot be undone here.")
 
 
@@ -214,3 +304,51 @@ def _undo_steps(session: Session, action: dict[str, Any], now: datetime) -> Undo
     session.flush()
     alert_service.reconcile(session, now)
     return Undone("Taken back.")
+
+
+def _undo_row(session: Session, action: dict[str, Any], now: datetime) -> Undone:
+    found = _ROW_TOOLS.get(action.get("tool", ""))
+    if found is None:
+        raise UndoError("That cannot be undone here.")
+    model, _key, fields = found
+    row = session.get(model, _int(action.get("id")))
+    if row is None:
+        raise UndoError("That is not in the notebook any more.")
+    if _columns(row, fields) != action.get("after"):
+        raise UndoError("It has been changed again since, so it is left as it is.")
+    if model is Jar:
+        # Through the service, so a state put back is logged as the edit was.
+        values = dict(action["before"])
+        probe = Jar()
+        _restore(Jar, probe, values)
+        jar_service.update_jar(
+            session, row, state_note="Undone in the assistant panel",
+            **{key: getattr(probe, key) for key in values},
+        )
+    else:
+        _restore(model, row, action["before"])
+    session.flush()
+    alert_service.reconcile(session, now)
+    return Undone("Change taken back.")
+
+
+def _undo_result(session: Session, action: dict[str, Any]) -> Undone:
+    bake = session.get(Bake, _int(action.get("bake_id")))
+    if bake is None:
+        raise UndoError("That bake is not in the notebook any more.")
+    if _result_state(bake) != action.get("after"):
+        raise UndoError("The result has been changed again since, so it is left as it is.")
+    was = action["before"]
+    if was["result"] is None:
+        if bake.result is not None:
+            # The edit made this result; taking it back takes it away.
+            session.delete(bake.result)
+    else:
+        for key, value in was["result"].items():
+            setattr(bake.result, key, value)
+    bake.status = BakeStatus(was["status"])
+    bake.started_at = _parse(was["started_at"])
+    bake.finished_at = _parse(was["finished_at"])
+    session.flush()
+    session.refresh(bake)
+    return Undone("Result taken back.")

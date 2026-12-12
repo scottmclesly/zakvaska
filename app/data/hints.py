@@ -777,8 +777,10 @@ HINTS: tuple[Hint, ...] = (
             "timeline and the bake sheet, so its entries never pass for yours."
         ),
         more=(
-            "It can log a feeding, start and finish steps and add notes. It "
-            "cannot delete or archive anything: that stays on these pages."
+            "It can log a feeding, start and finish steps, add notes and put "
+            "right an entry you tell it is wrong (a correction says \"edited by "
+            "assistant\"). It cannot delete or archive anything: that stays on "
+            "these pages."
         ),
     ),
     Hint(

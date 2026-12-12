@@ -11,7 +11,9 @@ never works anything out a second way.
 Things to hold to:
 
 * **No deleting.** There is no tool that archives, clears or removes
-  anything. A wrong entry is put right on the page by a person.
+  anything. A wrong entry can be corrected (the edit_* tools), each
+  through the same checks as the page's own form; a recipe edit is a new
+  version, never an overwrite.
 * **Display units out, written quantities in.** Weights come back in the
   unit the baker reads, temperatures in °F or °C as set. A weight goes in
   through `measures.parse_quantity` ("250 g", "1 lb 2 oz", "1 ½ cups", or a
@@ -42,7 +44,14 @@ from app.config import get_settings
 from app.models.alert import Alert
 from app.models.bake import Bake, BakeStageLog
 from app.models.base import utcnow
-from app.models.enums import BakeMethod, BakeStatus, IngredientRole
+from app.models.enums import (
+    BakeMethod,
+    BakeStatus,
+    IngredientRole,
+    JarOrigin,
+    JarState,
+    RecipeCategory,
+)
 from app.models.feeding import SOURCE_ASSISTANT, Feeding
 from app.models.jar import Jar
 from app.models.recipe import EquipmentProgram, RecipeVersion
@@ -1432,6 +1441,440 @@ def add_note(ctx: ViewContext, args: dict) -> dict:
     joined = f"{log_row.notes}\n{text}" if log_row.notes else text
     bake_service.annotate_stage(ctx.session, log_row, joined, source=ASSISTANT)
     return {"noted": True, "bake_id": bake.id, "step": _step_full(ctx, bake, log_row)}
+
+
+# --- Writing: corrections ------------------------------------------------------
+#
+# Each edit tool changes what one of the notebook's own edit forms changes,
+# through the same services and the same checks, or (for a feed or a jar
+# note, which have no form) what the tool that wrote it could have written.
+# Only the fields given change. Nothing is deleted; a recipe edit is a new
+# version, as the recipe form makes. Each answers what changed, from and to.
+
+
+def _has(args: dict, key: str) -> bool:
+    return key in args and args[key] is not None
+
+
+def _change(changed: dict, label: str, before: Any, after: Any) -> None:
+    if before != after:
+        changed[label] = {"from": before, "to": after}
+
+
+def _clock_of(ctx: ViewContext, moment: datetime | None) -> str | None:
+    return None if moment is None else f"{moment.astimezone(ctx.tz):%a %d %b %H:%M}"
+
+
+def _clearable_moment(ctx: ViewContext, args: dict, key: str) -> tuple[bool, datetime | None]:
+    """(given, value) for a time that may be set or, with "none", cleared."""
+    if not _has(args, key):
+        return False, None
+    raw = _str(args, key)
+    if raw is None or raw.lower() == "none":
+        return True, None
+    return True, _not_future(ctx, _moment(ctx, args, key), key)
+
+
+@tool(
+    "edit_feeding",
+    "Correct a feeding",
+    "Put right a feed that was written down wrong: its time, amounts, flour, "
+    "temperatures or notes. Only the fields given change; give flour_type or "
+    "notes as \"\" to clear them. The feed keeps how it was first written "
+    "(weighed, typed, by assistant) and is marked \"edited by assistant\". "
+    "feeding_id is in get_jar's timeline.",
+    params={
+        "feeding_id": {"type": "integer", "description": "From get_jar's timeline."},
+        "fed_at": {"type": "string", "description": "When, kitchen time YYYY-MM-DDTHH:MM."},
+        "starter": {"type": "string", "description": "Starter kept, e.g. \"20 g\"."},
+        "flour": {"type": "string", "description": "Flour added, e.g. \"40 g\"."},
+        "water": {"type": "string", "description": "Water added, e.g. \"40 g\"."},
+        "flour_type": {"type": "string", "description": "Which flour, e.g. \"whole rye\"."},
+        "water_temp": {"type": "number", "description": "Water temperature, display unit."},
+        "room_temp": {"type": "number", "description": "Room temperature, display unit."},
+        "notes": {"type": "string", "description": "Replaces the feed's notes."},
+    },
+    required=("feeding_id",),
+    read_only=False,
+    idempotent=True,
+)
+def edit_feeding(ctx: ViewContext, args: dict) -> dict:
+    feeding = ctx.session.get(Feeding, _int(args, "feeding_id"))
+    if feeding is None:
+        raise ToolError(f"There is no feeding {args.get('feeding_id')}. get_jar lists a jar's feeds.")
+    jar = feeding.jar
+    if not any(_has(args, key) for key in args if key != "feeding_id"):
+        raise ToolError("Say what to change: fed_at, starter, flour, water, flour_type, temperatures or notes.")
+    before = _feeding(ctx, feeding, jar)
+    changes: dict[str, Any] = {}
+    flour_type = (_str(args, "flour_type") if _has(args, "flour_type") else feeding.flour_type)
+    flour_name = flour_type or jar.flour_type or "flour"
+    weights = {
+        "starter": ("starter_g", "starter", IngredientRole.LEVAIN),
+        "flour": ("flour_g", flour_name, IngredientRole.FLOUR),
+        "water": ("water_g", "water", IngredientRole.WATER),
+    }
+    for key, (column, name, role) in weights.items():
+        if not _has(args, key):
+            continue
+        try:
+            grams = f.req_weight(_str(args, key), ctx.weight_unit, field=key, name=name, role=role)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+        if grams < 0:
+            raise ToolError(f"{key} cannot be negative.")
+        changes[column] = grams
+    if _has(args, "flour_type"):
+        changes["flour_type"] = flour_type
+    if _has(args, "notes"):
+        changes["notes"] = _str(args, "notes")
+    if _has(args, "water_temp"):
+        changes["water_temp_c"] = temp_to_celsius(_num(args, "water_temp"), ctx.temp_unit)
+    if _has(args, "room_temp"):
+        changes["ambient_temp_c"] = temp_to_celsius(_num(args, "room_temp"), ctx.temp_unit)
+    if _has(args, "fed_at"):
+        changes["fed_at"] = _not_future(ctx, _moment(ctx, args, "fed_at"), "fed_at")
+    jar_service.update_feeding(ctx.session, feeding, edited_by=ASSISTANT, now=ctx.now, **changes)
+    alert_service.reconcile(ctx.session, ctx.now)
+    after = _feeding(ctx, feeding, jar)
+    changed: dict[str, Any] = {}
+    for key in ("fed", "starter", "flour", "water", "flour_type", "water_temp", "room_temp", "notes"):
+        _change(changed, key, before[key], after[key])
+    return {"edited": True, "jar_id": jar.id, "jar": jar.name, "changed": changed, **after}
+
+
+@tool(
+    "edit_note",
+    "Correct a note on a jar",
+    "Change a note (observation) on a jar's timeline: its text, or whether it "
+    "said the jar was at its peak. Only the fields given change. Marked "
+    "\"edited by assistant\". observation_id is in get_jar's timeline.",
+    params={
+        "observation_id": {"type": "integer", "description": "From get_jar's timeline."},
+        "text": {"type": "string", "description": "The note's new text.", "maxLength": 2000},
+        "peaked": {"type": "boolean", "description": "Whether the jar was at its peak then."},
+    },
+    required=("observation_id",),
+    read_only=False,
+    idempotent=True,
+)
+def edit_note(ctx: ViewContext, args: dict) -> dict:
+    from app.models.observation import Observation
+
+    seen = ctx.session.get(Observation, _int(args, "observation_id"))
+    if seen is None:
+        raise ToolError(f"There is no note {args.get('observation_id')}. get_jar lists a jar's notes.")
+    if not (_has(args, "text") or _has(args, "peaked")):
+        raise ToolError("Give text or peaked.")
+    text = _str(args, "text") if _has(args, "text") else seen.notes
+    if text is not None and len(text) > 2000:
+        raise ToolError("A note is at most 2000 characters.")
+    peaked = bool(_bool(args, "peaked")) if _has(args, "peaked") else seen.peaked
+    changed: dict[str, Any] = {}
+    _change(changed, "text", seen.notes, text)
+    _change(changed, "peaked", seen.peaked, peaked)
+    jar_service.update_observation(
+        ctx.session, seen, edited_by=ASSISTANT, now=ctx.now, notes=text, peaked=peaked,
+    )
+    return {
+        "edited": True,
+        "jar_id": seen.jar_id,
+        "jar": seen.jar.name,
+        "observation_id": seen.id,
+        "changed": changed,
+    }
+
+
+@tool(
+    "edit_step",
+    "Correct a bake step",
+    "Put right when a step of a bake started or finished (a tap made late, "
+    "or on the wrong step), or replace its notes. Give started_at or "
+    "finished_at as \"none\" to clear it. Only the fields given change. "
+    "Marked \"by assistant\" on the bake page.",
+    params={
+        "bake_id": {"type": "integer"},
+        "step_id": {"type": "integer", "description": "From get_bake."},
+        "started_at": {"type": "string", "description": "Kitchen time, or \"none\"."},
+        "finished_at": {"type": "string", "description": "Kitchen time, or \"none\"."},
+        "notes": {"type": "string", "description": "Replaces the step's notes.", "maxLength": 2000},
+    },
+    required=("bake_id", "step_id"),
+    read_only=False,
+    idempotent=True,
+)
+def edit_step(ctx: ViewContext, args: dict) -> dict:
+    bake = _bake(ctx, _int(args, "bake_id"))
+    log_row = _step(bake, _int(args, "step_id"))
+    given_start, start = _clearable_moment(ctx, args, "started_at")
+    given_end, end = _clearable_moment(ctx, args, "finished_at")
+    if not (given_start or given_end or _has(args, "notes")):
+        raise ToolError("Give started_at, finished_at or notes.")
+    changed: dict[str, Any] = {}
+    if given_start or given_end:
+        start = start if given_start else log_row.actual_start
+        end = end if given_end else log_row.actual_end
+        _change(changed, "started", _clock_of(ctx, log_row.actual_start), _clock_of(ctx, start))
+        _change(changed, "finished", _clock_of(ctx, log_row.actual_end), _clock_of(ctx, end))
+        try:
+            bake_service.correct_stage_times(ctx.session, log_row, start=start, end=end, source=ASSISTANT)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+        if start is not None and bake.started_at is None:
+            bake_service.update_bake(ctx.session, bake, started_at=start)
+        if start is not None and bake.status is BakeStatus.PLANNED:
+            bake_service.update_bake(ctx.session, bake, status=BakeStatus.IN_PROGRESS)
+    if _has(args, "notes"):
+        notes = _str(args, "notes")
+        _change(changed, "notes", log_row.notes, notes)
+        bake_service.annotate_stage(ctx.session, log_row, notes, source=ASSISTANT)
+    alert_service.reconcile(ctx.session, ctx.now)
+    return {"edited": True, "bake_id": bake.id, "changed": changed, "step": _step_full(ctx, bake, log_row)}
+
+
+_RESULT_FIELDS = ("rating", "crust", "crumb", "taste", "rise", "next_time")
+
+
+@tool(
+    "edit_bake_result",
+    "Write or correct how a bake turned out",
+    "Record or change a bake's result, as its \"How was it?\" form does: a "
+    "rating from 1 to 5, crust, crumb, taste, rise and what to change next "
+    "time. Only the fields given change (\"\" clears one). Writing a result "
+    "marks the bake finished, as the form does.",
+    params={
+        "bake_id": {"type": "integer"},
+        "rating": {"type": "integer", "minimum": 1, "maximum": 5},
+        "crust": {"type": "string"},
+        "crumb": {"type": "string"},
+        "taste": {"type": "string"},
+        "rise": {"type": "string"},
+        "next_time": {"type": "string", "description": "What to change next time."},
+    },
+    required=("bake_id",),
+    read_only=False,
+    idempotent=True,
+)
+def edit_bake_result(ctx: ViewContext, args: dict) -> dict:
+    bake = _bake(ctx, _int(args, "bake_id"))
+    if not any(_has(args, key) for key in _RESULT_FIELDS):
+        raise ToolError("Give a rating, crust, crumb, taste, rise or next_time.")
+    old = bake.result
+    values = {key: getattr(old, key) if old is not None else None for key in _RESULT_FIELDS}
+    merged = dict(values)
+    if _has(args, "rating"):
+        stars = _int(args, "rating")
+        if not 1 <= stars <= 5:
+            raise ToolError("Rating goes from 1 to 5.")
+        merged["rating"] = stars
+    for key in _RESULT_FIELDS[1:]:
+        if _has(args, key):
+            merged[key] = _str(args, key)
+    changed: dict[str, Any] = {}
+    for key in _RESULT_FIELDS:
+        _change(changed, key, values[key], merged[key])
+    bake_service.save_result(ctx.session, bake, now=ctx.now, **merged)
+    alert_service.acknowledge_for_bake(ctx.session, bake, ctx.now)
+    return {"edited": True, "bake_id": bake.id, "bake": bake.label, "changed": changed, "result": merged}
+
+
+@tool(
+    "edit_jar",
+    "Change a jar's details",
+    "Change what a jar's Edit page changes: its name, culture, usual flour, "
+    "state (active, fridge, dormant, dried), feeds a day (1 or 2, or 0 to "
+    "follow the app setting), feed intervals in hours, whether it is the "
+    "control, lid colour (#rrggbb) and notes. Only the fields given change. "
+    "Archiving a jar stays on its page.",
+    params={
+        "jar_id": {"type": "integer"},
+        "name": {"type": "string", "maxLength": 120},
+        "origin": {"type": "string", "enum": [o.value for o in JarOrigin]},
+        "culture_name": {"type": "string"},
+        "flour_type": {"type": "string", "description": "The jar's usual flour."},
+        "state": {"type": "string", "enum": [s.value for s in JarState]},
+        "feeds_per_day": {"type": "integer", "enum": [0, 1, 2], "description": "0 follows the app setting."},
+        "room_interval_h": {"type": "integer", "description": "Hours between feeds on the counter."},
+        "fridge_interval_h": {"type": "integer", "description": "Hours between feeds in the fridge."},
+        "is_control": {"type": "boolean"},
+        "cap_color": {"type": "string", "description": "Lid colour, #rrggbb, or \"\" for none."},
+        "notes": {"type": "string"},
+    },
+    required=("jar_id",),
+    read_only=False,
+    idempotent=True,
+)
+def edit_jar(ctx: ViewContext, args: dict) -> dict:
+    from app.routes.jars import _cap_color, _feeds_per_day
+
+    jar = _jar(ctx, _int(args, "jar_id"))
+    keys = [key for key in args if key != "jar_id" and _has(args, key)]
+    if not keys:
+        raise ToolError("Say what to change.")
+    current = {
+        "name": jar.name, "origin": jar.origin.value, "culture_name": jar.culture_name,
+        "flour_type": jar.flour_type, "state": jar.state.value,
+        "feeds_per_day": jar.feeds_per_day, "room_interval_h": jar.feed_interval_room_h,
+        "fridge_interval_h": jar.feed_interval_fridge_h, "is_control": jar.is_control,
+        "cap_color": jar.cap_color, "notes": jar.notes,
+    }
+    wanted = dict(current)
+    for key in ("name", "culture_name", "flour_type", "notes", "origin", "state", "cap_color"):
+        if _has(args, key):
+            wanted[key] = _str(args, key)
+    for key in ("feeds_per_day", "room_interval_h", "fridge_interval_h"):
+        if _has(args, key):
+            wanted[key] = _int(args, key)
+    if _has(args, "is_control"):
+        wanted["is_control"] = bool(_bool(args, "is_control"))
+    # The form's own checks, in its words.
+    if not wanted["name"]:
+        raise ToolError("A jar needs a name.")
+    try:
+        origin = JarOrigin(wanted["origin"])
+        state = JarState(wanted["state"])
+    except ValueError:
+        raise ToolError("origin or state is not one the jar page offers.") from None
+    try:
+        cap = _cap_color(wanted["cap_color"] or "", "")
+        per_day = _feeds_per_day("" if not wanted["feeds_per_day"] else str(wanted["feeds_per_day"]))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
+    for key in ("room_interval_h", "fridge_interval_h"):
+        if wanted[key] is not None and wanted[key] < 1:
+            raise ToolError(f"{key} must be at least 1 hour.")
+    changed: dict[str, Any] = {}
+    for key in keys:
+        _change(changed, key, current[key], wanted[key] if key != "feeds_per_day" else per_day)
+    jar_service.update_jar(
+        ctx.session, jar,
+        name=wanted["name"], origin=origin, culture_name=wanted["culture_name"],
+        flour_type=wanted["flour_type"], state=state, feeds_per_day=per_day,
+        feed_interval_room_h=wanted["room_interval_h"] or 12,
+        feed_interval_fridge_h=wanted["fridge_interval_h"] or 168,
+        is_control=wanted["is_control"], cap_color=cap, notes=wanted["notes"],
+        state_note="Changed by assistant",
+    )
+    alert_service.reconcile(ctx.session, ctx.now)
+    return {"edited": True, "jar_id": jar.id, "jar": jar.name, "changed": changed}
+
+
+@tool(
+    "edit_recipe",
+    "Edit a recipe (a new version)",
+    "Change a recipe as its Edit page does: the change becomes a new version "
+    "and every earlier version stays as it was, with its bakes. Give only what "
+    "changes. ingredients and stages each replace the whole list when given, "
+    "so send every row, read from get_recipe; leave a list out to keep it. An "
+    "ingredient has a name, a role (flour, water, levain, salt, other...) and "
+    "either pct (baker's percentage) or amount (\"500 g\", \"2 cups\"). A stage "
+    "has a name and may have duration_min, temp (display unit) and notes.",
+    params={
+        "recipe_id": {"type": "integer", "description": "From list_recipes."},
+        "name": {"type": "string", "maxLength": 200},
+        "category": {"type": "string", "enum": [c.value for c in RecipeCategory]},
+        "notes": {"type": "string", "description": "Notes on this version."},
+        "ingredients": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "role": {"type": "string", "enum": [r.value for r in IngredientRole]},
+                    "pct": {"type": "number"},
+                    "amount": {"type": "string"},
+                    "notes": {"type": "string"},
+                },
+                "required": ["name"],
+            },
+        },
+        "stages": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "duration_min": {"type": "integer"},
+                    "temp": {"type": "number"},
+                    "notes": {"type": "string"},
+                },
+                "required": ["name"],
+            },
+        },
+    },
+    required=("recipe_id",),
+    read_only=False,
+)
+def edit_recipe(ctx: ViewContext, args: dict) -> dict:
+    from app.routes.recipes import _parse_rows
+
+    recipe = recipe_service.get_recipe(ctx.session, _int(args, "recipe_id")) if _int(args, "recipe_id") else None
+    if recipe is None:
+        raise ToolError(f"There is no recipe {args.get('recipe_id')}. list_recipes says which there are.")
+    latest = recipe.latest_version
+    keys = [key for key in ("name", "category", "notes", "ingredients", "stages") if _has(args, key)]
+    if not keys:
+        raise ToolError("Say what to change.")
+    old_ingredients, old_stages = recipe_service.specs_from_version(latest) if latest else ([], [])
+    batch = latest.batch_flour_g if latest else None
+
+    def rows(key: str) -> list[dict]:
+        value = args.get(key)
+        if not isinstance(value, list) or not all(isinstance(one, dict) for one in value):
+            raise ToolError(f"{key} must be a list of objects.")
+        return value
+
+    def text(value: Any) -> str:
+        if value is None:
+            return ""
+        return f"{value:g}" if isinstance(value, (int, float)) and not isinstance(value, bool) else str(value)
+
+    ing_rows = rows("ingredients") if _has(args, "ingredients") else []
+    stage_rows = rows("stages") if _has(args, "stages") else []
+    for one in ing_rows:
+        role = one.get("role") or IngredientRole.OTHER.value
+        if role not in {r.value for r in IngredientRole}:
+            raise ToolError(f"{one.get('name')}: role {role!r} is not one the recipe page offers.")
+    ingredients, stages, parsed_batch, errors = _parse_rows(
+        ctx,
+        [text(one.get("name")) for one in ing_rows],
+        [one.get("role") or IngredientRole.OTHER.value for one in ing_rows],
+        [text(one.get("pct")) for one in ing_rows],
+        [text(one.get("amount")) for one in ing_rows],
+        [text(one.get("notes")) for one in ing_rows],
+        [text(one.get("name")) for one in stage_rows],
+        [text(one.get("duration_min")) for one in stage_rows],
+        [text(one.get("temp")) for one in stage_rows],
+        [text(one.get("notes")) for one in stage_rows],
+    )
+    name = _str(args, "name") if _has(args, "name") else recipe.name
+    if not name:
+        errors.append("A recipe needs a name.")
+    if errors:
+        raise ToolError(" ".join(errors))
+    if _has(args, "ingredients"):
+        if not ingredients:
+            raise ToolError("A recipe needs at least one ingredient.")
+        batch = parsed_batch
+    else:
+        ingredients = old_ingredients
+    if not _has(args, "stages"):
+        stages = old_stages
+    category = RecipeCategory(_str(args, "category")) if _has(args, "category") else recipe.category
+    notes = _str(args, "notes") if _has(args, "notes") else (latest.notes if latest else None)
+    recipe_service.update_recipe_meta(ctx.session, recipe, name=name, category=category)
+    version = recipe_service.add_version(
+        ctx.session, recipe, ingredients=ingredients, stages=stages, notes=notes, batch_flour_g=batch,
+    )
+    return {
+        "edited": True,
+        "recipe_id": recipe.id,
+        "recipe": recipe.name,
+        "new_version": version.version,
+        "version_id": version.id,
+        "previous_version": latest.version if latest else None,
+        "changed": keys,
+    }
 
 
 # --- Writing: alerts ----------------------------------------------------------

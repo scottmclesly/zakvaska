@@ -59,6 +59,11 @@ class Feeding(Base):
     source: Mapped[str] = mapped_column(
         String(16), nullable=False, default=SOURCE_MANUAL, server_default=SOURCE_MANUAL
     )
+    # Who last changed it after it was written, and when: "assistant" for an
+    # AI assistant's edit (services/jars.update_feeding). `source` keeps
+    # saying how it was first written, so a weighed feed stays weighed.
+    edited_by: Mapped[str | None] = mapped_column(String(16))
+    edited_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # For a feed weighed at the station: the raw scale readings behind each
     # amount, the jar weight that was taken off them, and what was planned.
     # JSON, written once and only ever read back; null for a typed feed.

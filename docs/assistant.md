@@ -76,12 +76,22 @@ one that was already open does not see the tools.
 | `replan_bake` | writes | Re-plan the rest of a bake from now |
 | `add_note` | writes | A note on a jar or a bake step |
 | `snooze_alert`, `dismiss_alert` | writes | Alerts |
+| `edit_feeding` | writes | Correct a feed: time, amounts, flour, temperatures, notes |
+| `edit_note` | writes | Correct a note on a jar |
+| `edit_step` | writes | Correct when a bake step started or finished, or its notes |
+| `edit_bake_result` | writes | Write or correct how a bake turned out, as its result form does |
+| `edit_jar` | writes | Change a jar's details, as its Edit page does |
+| `edit_recipe` | writes | Edit a recipe: a new version, as its Edit page makes |
 
 Each write goes through the same code as the page that does it, so a feeding
 logged from a chat shifts the feed plan, counts the water and settles the alerts
 exactly as the Fed-it form would. Nothing can be deleted or archived from a chat,
 and what an assistant writes is marked **by assistant** on the timeline and the
-bake sheet. Weights and temperatures come back in your display units.
+bake sheet. A correction changes only the fields it names, with the same
+checks as the page's form: a feed or a note it corrected keeps how it was first
+written and says **edited by assistant**, and a recipe edit is a new version,
+with every earlier one kept. In the panel each correction is a line such as
+"Changed feed 85 (Old Rye): flour type bread flour → whole rye" with an Undo. Weights and temperatures come back in your display units.
 
 There is also one prompt, **bake_coach**, which opens a chat about the bake in
 hand with what it needs to know (for a rye: no folds, no poke test, and the day

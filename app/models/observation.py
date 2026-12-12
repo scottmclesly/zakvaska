@@ -57,6 +57,10 @@ class Observation(Base):
     #: Who wrote it: null for the notebook's own forms, "assistant" for an
     #: AI assistant through the MCP endpoint (app/services/assistant/).
     source: Mapped[str | None] = mapped_column(String(16))
+    #: Who last changed it after it was written, and when (an assistant's
+    #: edit, services/jars.update_observation).
+    edited_by: Mapped[str | None] = mapped_column(String(16))
+    edited_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     created_at = created_at_column()
 
     jar: Mapped[Jar] = relationship(back_populates="observations")

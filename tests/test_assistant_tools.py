@@ -83,6 +83,8 @@ class TestTheRegistry:
         assert writes == {
             "log_feeding", "start_step", "finish_step", "answer_peak", "replan_bake",
             "add_note", "plan_bake", "snooze_alert", "dismiss_alert",
+            "edit_feeding", "edit_note", "edit_step", "edit_bake_result", "edit_jar",
+            "edit_recipe",
         }
 
     def test_a_wrong_call_is_said_plainly(self, notebook):

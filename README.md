@@ -213,7 +213,7 @@ open the file it downloads; for Claude Code, Gemini CLI, Codex, Windsurf,
 Zed, LM Studio, Cursor or VS Code, copy the command or setting shown there.
 Your own AI plan pays for the AI; Zakvaska only answers it.
 It works on this computer only, cannot delete anything, and what it writes
-is marked "by assistant". See [docs/assistant.md](docs/assistant.md).
+or corrects is marked "by assistant". See [docs/assistant.md](docs/assistant.md).
 
 Or chat inside Zakvaska itself: under **Use in Zakvaska** on the same page,
 pick Anthropic, OpenAI, Google Gemini or an OpenAI-compatible server

@@ -431,6 +431,16 @@ to it. Things to hold to:
   tool rather than invent logic for it.
 - **No deleting.** No tool archives, clears, undoes or removes anything.
   `call` commits a write and rolls a read back.
+- **Corrections (1.20.0, Scott, 2026-12-12).** The `edit_*` tools change
+  only the fields given, through the same services and checks as the
+  page's form (`edit_jar` the jar's Edit page, `edit_bake_result` the
+  result form, `edit_recipe` the recipe form, which makes a new version).
+  A feed and a jar note have no form; `edit_feeding`/`edit_note` go
+  through `jars.update_feeding`/`update_observation` with the checks the
+  tools that wrote them use, keep `source`, and set `edited_by`/`edited_at`
+  ("edited by assistant"). `edit_step` corrects a step's times or notes
+  (`bakes.correct_stage_times`). The panel's Undo puts each back field by
+  field (`undo._ROW_TOOLS`); a recipe version is never taken back.
 - **Marked.** What an assistant writes carries `source = "assistant"`
   (`Feeding.source`, `Observation.source`, `BakeStageLog.source`) and the
   pages say "by assistant". A tap on the bake page writes `source = None`,
