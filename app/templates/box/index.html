@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
 <script src="{{ url_for('static', path='/js/box.js') }}?v={{ asset_version }}" defer></script>
 {% endblock %}
-{% block nav %}<a href="/">Jars</a><a href="/box/calibrate">Calibrate probes</a>{% endblock %}
+{% block nav %}<a href="/">Jars</a><a href="/box/calibrate">Calibrate probes</a><a href="/box/label">Mark the rise</a>{% endblock %}
 {% block content %}
 <h1 class="section-title">The box</h1>
 {% if error %}<div class="card errors"><ul><li>{{ error }}</li></ul></div>{% endif %}
@@ -99,6 +99,51 @@
   <p class="muted">No photograph has arrived yet. When the box's camera sends one, it shows here and the jars
     can be marked on it.</p>
   {% endif %}
+</section>
+
+
+<section class="card stack" id="training">
+  <h2>Training set</h2>
+  {%- set t = training %}
+  {% if t.collecting %}
+  <p><strong class="box-ok">Collecting.</strong> Every photograph is kept whole, not thinned, so the reader can be tuned
+    and later trained on real rises. {{ t.kept_frames }} kept
+    {%- if t.since %}, since {{ t.since | since(now) }}{% endif %}.</p>
+  {% else %}
+  <p class="muted">Off. Switch it on to keep every photograph whole (about 12 MB a day) and mark the real starter
+    level on them. {% if t.kept_frames %}{{ t.kept_frames }} photographs are kept from before.{% endif %}</p>
+  {% endif %}
+  {% if t.jars %}
+  <table class="box-probes">
+    <thead><tr><th>Jar</th><th>Photos</th><th>Marked</th><th>Rises marked</th><th>Reader right</th></tr></thead>
+    <tbody>
+    {%- for j in t.jars %}
+    <tr>
+      <td>{{ j.jar.name }}</td>
+      <td>{{ j.frames }}</td>
+      <td>{{ j.labelled }}{% if j.unreadable %} <span class="muted small">({{ j.unreadable }} can't tell)</span>{% endif %}</td>
+      <td>{{ j.rises }} of {{ t.target_rises }}{% if j.ready %} <span class="box-ok">enough</span>{% endif %}</td>
+      <td>{% if j.rule_score is not none %}{{ j.rule_score }}% <span class="muted small">of {{ j.rule_checked }}</span>{% else %}<span class="muted">-</span>{% endif %}</td>
+    </tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">A rise counts once it has marks in six different half hours after its feed. One marked rise is
+    enough to tune the reader; {{ t.target_rises }} a jar to train a model.
+    {%- if t.ready %} <strong>The set is big enough to train on.</strong>{% endif %}</p>
+  {% endif %}
+  <div class="row-actions">
+    <form method="post" action="/box/dataset/collect">
+      {%- if not t.collecting %}<input type="hidden" name="on" value="1">{% endif %}
+      <button class="btn{% if t.collecting %} btn-secondary{% endif %}" type="submit">
+        {%- if t.collecting %}Stop collecting{% else %}Start collecting{% endif %}</button>
+    </form>
+    {%- if t.kept_frames %}
+    <a class="btn" href="/box/label">Mark the rise</a>
+    <a class="btn btn-secondary" href="/box/dataset.zip">Download the set</a>
+    <a class="btn btn-secondary" href="/box/dataset.zip?unlabelled=1">With unmarked photos</a>
+    {%- endif %}
+  </div>
 </section>
 
 {% if heater is not none %}{% include "partials/heater_panel.html" ignore missing %}{% endif %}

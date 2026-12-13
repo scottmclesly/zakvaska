@@ -7,6 +7,29 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.21.0] - 2026-12-13
+
+The proofing box collects a training set for its rise reader.
+
+### Added
+
+- **Training set**, on the Box page. "Start collecting" keeps every
+  photograph whole instead of thinning it after three days, and keeps the
+  ones already on disk. Each photograph remembers where every jar's box was
+  when it was taken, so a box redrawn later does not change an old one.
+- **Mark the rise** (`/box/label`): one jar in one photograph at a time, the
+  jar large and the whole frame beside it. Click the starter's top, take the
+  reader's own line with one press, or say "can't tell". Right after each
+  feed comes first, then one photograph every half hour through the rise,
+  then the ones the reader was unsure of. Keys: Enter, R, X, S.
+- **How far along**: photographs, marks and marked rises for each jar, and
+  how often the reader agreed with the marks. A rise counts once six
+  different half hours after its feed are marked; ten a jar is enough to
+  train a model on.
+- **Download the set**: one zip of photographs, a crop of each jar, a
+  `labels.csv` with each mark beside the reader's own reading and the time
+  since the feed, and `feeds.csv`.
+
 ## [1.20.0] - 2026-12-12
 
 The assistant can put a wrong entry right.

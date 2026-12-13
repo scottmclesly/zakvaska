@@ -16,6 +16,9 @@ of all that is written down.
 - `RiseReading` is how high the starter stood in a jar in one frame, as a
   fraction of that box, bottom to top. Percent rise is worked out against
   the first reading after a feed, when it is asked for.
+- `RiseLabel` is where a person (or the assistant) says the starter's top
+  really was in one jar in one frame: the truth a reader is tuned and a
+  model is trained against (`services/rise_dataset.py`).
 
 Readings arrive every half minute and are kept every five (see
 `services/box.py`); the frames are thinned as they age. None of the ids here
@@ -26,7 +29,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, created_at_column, utcnow
@@ -94,6 +97,11 @@ class BoxFrame(Base):
     path: Mapped[str] = mapped_column(String(120), nullable=False)
     width: Mapped[int] = mapped_column(Integer, nullable=False)
     height: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Kept for the training set: never thinned (services/rise_dataset.py).
+    kept: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Where every jar's box was when it was taken, as JSON {jar_id: [x, y, w, h]},
+    # so a box redrawn later does not change what an old frame shows.
+    rois_json: Mapped[str | None] = mapped_column(Text)
 
 
 class JarRoi(Base):
@@ -124,3 +132,18 @@ class RiseReading(Base):
     confidence: Mapped[float] = mapped_column(Float, nullable=False)
     # Where the black feeding band is, on the same scale, if one was seen.
     band: Mapped[float | None] = mapped_column(Float)
+
+
+class RiseLabel(Base):
+    __tablename__ = "rise_label"
+    __table_args__ = (UniqueConstraint("frame_id", "jar_id", name="uq_rise_label_frame_jar"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    frame_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    jar_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    # Where the starter's top really was, on RiseReading's scale; null when
+    # whoever looked could not tell (fogged, hidden, jar out of its box).
+    level: Mapped[float | None] = mapped_column(Float)
+    # "baker" or "assistant".
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="baker")
+    labelled_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
