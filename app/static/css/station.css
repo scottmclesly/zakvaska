@@ -508,3 +508,12 @@
   @keyframes st-card-in { from { opacity: 0; transform: scale(0.97); } }
   @keyframes st-tick-in { from { stroke-dashoffset: 90; } to { stroke-dashoffset: 0; } }
 }
+
+/* Marking the rise (box/label.html): the jar's crop large, the whole frame beside it. */
+.label-pair { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: flex-start; }
+.label-crop { position: relative; line-height: 0; cursor: crosshair; touch-action: none; user-select: none; border: 1px solid var(--line); }
+.label-crop img { display: block; height: min(60vh, 480px); width: auto; pointer-events: none; }
+.label-whole { flex: 1 1 18rem; max-width: 32rem; }
+.label-line { position: absolute; left: 0; right: 0; height: 0; pointer-events: none; }
+.label-rule { border-top: 2px dashed var(--accent); }
+.label-mine { border-top: 3px solid var(--ok); box-shadow: 0 0 0 1px var(--paper); }

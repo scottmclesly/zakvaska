@@ -15,6 +15,8 @@ How much is kept:
   frame is kept for three days, then one an hour for thirty days, then none:
   at five minutes a frame the camera fills a gigabyte in a few weeks. What
   each frame *said* (`RiseReading`) is a few numbers and is kept for good.
+  A frame kept for the training set (`BoxFrame.kept`, see
+  `services/rise_dataset.py`) is never thinned.
   Frames are not part of an export, for the same reason.
 
 A jar's level only means something once the jar has a box drawn round it on
@@ -214,6 +216,9 @@ def store_frame(
         taken_at=now, device=(device or None), path=relative,
         width=image.size[0], height=image.size[1],
     )
+    from app.services import rise_dataset  # it reads this module
+
+    rise_dataset.stamp_frame(session, frame)
     session.add(frame)
     session.flush()
     readings = _read_jars(session, frame, image)
@@ -252,6 +257,9 @@ def reread_latest(session: Session) -> list[RiseReading]:
     except (OSError, BoxError):
         return []
     session.execute(delete(RiseReading).where(RiseReading.frame_id == frame.id))
+    from app.services import rise_dataset  # it reads this module
+
+    rise_dataset.restamp(session, frame)  # read with the new boxes, so it records them
     readings = _read_jars(session, frame, image)
     session.commit()
     return readings
@@ -266,7 +274,9 @@ def prune_frames(session: Session, now: datetime) -> int:
     gone = 0
     kept_hours: set[str] = set()
     old = session.scalars(
-        select(BoxFrame).where(BoxFrame.taken_at < now - KEEP_ALL_FRAMES).order_by(BoxFrame.taken_at)
+        select(BoxFrame)
+        .where(BoxFrame.taken_at < now - KEEP_ALL_FRAMES, BoxFrame.kept.is_(False))
+        .order_by(BoxFrame.taken_at)
     )
     for frame in list(old):
         hour = f"{frame.taken_at:%Y%m%d%H}"

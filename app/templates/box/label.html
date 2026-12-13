@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{#- One jar in one frame, for the training set: click where the starter's
+    top really is (static/js/label.js puts the line there and fills in the
+    level). The reader's own line is drawn too, so agreeing with it is one
+    press. Which jar and frame come next is services/rise_dataset.next_item. -#}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
+<script src="{{ url_for('static', path='/js/label.js') }}?v={{ asset_version }}" defer></script>
+{% endblock %}
+{% block nav %}<a href="/">Jars</a><a href="/box">The box</a>{% endblock %}
+{% block content %}
+<h1 class="section-title">Mark the rise</h1>
+{%- set p = progress %}
+<p class="muted">{{ p.labelled }} marked of {{ p.kept_frames }} kept photographs.
+  {%- for j in p.jars %} {{ j.jar.name }}: {{ j.rises }} of {{ p.target_rises }} rises.{% endfor %}
+  {%- if saved %} Saved.{% set s = saved.split('-') %} <a href="/box/label?frame={{ s[0] }}&jar={{ s[1] }}">Change it</a>{% endif %}</p>
+
+{% if item is none %}
+<section class="card stack">
+  <p>Nothing left to mark{% if only %} for that jar{% endif %}.
+    {%- if not p.collecting %} Collecting is off: <a href="/box#training">switch it on</a> to keep new photographs.{% endif %}</p>
+</section>
+{% else %}
+{%- set since = item.since_feed %}
+<section class="card stack">
+  <h2>{{ jar.name if jar else "Jar " ~ item.jar_id }}
+    <span class="muted small">{{ item.frame.taken_at | since(now) }}
+    {%- if since is not none %}, {{ (since.total_seconds() // 3600) | int }} h {{ ((since.total_seconds() % 3600) // 60) | int }} min after its feed{% endif %}</span></h2>
+  <p class="muted">Click where the top of the starter is: the top of the solid starter, not foam stuck to the glass
+    above it. The dashed line is what the reader thought{% if reading is none %} (it read nothing here){% endif %}.
+    {%- if existing %} Marked before{% if existing.level is none %} as "can't tell"{% endif %}.{% endif %}</p>
+  <div class="label-pair">
+    <div class="label-crop" id="label-crop">
+      <img src="/box/frame/{{ item.frame.id }}/jar/{{ item.jar_id }}.jpg" alt="The inside of the jar" draggable="false">
+      {%- if reading %}<span class="label-line label-rule" style="bottom: {{ reading.level * 100 }}%;"></span>{% endif %}
+      <span class="label-line label-mine" id="label-mine"
+        {%- if existing and existing.level is not none %} style="bottom: {{ existing.level * 100 }}%;"{% else %} hidden{% endif %}></span>
+    </div>
+    <div class="label-whole">
+      <div class="box-frame">
+        <img src="/box/frame/{{ item.frame.id }}.jpg" alt="The whole photograph" draggable="false">
+        <div class="box-roi" data-picked="1" style="left: {{ item.roi[0] * 100 }}%; top: {{ item.roi[1] * 100 }}%; width: {{ item.roi[2] * 100 }}%; height: {{ item.roi[3] * 100 }}%;"></div>
+      </div>
+    </div>
+  </div>
+  <form method="post" action="/box/label" id="label-form" class="row-actions">
+    <input type="hidden" name="frame_id" value="{{ item.frame.id }}">
+    <input type="hidden" name="jar_id" value="{{ item.jar_id }}">
+    <input type="hidden" name="only" value="{{ only or '' }}">
+    <input type="hidden" name="skip" value="{{ skip }}">
+    <input type="hidden" name="level" id="label-level"
+      value="{% if existing and existing.level is not none %}{{ existing.level }}{% endif %}">
+    <button class="btn" type="submit" id="label-save"{% if not (existing and existing.level is not none) %} disabled{% endif %}>Save <span class="muted small">Enter</span></button>
+    {%- if reading %}
+    <button class="btn btn-secondary" type="submit" id="label-rule" data-level="{{ reading.level }}">The dashed line is right <span class="muted small">R</span></button>
+    {%- endif %}
+    <button class="btn btn-secondary" type="submit" name="unreadable" value="1" id="label-cant">Can't tell <span class="muted small">X</span></button>
+    <a class="btn btn-secondary" id="label-skip" href="/box/label?{% if only %}only={{ only }}&{% endif %}skip={{ skip_next }}">Skip <span class="muted small">S</span></a>
+  </form>
+  {%- if p.jars | length > 1 %}
+  <p class="muted small">Only one jar:
+    {%- for j in p.jars %} <a href="/box/label?only={{ j.jar.id }}">{{ j.jar.name }}</a>{% endfor %}
+    {%- if only %} <a href="/box/label">all jars</a>{% endif %}</p>
+  {%- endif %}
+</section>
+{% endif %}
+{% endblock %}

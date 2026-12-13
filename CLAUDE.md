@@ -318,6 +318,12 @@ back; there are no commands for it. Things to hold to:
   jars with smeared walls, condensation, bubbles and the band, with the
   truth known. No real frame has been read yet: every threshold in
   `rise_vision.py` is a first guess to be set against the real camera.
+- **The training set** (`services/rise_dataset.py`, `/box/label`, off:
+  `box_collect`): while collecting, frames are `BoxFrame.kept` and never
+  thinned; every frame carries the jar boxes it was read with
+  (`rois_json`), and a `RiseLabel` is the true level of one jar in one
+  frame (null: can't tell). The export is a zip of frames, crops and
+  `labels.csv`. Nothing here deletes a frame or a label.
 - The chart on a jar's page is `services/box_chart.py` + inline SVG
   (`partials/box_chart.html`); its styles are in `app.css` because the jar
   page does not load `station.css`.

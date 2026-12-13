@@ -2,20 +2,24 @@
 
 Two endpoints take what the box node sends (readings as JSON, a frame as a
 raw JPEG). The `/box` page shows the newest frame and is where each jar's
-box is drawn on it; `/box/calibrate` is the ice bath for the probes.
+box is drawn on it; `/box/calibrate` is the ice bath for the probes;
+`/box/label` is where the training set's labels are made
+(`services/rise_dataset.py`).
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.background import BackgroundTask
 
 from app.models import BoxFrame, Probe
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
-from app.services import box, box_live
+from app.services import box, box_live, rise_dataset
 from app.services import jars as jar_service
 from app.templates_env import render
 
@@ -140,6 +144,7 @@ def box_page(request: Request, ctx: Ctx, error: str = ""):
             "rh_pct": humidity.value if humidity else None,
             "probes": _probe_rows(ctx),
             "heater": _heater_panel(ctx),
+            "training": rise_dataset.progress(ctx.session),
             "error": error,
         },
     )
@@ -236,3 +241,102 @@ def calibrate(ctx: Ctx, probe_id: int, clear: Annotated[str | None, Form()] = No
     except box.BoxError as exc:
         return _see_other(f"/box/calibrate?error={str(exc)[:160]}")
     return _see_other("/box/calibrate")
+
+
+# --- the rise training set ----------------------------------------------------------
+
+
+def _skips(raw: str) -> set[tuple[int, int]]:
+    """"12-3,14-1": frame and jar pairs passed over in this sitting."""
+    out = set()
+    for part in raw.split(",")[:60]:
+        frame, _, jar = part.partition("-")
+        if frame.isdigit() and jar.isdigit():
+            out.add((int(frame), int(jar)))
+    return out
+
+
+@router.post("/box/dataset/collect")
+def dataset_collect(ctx: Ctx, on: Annotated[str | None, Form()] = None):
+    """Start or stop keeping every frame whole for the training set."""
+    rise_dataset.set_collecting(ctx.session, f.checkbox(on), ctx.now)
+    return _see_other("/box#training")
+
+
+@router.get("/box/label", response_class=HTMLResponse)
+def label_page(
+    request: Request, ctx: Ctx, frame: int | None = None, jar: int | None = None,
+    only: int | None = None, skip: str = "", saved: str = "",
+):
+    """One jar in one frame: click where the starter's top really is. With
+    no frame given, the one most worth labelling next."""
+    skips = _skips(skip)
+    item = None
+    if frame is not None and jar is not None:
+        row = ctx.session.get(BoxFrame, frame)
+        item = rise_dataset.item_for(ctx.session, row, jar) if row is not None else None
+        if item is None:
+            raise HTTPException(status_code=404, detail="That jar has no box on that frame")
+    else:
+        item = rise_dataset.next_item(ctx.session, jar_id=only, skip=skips)
+    context: dict[str, Any] = {
+        "title": "Mark the rise", "item": item, "only": only, "skip": skip, "saved": saved,
+        "progress": rise_dataset.progress(ctx.session),
+    }
+    if item is not None:
+        jar_row = jar_service.get_jar(ctx.session, item.jar_id)
+        existing = rise_dataset.label_for(ctx.session, item.frame.id, item.jar_id)
+        context.update({
+            "jar": jar_row,
+            "reading": rise_dataset.reading_for(ctx.session, item.frame.id, item.jar_id),
+            "existing": existing,
+            "skip_next": ",".join(filter(None, [skip, f"{item.frame.id}-{item.jar_id}"])),
+        })
+    return render(request=request, ctx=ctx, name="box/label.html", context=context)
+
+
+@router.post("/box/label")
+def label_save(
+    ctx: Ctx,
+    frame_id: Annotated[int, Form()],
+    jar_id: Annotated[int, Form()],
+    level: Annotated[str, Form()] = "",
+    unreadable: Annotated[str | None, Form()] = None,
+    only: Annotated[str, Form()] = "",
+    skip: Annotated[str, Form()] = "",
+):
+    frame = ctx.session.get(BoxFrame, frame_id)
+    if frame is None:
+        raise HTTPException(status_code=404, detail="No such frame")
+    value = None if f.checkbox(unreadable) else f.req_float(level, field="Level")
+    try:
+        rise_dataset.label(ctx.session, frame, jar_id, value, ctx.now)
+    except rise_dataset.DatasetError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    query = urlencode({k: v for k, v in {"only": only, "skip": skip, "saved": f"{frame_id}-{jar_id}"}.items() if v})
+    return _see_other(f"/box/label?{query}")
+
+
+@router.get("/box/frame/{frame_id}/jar/{jar_id}.jpg")
+def box_frame_jar(ctx: Ctx, frame_id: int, jar_id: int) -> Response:
+    """The inside of one jar's box on one frame, as it was drawn then."""
+    frame = ctx.session.get(BoxFrame, frame_id)
+    roi = rise_dataset.frame_rois(frame).get(jar_id) if frame is not None else None
+    if roi is None:
+        raise HTTPException(status_code=404, detail="That jar has no box on that frame")
+    try:
+        data = rise_dataset.crop_jpeg(frame, roi)
+    except (OSError, box.BoxError) as exc:
+        raise HTTPException(status_code=404, detail="That frame is no longer kept") from exc
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.get("/box/dataset.zip")
+def dataset_zip(ctx: Ctx, unlabelled: str | None = None) -> FileResponse:
+    """The training set as one zip: frames, jar crops, labels and feeds."""
+    path = rise_dataset.export_zip(ctx.session, ctx.now, unlabelled=f.checkbox(unlabelled))
+    return FileResponse(
+        path, media_type="application/zip",
+        filename=f"zakvaska-rise-set-{ctx.now:%Y%m%d-%H%M}.zip",
+        background=BackgroundTask(path.unlink, missing_ok=True),
+    )
