@@ -224,6 +224,13 @@ Three things to hold to:
   never weighed empty). The first card says which, aloud and on screen
   (`opening`), and stays `OPENING_S` so it is heard. One tap, one feed;
   never over a feed under way. Open pages go to it (`tag_starts`).
+  Starter in it asks "this jar or a clean one?", answered with full hands
+  (Scott, 2026-12-13): the scale pressed twice is this jar; an empty jar
+  put on in its place within `CLEAN_BAND_G` of a known empty weight is the
+  clean jar (`Session._ask`). The second press counts as it lands.
+  **A tare is not a restart**: the scale reports every tare, the hub passes
+  it on (`Hub.tared`), and a feed under way carries what the scale read the
+  moment before (`Session.on_tare`), except the clear step's own.
 
 **Ingredients and their tags.** A tag is a jar's (`Jar.nfc_uid`: which
 starter) or an ingredient's (`Ingredient.nfc_uid`: what is in a container),

@@ -42,6 +42,8 @@ def post_scale(payload: Annotated[Any, Body()], session: Db) -> JSONResponse:
         event = scale_service.record(session, payload)
     except scale_service.ScaleError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if event.kind == "tare":
+        scale_live.hub.tared()  # a feed under way keeps its weights (`station`)
     return JSONResponse({"ok": True, "id": event.id}, status_code=201)
 
 

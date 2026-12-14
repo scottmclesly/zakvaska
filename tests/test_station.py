@@ -1283,3 +1283,150 @@ class TestTheStarterAgain:
         rig.scale.add(20.0, over=1.0)
         rig.run(2.0)
         assert "redo_starter" not in session.actions()
+
+
+# --- 2026-12-13: a quicker pair, and a tare that breaks nothing ----------------
+
+
+class TestTheSecondTapCountsAsItLands:
+    """Scott, 2026-12-13: double tapping was slow to react."""
+
+    def test_the_pair_is_answered_before_the_hand_comes_off(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [95, 0, 105])                 # the second, still down
+        assert session.step is Step.FLOUR and session.knocks == 1
+
+    def test_the_first_tap_is_answered_on_its_own(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [95, 0])
+        view = session.view(grams)
+        assert view["taps"] == 1 and view["knocks"] == 0 and session.step is Step.MIX
+
+    def test_a_first_tap_still_has_to_come_back_off(self):
+        # A jar put down, or a hand leaned on it, is never the first tap.
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [95, 100, 98, 100, 97, 99, 100, 98, 100, 99, 100, 98, 100])
+        assert session.step is Step.MIX
+
+    def test_one_tap_and_its_bounce_is_one_tap(self):
+        # From 12-13: a firm press, then a little bounce of under 20 g.
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [287, 0, 19, 0, 0, 0])
+        assert session.step is Step.MIX
+
+    def test_two_seconds_apart_is_too_far(self):
+        rig = Rig()
+        session = rig.session()
+        feed_up_to_mix(rig, session)
+        readings(rig, [95, 0])
+        rig.t += station.PRESS_GAP_S + 0.2
+        readings(rig, [0, 105, 0])
+        assert session.step is Step.MIX
+
+    def test_the_pairs_of_12_13_still_count(self):
+        # The second landed 0.2 to 1.5 s after the first came off.
+        for between in (1, 4, 8):
+            rig = Rig()
+            session = rig.session()
+            feed_up_to_mix(rig, session)
+            readings(rig, [205, 0] + [0] * between + [94, 0])
+            assert session.step is Step.FLOUR, between
+
+
+def feed_up_to_flour(rig: Rig, session: station.Session) -> None:
+    feed_up_to_mix(rig, session)
+    session.press("done")
+    rig.until(session, Step.FLOUR)
+
+
+class TestATareInTheMiddle:
+    """Scott, 2026-12-13: the tare button, pressed by mistake at the flour,
+    and the feed stopped. The jar never left the scale."""
+
+    def rig(self) -> tuple[Rig, station.Session]:
+        rig = Rig()
+        session = rig.session()
+        rig.hub.on_tare(session.on_tare)
+        return rig, session
+
+    def test_the_flour_goes_on_from_where_it_was(self):
+        rig, session = self.rig()
+        feed_up_to_flour(rig, session)
+        rig.scale.add(40.0, over=1.0)
+        rig.run(2.0)
+        rig.scale.tare()
+        rig.hub.tared()
+        rig.run(1.0)
+        view = session.view(grams)
+        assert session.step is Step.FLOUR and not session.paused
+        assert view["big"] == "40 g"
+        rig.scale.add(60.0, over=1.0)
+        rig.until(session, Step.STIR)
+        assert session.flour_g == [100.0]
+        assert session.log["tared"] == [{"step": "flour", "g": EMPTY + 30.0 + 100.0 + 40.0}]
+
+    def test_a_tare_with_a_thumb_on_the_scale_takes_the_weight_at_rest(self):
+        rig, session = self.rig()
+        feed_up_to_flour(rig, session)
+        rig.scale.add(40.0, over=1.0)
+        rig.run(2.0)
+        rig.scale.add(150.0, over=0.1)               # pressing the button
+        rig.run(0.4)
+        rig.scale.tare()
+        rig.hub.tared()
+        rig.scale.add(-150.0, over=0.1)
+        rig.run(2.0)
+        assert session.view(grams)["big"] == "40 g"
+
+    def test_and_the_jar_can_still_be_lifted(self):
+        rig, session = self.rig()
+        feed_up_to_flour(rig, session)
+        rig.scale.tare()
+        rig.hub.tared()
+        rig.run(1.0)
+        load = rig.scale.load
+        rig.scale.lift()
+        rig.run(1.0)
+        assert session.paused
+        rig.scale.put(load)
+        rig.run(2.0)
+        assert not session.paused and session.step is Step.FLOUR
+
+    def test_a_tare_with_the_jar_off_moves_nothing(self):
+        rig, session = self.rig()
+        feed_up_to_flour(rig, session)
+        load = rig.scale.load
+        rig.scale.lift()
+        rig.run(2.0)
+        rig.scale.tare()                             # an empty scale, at zero already
+        rig.hub.tared()
+        rig.scale.put(load)
+        rig.run(2.0)
+        assert not session.paused and session.view(grams)["big"] == "0 g"
+
+    def test_a_press_in_hand_is_void(self):
+        rig, session = self.rig()
+        feed_up_to_mix(rig, session)
+        readings(rig, [95, 0])
+        rig.scale.tare()
+        rig.hub.tared()
+        readings(rig, [-(EMPTY + 130.0) + 105])      # the old zero, plus a tap
+        assert session.step is Step.MIX
+
+    def test_the_hub_tells_whoever_listens(self):
+        hub = Hub(clock=lambda: 5.0)
+        heard: list[int] = []
+        listener = lambda: heard.append(1)  # noqa: E731
+        hub.on_tare(listener)
+        hub.tared()
+        hub.off_tare(listener)
+        hub.tared()
+        assert heard == [1]

@@ -58,6 +58,8 @@ class Counter:
                 if command == "tare":
                     self.scale.tare()
                     self.tares += 1
+                    # ...and the scale reports it, as it does any tare.
+                    self.client.post("/api/sensors/scale", json={"type": "tare"})
                 else:
                     assert command.startswith("send 44"), command
                     self.sent.append(command)
@@ -501,7 +503,33 @@ class TestAJarsSettings:
         session.commit()
         plan = station.plan_for(session, jar)
         assert (plan.keep_g, plan.water_g) == (15.0, 40.0)
-        assert [(f.name, f.grams) for f in plan.flours] == [("dark rye", 45.0)]
+        # The amount follows the last feed; the name is the jar's own.
+        assert [(f.name, f.grams) for f in plan.flours] == [("whole rye", 45.0)]
+
+    def test_the_flour_is_named_by_the_jar_not_by_a_stopgap_feed(self, session, jar):
+        # Scott, 2026-12-13: a rye jar fed bread flour once, while the rye
+        # ran out, went on being called bread flour, aloud.
+        rye = ingredient_service.create(session, name="Whole rye flour", role="flour")
+        jar.feed_flours = []
+        jar.flour_type, jar.flour_ingredient_id = "One in a Mill", rye.id
+        jar_service.log_feeding(
+            session, jar, starter_g=30.0, flour_g=100.0, water_g=100.0, flour_type="Bread flour"
+        )
+        session.commit()
+        (flour,) = station.plan_for(session, jar).flours
+        assert flour.name == "Whole rye flour" and flour.expected.id == rye.id
+        jar.flour_ingredient_id = None
+        assert station.plan_for(session, jar).flours[0].name == "One in a Mill"
+
+    def test_the_station_feeds_flour_is_what_is_said(self, client, session, counter, jar):
+        jar.feed_flours[0].flour_type = "Whole rye flour"
+        session.commit()
+        client.post("/station/start", data={"jar_id": jar.id})
+        feed = station.current()
+        feed.step, feed.phase = station.Step.FLOUR, station.Phase.BANNER
+        view = counter.view()
+        assert view["banner"]["say"].startswith("Next, Whole rye flour:")
+        assert "bread" not in view["banner"]["say"].lower()
 
     def test_a_jar_takes_its_types_weight_until_it_has_its_own(self, session, jar):
         kind = JarType(name="24 oz", empty_g=300.0)
@@ -1598,6 +1626,48 @@ class TestTheWrongJarOnTheCounter:
         assert session.scalars(select(Feeding)).all() == []
 
 
+class TestATareMidFeed:
+    """Scott, 2026-12-13: the scale's tare button, pressed by mistake at the
+    flour, stopped the feed. The jar is still on the scale: what it read is
+    carried on, and the step goes on where it was."""
+
+    def test_the_flour_carries_on_after_the_scale_is_tared(self, client, session, counter, jar):
+        client.post("/station/start", data={"jar_id": jar.id})
+        counter.until("jar_on")
+        counter.scale.put(EMPTY + 180.0)
+        counter.until("discard")
+        counter.scale.lift()
+        counter.run(2.0)
+        counter.scale.put(EMPTY + 30.0)
+        counter.until("water")
+        counter.scale.add(100.0, over=2.0)
+        counter.until("mix")
+        counter.run(1.4)
+        counter.press("done")
+        counter.until("flour")
+        counter.scale.add(40.0, over=1.0)
+        counter.run(2.0)
+        counter.scale.tare()                                 # the button, by a floury thumb
+        client.post("/api/sensors/scale", json={"type": "tare"})
+        counter.run(2.0)
+        view = counter.view()
+        assert view["step"] == "flour" and not view["paused"]
+        assert view["big"] == "40 g"
+        counter.scale.add(60.0, over=1.0)
+        counter.until("stir")
+        assert station.current().flour_g == [pytest.approx(100.0, abs=0.5)]
+        assert station.current().log["tared"] == [
+            {"step": "flour", "g": pytest.approx(EMPTY + 170.0, abs=0.5)}
+        ]
+
+    def test_the_clear_steps_own_tare_still_zeroes_the_scale(self, client, counter, jar):
+        counter.scale.zero = 12.0           # left tared under a spoon: reads -12 g
+        counter.run(1.0)
+        client.post("/station/start", data={"jar_id": jar.id})
+        counter.until("jar_on")
+        assert counter.tares == 1 and "tared" not in station.current().log
+
+
 class TestTheTrace:
     def test_the_last_readings_can_be_looked_back_over(self, client, counter):
         counter.scale.put(300.0)
@@ -1676,7 +1746,11 @@ class TestAJarOnTheScaleStartsItsOwnFeed:
         assert view["step"] == "jar_on" and view["phase"] == "measure"
         assert [b["id"] for b in view["buttons"]] == ["way_same", "way_clean"]
         assert view["buttons"][0]["label"] == "Feed in Old Rye"
-        assert view["question"].startswith("Old Rye is on the scale with 180 grams of starter")
+        assert view["question"] == (
+            "Old Rye has 180 grams of starter in it. Put an empty jar on the scale for a"
+            " clean jar, or press the scale twice to feed in this jar."
+        )
+        assert view["knock"].startswith("Hands full? Press the scale twice for this jar")
         assert client.get("/api/station/tap").json()["feed"] == before + 1
         # Nothing moves while it asks, however long the jar sits there.
         counter.run(10.0)
@@ -1715,6 +1789,86 @@ class TestAJarOnTheScaleStartsItsOwnFeed:
         counter.scale.put(EMPTY + 2.0 + 30.0)
         counter.until("water")
         assert station.current().starter_g == pytest.approx(30.0, abs=0.5)
+
+    # Scott, 2026-12-13: choosing this jar or a clean one took the mouse.
+    def press_scale(self, counter: Counter, grams: float = 200.0) -> None:
+        counter.scale.add(grams, over=0.1)
+        counter.run(0.4)
+        counter.scale.add(-grams, over=0.1)
+        counter.run(0.4)
+
+    def test_pressing_the_scale_twice_is_this_jar(self, counter, tagged):
+        self.put_on_and_read(counter, EMPTY + 180.0)
+        self.press_scale(counter)
+        assert counter.view()["step"] == "jar_on"       # one press is not it
+        self.press_scale(counter)
+        view = counter.view()
+        assert view["mode"] == station.SAME and view["step"] == "discard"
+        log = station.current().log
+        assert log["asked"] == {"contents_g": 180.0, "chose": station.SAME, "by": "scale"}
+        assert log["knocks"] == ["way_same"]
+
+    def test_an_empty_jar_put_on_in_its_place_is_the_clean_jar(self, counter, tagged):
+        self.put_on_and_read(counter, EMPTY + 180.0)
+        counter.scale.lift()
+        counter.run(1.0)
+        assert counter.view()["note"] == "Now put the empty jar on the scale. Or put Old Rye back."
+        counter.scale.put(EMPTY + 6.0)                  # another jar of the same kind
+        counter.run(4.0)
+        view = counter.view()
+        assert view["mode"] == station.CLEAN and view["step"] == "starter"
+        assert view["banner"]["opening"] == "A clean jar, 418 g. Feeding Old Rye into it."
+        assert station.current().empty_g == pytest.approx(EMPTY + 6.0, abs=0.5)
+        assert station.current().log["asked"]["by"] == "scale"
+        counter.scale.put(EMPTY + 6.0 + 30.0)
+        counter.until("water")
+        assert station.current().starter_g == pytest.approx(30.0, abs=0.5)
+
+    def test_any_empty_jar_the_notebook_knows_will_do(self, session, counter, tagged):
+        small = jar_service.create_jar(session, name="Spare", origin=JarOrigin.HOMEMADE)
+        small.empty_g = 300.0
+        session.commit()
+        self.put_on_and_read(counter, EMPTY + 180.0)
+        counter.scale.lift()
+        counter.run(1.0)
+        counter.scale.put(305.0)
+        counter.run(4.0)
+        assert counter.view()["step"] == "starter"
+        assert station.current().empty_g == pytest.approx(305.0, abs=0.5)
+
+    def test_the_old_jar_put_back_is_still_a_question(self, counter, tagged):
+        self.put_on_and_read(counter, EMPTY + 180.0)
+        counter.scale.lift()
+        counter.run(1.0)
+        counter.scale.put(EMPTY + 180.0)
+        counter.run(3.0)
+        view = counter.view()
+        assert view["step"] == "jar_on" and view["buttons"][0]["id"] == "way_same"
+        self.press_scale(counter)
+        self.press_scale(counter)
+        assert counter.view()["step"] == "discard"
+
+    def test_a_jar_that_weighs_like_no_empty_one_is_asked_about(self, counter, tagged):
+        self.put_on_and_read(counter, EMPTY + 180.0)
+        counter.scale.lift()
+        counter.run(1.0)
+        counter.scale.put(EMPTY + 90.0)
+        counter.run(4.0)
+        view = counter.view()
+        assert view["step"] == "jar_on" and view["note"].startswith("That does not weigh like")
+        counter.press("way_clean")                      # it is one after all
+        counter.run(3.0)
+        view = counter.view()
+        assert view["mode"] == station.CLEAN
+        assert [b["id"] for b in view["buttons"]] == ["accept_jar"]   # not "take the old one off"
+
+    def test_pressing_an_empty_scale_is_not_this_jar(self, counter, tagged):
+        self.put_on_and_read(counter, EMPTY + 180.0)
+        counter.scale.lift()
+        counter.run(2.0)
+        self.press_scale(counter)
+        self.press_scale(counter)
+        assert counter.view()["step"] == "jar_on"
 
     def test_an_empty_jar_is_fed_as_a_clean_one(self, counter, tagged):
         self.put_on_and_read(counter, EMPTY + 3.0)

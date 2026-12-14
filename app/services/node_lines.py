@@ -496,6 +496,8 @@ def _take(
             if isinstance(ts, int) and not isinstance(ts, bool) and ts >= 0:
                 event["ts"] = ts
             scale_service.record(session, event)
+            if kind == "tare":
+                hub.tared()  # a feed under way keeps its weights (`station`)
     except (LineError, scale_service.ScaleError):
         pass  # a line that does not hold up is dropped; the rest still count
 

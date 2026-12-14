@@ -39,8 +39,14 @@ How the weights are worked out:
   presses on it, from rest and back to rest, are the button on the card at
   the steps that only wait for one (the two mixes and the save). See
   `_knocked`.
+- **"This jar or a clean one?"**, asked when a tag starts a feed with
+  starter in the jar, is answered on the scale too: pressed twice, this
+  jar; the jar lifted off and an empty jar put on that weighs like one the
+  notebook knows (`CLEAN_BAND_G`), the clean jar. See `_ask`.
 - The scale *is* zeroed once, at the start, if it is sitting empty and not
-  reading zero. That is the only command this sends it.
+  reading zero. That is the only command this sends it. A tare anywhere
+  else (its own button, pressed by mistake) changes nothing that was
+  weighed: what it read the moment before is carried on (`on_tare`).
 
 The session lives in memory, like the live readings it runs on
 (`scale_live`). One scale, so one session at a time. Cancelling, or
@@ -119,8 +125,11 @@ PRESS_MIN_G = 25.0
 PRESS_BACK_G = 15.0
 #: ...in no longer than this. Longer is something put down, or leaned on.
 PRESS_MAX_S = 2.0
-#: The second press has to end within this of the first.
-PRESS_GAP_S = 3.0
+#: The second press has to land within this of the first one ending. It
+#: counts the moment it lands, not when the hand comes off again: waiting
+#: for that, and allowing three seconds between, read as slow (Scott,
+#: 2026-12-13). The real pairs on 12-13 landed 0.2 to 1.5 s apart.
+PRESS_GAP_S = 2.0
 #: A scale swings under its rest as a hand comes off it. A dip this long in
 #: the middle of pressing is that swing; one that lasts is the jar lifted.
 PRESS_DIP_S = 0.6
@@ -146,6 +155,11 @@ EMPTY_BAND_G = 8.0
 #: Lighter than its empty weight by more than this is not that jar (or not
 #: all of it): nothing is started.
 TOO_LIGHT_G = 15.0
+#: Asked "this jar or a clean one?", a jar put on in place of the old one
+#: that weighs within this of an empty jar the notebook knows (this one's
+#: own, its type's, any other jar's) is a clean jar, and is taken as one:
+#: no button (Scott, 2026-12-13).
+CLEAN_BAND_G = 25.0
 #: The first card of a feed started by a tag stays at least this long, so
 #: what was chosen is heard through before anything moves.
 OPENING_S = 6.0
@@ -268,7 +282,17 @@ def plan_for(session: DbSession, jar: Jar) -> Plan:
         if row.grams > 0
     )
     if not flours:
-        name = (previous.flour_type if previous else None) or jar.flour_type or "flour"
+        # Named by the jar: its flour's supply, else the flour it is said to
+        # take. The last feed's name comes only after those: it may have been
+        # a stopgap (bread flour in a rye jar, Scott, 2026-12-13), and a feed
+        # named after it would say it again, and again.
+        fed = ingredient_service.get(session, jar.flour_ingredient_id)
+        name = (
+            (fed.name if fed is not None else None)
+            or jar.flour_type
+            or (previous.flour_type if previous else None)
+            or "flour"
+        )
         flours = (
             FlourPlan(
                 name,
@@ -396,6 +420,7 @@ class Session:
         waters: frozenset[int] = frozenset(),
         colours: dict[int, str] | None = None,
         banner_s: float = BANNER_S,
+        empties: tuple[float, ...] = (),
     ) -> None:
         self.jar_id = jar_id
         self.jar_name = jar_name
@@ -445,6 +470,11 @@ class Session:
         #: A feed its tag started with starter in the jar asks first: this
         #: jar or a clean one. {"g", "contents_g"} while it asks.
         self.asking: dict[str, float] | None = None
+        #: While it asks: the old jar has come off the scale.
+        self._ask_off = False
+        #: What the empty jars the notebook knows weigh: how a clean jar put
+        #: on while it asks is known for one.
+        self._empties = tuple(e for e in empties if e is not None)
         #: Told "a clean jar" with the old one on the scale: it comes off first.
         self.swapping = False
         #: Said on the first card of a feed its tag started: which way, and why.
@@ -466,6 +496,7 @@ class Session:
         self.calls = 0  # counts calls to come and mix; the page sounds each
         self._called_at = 0.0
         self.knocks = 0  # counts buttons pressed this way; the page ticks
+        self.taps = 0  # counts first presses, so the page can answer each
         self.save_asked = False  # the save was pressed on the scale
         self._rest: float | None = None
         self._press_since: float | None = None
@@ -488,6 +519,9 @@ class Session:
         self._held_since: float | None = None
         self._held_g = 0.0
         self._last_tare = float("-inf")
+        # What the scale itself last read, before any offset: what a tare
+        # zeroes it to, so what is carried after one (`on_tare`).
+        self._raw_last: float | None = None
         self._base: float | None = None
         self._started_contents: float | None = None
         self._touched = hub.now()
@@ -521,6 +555,32 @@ class Session:
             elif self.step is not Step.SAVED:
                 self.other_jar = {"id": tag.jar_id, "name": tag.jar_name, "uid": tag.uid}
                 self._held_since = None
+
+    def on_tare(self) -> None:
+        """The scale was zeroed in the middle of the feed: its tare button
+        pressed by a hand full of flour (Scott, 2026-12-13, at the flour),
+        or on purpose. What was on it is still there, so what it read the
+        moment before is carried from now on, as a scale that woke is
+        (`_resuming`), and the step goes on where it was. That is what the
+        scale zeroed to, a thumb on its button included: the thumb's weight
+        coming off again is not taken for flour taken out. Our own tare at
+        the clear step is not this: that one is meant to move the zero."""
+        with self._lock:
+            now = self._hub.now()
+            if self.step in (Step.CLEAR, Step.SUMMARY, Step.SAVED):
+                return
+            if now - self._last_tare < TARE_EVERY_S:
+                return  # the report of the tare we asked for
+            before = self._raw_last
+            entry: dict[str, Any] = {"step": self.step.value}
+            if before is not None and abs(before) > TOLERANCE_G:
+                self._offset += before
+                entry["g"] = round(before, 1)
+            self.log.setdefault("tared", []).append(entry)
+            self._raw_last = 0.0
+            self._held_since = None
+            # A press in hand is void: the reading under it jumped.
+            self._rest, self._press_since, self._presses, self._low_since = None, None, 0, None
 
     def begin_on_scale(self, g: float, *, ask: bool = False) -> None:
         """The jar is already standing on the scale, at `g`: the clear and
@@ -562,6 +622,7 @@ class Session:
         if self.step is Step.SAVED:
             return
         now = r.at
+        self._raw_last = r.g
         if self.other_jar is not None:
             # The wrong jar is on the counter: nothing is weighed, nothing
             # moves on, and the scale is no button.
@@ -621,7 +682,8 @@ class Session:
                 self._last_settled = g
             return
         if self.asking is not None:
-            return  # nothing moves until the baker says which way
+            self._ask(g, settled, now)  # nothing else moves until it is answered
+            return
         handler = {
             Step.CLEAR: self._clear,
             Step.JAR_ON: self._jar_on,
@@ -717,7 +779,9 @@ class Session:
         together on the scale, which is slow to let go: the weight only
         dips between them. So a tap is over when the weight has fallen to
         half its height, and the next may start from there, as long as it
-        climbs again and is not just the first one dying away.
+        climbs again and is not just the first one dying away. The second
+        counts the moment it has climbed far enough: the pair is answered
+        as the finger lands, not after it lifts.
 
         Anything else is not a tap and voids the count: a spoon left in the
         jar (too long), a nudge (too light), a jar lifted (the wrong way),
@@ -755,12 +819,23 @@ class Session:
         else:
             self._low_since = None
         if self._press_since is None:
-            if g > rest + PRESS_BACK_G:
-                self._press_since, self._press_peak, self._press_floor = now, g, rest
-            elif settled:
-                self._rest = g
-            return False
+            if g <= rest + PRESS_BACK_G:
+                if settled:
+                    self._rest = g
+                return False
+            # A press begins; the reading it begins on may already be enough.
+            self._press_since, self._press_peak, self._press_floor = now, g, rest
         self._press_peak = max(self._press_peak, g)
+        if self._presses == 1 and self._tall(rest):
+            # The second press, as it lands: that is the pair. A first press
+            # still has to come back off (below), so a jar put down or a hand
+            # leaned on is never taken for one.
+            self._press_log(now, "press", h=self._press_peak - rest,
+                            s=now - self._press_since, n=2)
+            self._presses = 0
+            self._press_since = None
+            self._rest = None  # the hand is still on it: the next card starts afresh
+            return True
         if now - self._press_since > PRESS_MAX_S:
             self._press_log(now, "long", h=self._press_peak - rest, s=now - self._press_since)
             self._rest = None  # it stayed: put down, not tapped
@@ -769,8 +844,7 @@ class Session:
         if g > rest + max(PRESS_BACK_G, height / 2):
             return False  # still down
         fresh = self._press_floor == rest
-        climbed = self._press_peak - self._press_floor
-        tall = height >= PRESS_MIN_G and climbed >= (PRESS_MIN_G if fresh else PRESS_MIN_G / 2)
+        tall = self._tall(rest)
         length = now - self._press_since
         if g > rest + PRESS_BACK_G:
             # Not back at rest: whatever comes next starts from here.
@@ -784,11 +858,19 @@ class Session:
             return False
         self._presses += 1
         self._press_ended = now
+        self.taps += 1  # the page answers the first press at once
         self._press_log(now, "press", h=height, s=length, n=self._presses)
-        if self._presses < 2:
-            return False
-        self._presses = 0
-        return True
+        return False
+
+    def _tall(self, rest: float) -> bool:
+        """The press in hand has gone far enough to be one: `PRESS_MIN_G`
+        over the rest, and half that up from where it began if it began on
+        the last one dying away (which is not just that one fading)."""
+        fresh = self._press_floor == rest
+        climbed = self._press_peak - self._press_floor
+        return self._press_peak - rest >= PRESS_MIN_G and climbed >= (
+            PRESS_MIN_G if fresh else PRESS_MIN_G / 2
+        )
 
     def _press_log(self, now: float, what: str, **figures: float) -> None:
         """One line of evidence about a press, on the feeding: seconds from
@@ -1116,10 +1198,51 @@ class Session:
         self.flour_index = 0
         self._go(Step.FLOUR)
 
-    def _choose_way(self, mode: str) -> None:
-        """The answer to "this jar or a clean one?" (`begin_on_scale`)."""
+    def _ask(self, g: float, settled: bool, now: float) -> None:
+        """"This jar or a clean one?", answered on the scale, hands full.
+
+        Pressed twice, with the jar still on it: this jar. Lifted off and an
+        empty jar put on in its place: that is the clean jar, weighed there
+        and then. The old jar put back is still a question. A jar that weighs
+        like no empty jar the notebook knows is asked about, not believed.
+        """
+        asked = self.asking or {}
+        if not self._ask_off:
+            if self._knocked(g, settled, now):
+                self._knock_done("way_same")
+                self._choose_way(SAME, how="scale")
+                return
+            if g < MIN_JAR_G:
+                self._ask_off = True
+            return
+        if g < MIN_JAR_G:
+            self.note = "ask_off"
+            self._held_since = None
+            return
+        if settled and abs(g - asked.get("g", 0.0)) <= EMPTY_BAND_G:
+            # The old jar, back where it was: still asking, and pressing
+            # twice works again at once.
+            self._ask_off = False
+            self._held_since = None
+            self._rest = g
+            return
+        if not self._steady(settled, g, now):
+            return
+        if self._looks_empty(g):
+            self._choose_way(CLEAN, how="scale", jar_g=g)
+            return
+        self.note = "ask_unknown"
+
+    def _looks_empty(self, g: float) -> bool:
+        known = (*self._empties, self.expected_empty_g)
+        return any(e is not None and abs(g - e) <= CLEAN_BAND_G for e in known)
+
+    def _choose_way(self, mode: str, *, how: str = "button", jar_g: float | None = None) -> None:
+        """The answer to "this jar or a clean one?" (`begin_on_scale`):
+        by `how`, and for a clean jar already on the scale, at `jar_g`."""
         asked, self.asking = self.asking or {}, None
-        self.log["asked"] = {"contents_g": asked.get("contents_g"), "chose": mode}
+        off, self._ask_off = self._ask_off, False
+        self.log["asked"] = {"contents_g": asked.get("contents_g"), "chose": mode, "by": how}
         if mode == SAME:
             self.log["readings"]["jar_on"] = round(asked.get("g", 0.0) - self._offset, 1)
             self._started_contents = asked.get("contents_g")
@@ -1133,7 +1256,14 @@ class Session:
         self.empty_g = None
         self.log["mode"] = CLEAN
         self.log["empty_g"] = None
-        self.swapping = True
+        if jar_g is not None:
+            # Already on the scale, and already known for an empty jar.
+            self.opening = {"mode": "swap", "jar_g": round(jar_g, 1)}
+            self._take_clean_jar(jar_g)
+            self._opening_banner = self.banners
+            return
+        # The old jar off already: whatever goes on now is the clean one.
+        self.swapping = not off
         self._go(Step.JAR_ON)
 
     def _can_redo_starter(self) -> bool:
@@ -1436,7 +1566,10 @@ class Session:
         if self.asking is not None:
             name, lead = words.ASK_NAME, ""
             question = words.ASK.format(jar=self.jar_name, have=weigh(self.asking["contents_g"]))
-            note = question
+            note = (
+                words.NOTES[self.note].format(jar=self.jar_name)
+                if self.note in ("ask_off", "ask_unknown") else question
+            )
         if self.other_jar is not None:
             note = words.NOTES["wrong_jar"].format(got=self.other_jar["name"], jar=self.jar_name)
             big, big_label, sub, gauge, check, togo = "\u2014", None, None, None, None, None
@@ -1493,10 +1626,11 @@ class Session:
             # The button the scale is standing in for, said under it.
             "knock": (
                 words.KNOCK.get(buttons[0]["id"])
-                if buttons and (step in _KNOCK_STEPS or buttons[0]["id"] == "accept")
+                if buttons and (step in _KNOCK_STEPS or buttons[0]["id"] in ("accept", "way_same"))
                 else None
             ),
             "knocks": self.knocks,
+            "taps": self.taps,
             "calls": self.calls,
             # Grams, for anything that reads this instead of a person.
             "target_g": target,
@@ -1544,6 +1678,8 @@ class Session:
             return None
         if self.opening["mode"] == CLEAN:
             return words.OPENING["clean"].format(jar=self.jar_name)
+        if self.opening["mode"] == "swap":
+            return words.OPENING["swap"].format(jar=self.jar_name, have=weigh(self.opening["jar_g"]))
         return words.OPENING["same"].format(jar=self.jar_name, have=weigh(self.opening["contents_g"]))
 
     def _finished_view(self, weigh: Callable[[float], str]) -> dict[str, Any] | None:
@@ -1608,6 +1744,7 @@ def _drop() -> None:
     if _active is not None:
         _active._hub.unsubscribe(_active.on_reading)
         _active._hub.off_ack(_active.on_ack)
+        _active._hub.off_tare(_active.on_tare)
         _active._show(None)  # leave nothing of ours on the scale's screen
     _active = None
 
@@ -1667,6 +1804,7 @@ def start(
         waters=frozenset(w.id for w in supplies.waters(db)),
         colours=colours,
         banner_s=banner_seconds(db),
+        empties=_known_empties(db),
     )
     if on_scale is not None:
         session.begin_on_scale(on_scale, ask=ask)
@@ -1675,10 +1813,21 @@ def start(
         _active = session
         hub.subscribe(session.on_reading)
         hub.on_ack(session.on_ack)
+        hub.on_tare(session.on_tare)
     live = hub.live()
     if live.reading is not None:
         session.on_reading(live.reading)
     return session
+
+
+def _known_empties(db: DbSession) -> tuple[float, ...]:
+    """What every empty jar the notebook knows of weighs: each jar's own
+    figure and each jar type's."""
+    from app.models.jar_type import JarType
+
+    jars = db.query(Jar.empty_g).filter(Jar.empty_g.is_not(None)).all()
+    kinds = db.query(JarType.empty_g).filter(JarType.empty_g.is_not(None)).all()
+    return tuple(sorted({round(float(e), 1) for (e,) in [*jars, *kinds]}))
 
 
 def judge(empty_g: float, g: float) -> str | None:

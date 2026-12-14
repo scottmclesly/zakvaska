@@ -17,6 +17,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var RING = 2 * Math.PI * 52;
   var lastKnocks = null;
+  var lastTaps = null;
   var lastCalls = null;
   var lastQuestion = null;  // "this jar or a clean one?", said once
   var lastBanners = null;
@@ -155,6 +156,9 @@
   // The scale was pressed for a button: two quick ticks, so a baker who is
   // not looking at the screen knows it was taken.
   function tick() { if (sounds()) notes([[990, 0], [990, 0.11]], 0.09); }
+  // The first of the two presses: one tick, at once, so the second is
+  // given with confidence instead of after a wait to see.
+  function tap() { if (sounds()) notes([[990, 0]], 0.06, { gain: 0.08 }); }
 
   // --- the voice -------------------------------------------------------------
   // Says the step out loud as its card comes up: "Next, whole rye: 40
@@ -570,7 +574,9 @@
     }
     lastDones = session.dones;
     if (lastKnocks !== null && session.knocks > lastKnocks) tick();
+    else if (lastTaps !== null && session.taps > lastTaps) tap();
     lastKnocks = session.knocks;
+    lastTaps = session.taps;
     if (lastCalls !== null && session.calls > lastCalls) call();
     lastCalls = session.calls;
     if (session.question && session.question !== lastQuestion) { cue(); say(session.question); }
