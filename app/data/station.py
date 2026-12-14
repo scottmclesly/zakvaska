@@ -32,12 +32,18 @@ STEPS: dict[str, tuple[str, str]] = {
 OPENING: dict[str, str] = {
     "same": "{jar}, with {have} of starter in it. Feeding it in this jar.",
     "clean": "{jar} is empty. Feeding into it as a clean jar.",
+    "swap": "A clean jar, {have}. Feeding {jar} into it.",
 }
 
 #: Asked when a jar's tag started its feed with starter in the jar: fed
 #: where it is, or into a clean jar? Nothing moves until it is answered.
 ASK_NAME = "This jar or a clean one?"
-ASK = "{jar} is on the scale with {have} of starter in it. Feed it in this jar, or into a clean jar?"
+#: Answered on the scale, hands full: an empty jar put on in its place is a
+#: clean jar; the scale pressed twice is this jar. The buttons still work.
+ASK = (
+    "{jar} has {have} of starter in it. Put an empty jar on the scale for a clean jar,"
+    " or press the scale twice to feed in this jar."
+)
 
 #: What the big number is, under it.
 BIG_LABELS: dict[str, str] = {
@@ -64,6 +70,8 @@ NOTES: dict[str, str] = {
     "swap": "Take {jar} off the scale, then put the clean, empty jar on.",
     "on": "On target.",
     "lifted": "Jar lifted. Put it back to carry on.",
+    "ask_off": "Now put the empty jar on the scale. Or put {jar} back.",
+    "ask_unknown": "That does not weigh like an empty jar. If it is one, choose a clean jar below.",
     "offer": "The water went over. Scale the flour to keep the ratio?",
     "wide_flour": "flour {n} of {of}",
 }
@@ -89,6 +97,7 @@ KNOCK: dict[str, str] = {
     "done": "Hands full? Press the scale twice.",
     "save": "Or press the scale twice.",
     "accept": "Or press the scale twice to carry on with this amount.",
+    "way_same": "Hands full? Press the scale twice for this jar, or swap in an empty one.",
 }
 
 #: What the page says when the scale is not sending anything.

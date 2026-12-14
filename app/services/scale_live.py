@@ -96,6 +96,7 @@ class Hub:
             self._commands: list[str] = []
             self._listeners = []
             self._ack_listeners: list[Callable[[str, bool], None]] = []
+            self._tare_listeners: list[Callable[[], None]] = []
 
     # --- in ------------------------------------------------------------
     def publish(self, g: float, stable: bool, ago: float = 0.0) -> Reading | None:
@@ -149,6 +150,25 @@ class Hub:
             listeners = list(self._ack_listeners)
         for listener in listeners:
             listener(op, ok)
+
+    def tared(self) -> None:
+        """The scale says it was zeroed: by its own button or by our
+        command. The node reports both alike (`{"type": "tare"}`)."""
+        with self._lock:
+            self._bridge_seen = self._clock()
+            listeners = list(self._tare_listeners)
+        for listener in listeners:
+            listener()
+
+    def on_tare(self, listener: Callable[[], None]) -> None:
+        with self._lock:
+            if listener not in self._tare_listeners:
+                self._tare_listeners.append(listener)
+
+    def off_tare(self, listener: Callable[[], None]) -> None:
+        with self._lock:
+            if listener in self._tare_listeners:
+                self._tare_listeners.remove(listener)
 
     def seen(self) -> None:
         """Whoever carries the scale's readings is there, with nothing to

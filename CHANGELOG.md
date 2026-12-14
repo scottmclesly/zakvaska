@@ -7,6 +7,37 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.22.0] - 2026-12-13
+
+The feeding station, after a real feed with full hands.
+
+### Changed
+
+- **Pressing the scale twice answers at once.** The second press counts the
+  moment it lands instead of after the hand comes off, and the first gets a
+  single soft tick straight away so it is known to have been felt. The two
+  have to land within two seconds of each other (it was three), so two
+  unrelated touches are less likely to pair up.
+- **"This jar or a clean one?" needs no mouse.** When a hungry jar's tag
+  starts its feed with starter in it, the station says: put an empty jar on
+  the scale, or press the scale twice to feed in this jar. Lift the old jar
+  off and put an empty one on, and if it weighs within 25 g of an empty jar
+  the notebook knows (this jar's, its type's, any other jar's), it is taken
+  as the clean jar and weighed there and then. The old jar put back is
+  still a question. The two buttons are still there.
+- **A jar with no flours of its own on the station is named by the jar**:
+  its flour supply, else its flour type, and only then the last feed. A
+  stopgap feed (bread flour in a rye jar) is no longer repeated aloud.
+
+### Fixed
+
+- **The scale's tare button pressed in the middle of a feed** no longer
+  stops it. The scale reports every tare; the feed now carries on from what
+  the scale read the moment before, so the jar, the starter and the water
+  already in are kept, and the flour goes on counting from where it was.
+  The tare is written on the feeding (`scale_log["tared"]`). The station's
+  own zeroing at the clear step is unchanged.
+
 ## [1.21.0] - 2026-12-13
 
 The proofing box collects a training set for its rise reader.
