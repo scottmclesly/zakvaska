@@ -334,7 +334,7 @@ Lines the node says, on the same route as the rest:
     {"type":"nfc","state":"ready","transport":"uart","fw":"1.6","ts":..}   the reader, on its transport
     {"type":"nfc","state":"restarting","transport":"i2c","ts":..}          it answered, then stopped: the node restarts once (0.6.1)
     {"type":"nfc","state":"deaf","up_s":..,"rounds":..,"refreshes":..,"deaf":..,"why":"deaf","heap":..,"ts":..}
-                                                                           it answers but its antenna is off, or it stopped going round:
+                                                                           it answers but stopped going round (tx, TxControl, is only noted):
                                                                            the node sleeps and wakes it (0.6.2). The minute's repeat of
                                                                            ready/absent carries the same counts; the app logs each change.
     {"type":"i2c","device":"st25dv64","state":"present","found":["53","57"],"missing":[],"ts":..}

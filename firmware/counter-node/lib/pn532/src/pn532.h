@@ -28,9 +28,8 @@ constexpr uint8_t CMD_READ_REGISTER = 0x06;
 constexpr uint8_t CMD_POWER_DOWN = 0x16;
 
 // The contactless front end's TxControl register (PN512 CIU, UM0701 table
-// 26): bits 0 and 1 drive TX1 and TX2, the antenna. Both are set while the
-// RF field is on. A reader that still answers every command but has these
-// clear is deaf: it polls with no field and never finds a tag.
+// 26): bits 0 and 1 drive TX1 and TX2, the antenna. Read for the record
+// only: a healthy reader was seen without both set (2026-12-14).
 constexpr uint16_t CIU_TX_CONTROL = 0x6302;
 constexpr uint8_t TX_RF_ON = 0x03;
 

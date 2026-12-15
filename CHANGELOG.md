@@ -7,6 +7,19 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.22.2] - 2026-12-14
+
+Firmware 0.6.3.
+
+### Fixed
+
+- **A healthy tag reader is no longer taken for a deaf one.** 0.6.2 read
+  the reader's antenna register once a minute and woke the reader whenever
+  the antenna bits were not both set, but a reader that was fine read that
+  way too, so it was woken every minute. The register is now only written
+  in the log. The three-hourly sleep and wake, and the wake when the
+  reader stops going round, are unchanged.
+
 ## [1.22.1] - 2026-12-14
 
 The counter node's tag reader stops going deaf. Firmware 0.6.2.

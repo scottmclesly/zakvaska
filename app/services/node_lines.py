@@ -473,7 +473,7 @@ def _log_reader(mac: str, obj: dict[str, Any]) -> None:
     up = obj.get("up_s")
     up_h = f"{up / 3600:.1f} h" if isinstance(up, (int, float)) and not isinstance(up, bool) else "?"
     _log.info(
-        "tag reader %s: %s (node up %s, rounds %s, refreshes %s, deaf %s, last refresh %s, heap %s)",
+        "tag reader %s: %s (node up %s, rounds %s, refreshes %s, deaf %s, last refresh %s, heap %s, tx %s)",
         mac,
         state,
         up_h,
@@ -482,6 +482,7 @@ def _log_reader(mac: str, obj: dict[str, Any]) -> None:
         obj.get("deaf", "?"),
         str(obj.get("why") or "-")[:16],
         obj.get("heap", "?"),
+        obj.get("tx", "?"),
     )
 
 

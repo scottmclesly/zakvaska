@@ -41,11 +41,11 @@ uint32_t restart_at = 0;
 // command, polls, and never finds a tag, and only unplugging it brought it
 // back. Restarting the node does not, because the reader keeps its power.
 // So the reader is put to sleep and woken now and then (a refresh), which
-// starts its contactless front end afresh, and its antenna drivers are
-// checked once a minute with the field on; a reader found deaf is refreshed
-// at once. `last_round_at` catches a reader that stops going round at all.
+// starts its contactless front end afresh; its antenna drivers are read
+// once a minute with the field on, for the record. `last_round_at` catches a reader that stops going round at all.
 uint32_t refreshed_at = 0, checked_at = 0, last_round_at = 0;
 uint32_t rounds = 0, refreshes = 0, deaf_count = 0;
+int last_tx = -1;  // TxControl as last read, -1 not yet
 const char* refresh_why = "";
 pn532::PresenceSet presence;
 pn532::Tag round_tags[pn532::PresenceSet::SLOTS];  // what this round has found so far
@@ -72,9 +72,9 @@ void say_state(const char* state, const char* extra = "") {
 void say_health(const char* state) {
     char extra[160];
     snprintf(extra, sizeof extra,
-             ",\"up_s\":%lu,\"rounds\":%lu,\"refreshes\":%lu,\"deaf\":%lu,\"why\":\"%s\",\"heap\":%lu",
+             ",\"up_s\":%lu,\"rounds\":%lu,\"refreshes\":%lu,\"deaf\":%lu,\"why\":\"%s\",\"heap\":%lu,\"tx\":%d",
              (unsigned long)(millis() / 1000), (unsigned long)rounds, (unsigned long)refreshes,
-             (unsigned long)deaf_count, refresh_why, (unsigned long)ESP.getFreeHeap());
+             (unsigned long)deaf_count, refresh_why, (unsigned long)ESP.getFreeHeap(), last_tx);
     say_state(state, extra);
 }
 
@@ -264,12 +264,11 @@ void on_reply(const Bytes& data, uint32_t now) {
             checked_at = now;
             uint8_t tx = 0;
             if (!pn532::register_value(data, tx)) return failed();
-            if ((tx & pn532::TX_RF_ON) != pn532::TX_RF_ON) {
-                deaf_count++;
-                refresh("deaf");
-                say_health("deaf");
-                return;
-            }
+            // Only noted, never acted on: a healthy reader fresh from an
+            // unplug read without both bits too (0.6.2, 2026-12-14), so this
+            // register does not say deaf on its own. Carried in the health
+            // line, to be compared with what a deaf reader says.
+            last_tx = tx;
             start(Step::Poll1);
             return;
         }
