@@ -47,6 +47,21 @@ Bytes in_list_passive_target(uint8_t max_targets) {
 
 Bytes in_release(uint8_t target) { return build_frame({CMD_IN_RELEASE, target}); }
 
+Bytes read_register(uint16_t address) {
+    return build_frame({CMD_READ_REGISTER, static_cast<uint8_t>(address >> 8), static_cast<uint8_t>(address & 0xFF)});
+}
+
+bool register_value(const Bytes& data, uint8_t& value) {
+    if (data.size() < 2 || data[0] != CMD_READ_REGISTER + 1) return false;
+    value = data[1];
+    return true;
+}
+
+Bytes power_down() {
+    // WakeUpEnable: I2C (bit 7), SPI (bit 5), HSU (bit 4): whichever link this is
+    return build_frame({CMD_POWER_DOWN, 0xB0});
+}
+
 bool is_ack(const uint8_t* frame, size_t len) {
     static const uint8_t ACK[6] = {0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00};
     return len >= 6 && memcmp(frame, ACK, 6) == 0;

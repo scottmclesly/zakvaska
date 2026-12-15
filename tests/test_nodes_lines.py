@@ -237,6 +237,21 @@ class TestEachLine:
         assert live.reader == "ready" and live.tag_at is not None
         assert "a tag was last on it" in client.get("/settings/node?part=status&have=x").text
 
+    def test_a_deaf_reader_is_shown_and_its_changes_are_logged(self, client, node, caplog):
+        """The reader that answers but stops hearing tags: the node says so
+        while it wakes it, and the log keeps when and after how long, once
+        per change rather than every minute."""
+        health = '"up_s":144000,"rounds":530000,"refreshes":%d,"deaf":%d,"why":"%s","heap":150000'
+        with caplog.at_level("INFO", logger="zakvaska.nodes"):
+            node.post(client, '{"type":"nfc","state":"ready",%s,"ts":1}' % (health % (13, 0, "timer")))
+            node.post(client, '{"type":"nfc","state":"ready",%s,"ts":2}' % (health % (13, 0, "timer")))
+            node.post(client, '{"type":"nfc","state":"deaf",%s,"ts":3}' % (health % (14, 1, "deaf")))
+            assert "stopped hearing tags" in client.get("/settings/node?part=status&have=x").text
+            node.post(client, '{"type":"nfc","state":"ready","fw":"1.6","ts":4}')
+        lines = [r.getMessage() for r in caplog.records if r.name == "zakvaska.nodes"]
+        assert len(lines) == 3
+        assert "deaf (node up 40.0 h" in lines[1] and "last refresh deaf" in lines[1]
+
     def test_an_ack_is_passed_to_whoever_is_listening(self, client, node):
         heard = []
         scale_live.hub.on_ack(lambda op, ok: heard.append((op, ok)))

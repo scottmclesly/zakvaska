@@ -21,7 +21,9 @@ using pn532::Bytes;
 // Setting up: Firmware, Sam, Retries. Then round after round: the field
 // off and on again (so a tag halted last round answers), the first poll,
 // and if that found a tag, halting it and a second poll for another.
-enum class Step { Firmware, Sam, Retries, FieldOff, FieldOn, Poll1, Release, Poll2, ReadCc, WritePage, Verify };
+enum class Step {
+    Firmware, Sam, Retries, FieldOff, FieldOn, CheckTx, Poll1, Release, Poll2, ReadCc, WritePage, Verify, PowerDown
+};
 enum class Stage { Idle, WaitAck, WaitReply };
 
 Step step = Step::Firmware;
@@ -34,6 +36,17 @@ bool ready = false, said_absent = false;
 bool ever_ready = false;
 uint8_t lost_runs = 0;
 uint32_t restart_at = 0;
+// The reader's health. The HiLetgo PN532 on I2C has gone deaf after about
+// forty hours of power, every time (2026-12-08, -12, -14): it answers every
+// command, polls, and never finds a tag, and only unplugging it brought it
+// back. Restarting the node does not, because the reader keeps its power.
+// So the reader is put to sleep and woken now and then (a refresh), which
+// starts its contactless front end afresh, and its antenna drivers are
+// checked once a minute with the field on; a reader found deaf is refreshed
+// at once. `last_round_at` catches a reader that stops going round at all.
+uint32_t refreshed_at = 0, checked_at = 0, last_round_at = 0;
+uint32_t rounds = 0, refreshes = 0, deaf_count = 0;
+const char* refresh_why = "";
 pn532::PresenceSet presence;
 pn532::Tag round_tags[pn532::PresenceSet::SLOTS];  // what this round has found so far
 int round_n = 0;
@@ -54,6 +67,30 @@ void say_state(const char* state, const char* extra = "") {
                 (unsigned long)millis());
 }
 
+// How the reader has been: what Zakvaska logs, so the next time it goes
+// deaf the notebook can say when, after how long, and what was tried.
+void say_health(const char* state) {
+    char extra[160];
+    snprintf(extra, sizeof extra,
+             ",\"up_s\":%lu,\"rounds\":%lu,\"refreshes\":%lu,\"deaf\":%lu,\"why\":\"%s\",\"heap\":%lu",
+             (unsigned long)(millis() / 1000), (unsigned long)rounds, (unsigned long)refreshes,
+             (unsigned long)deaf_count, refresh_why, (unsigned long)ESP.getFreeHeap());
+    say_state(state, extra);
+}
+
+bool nothing_here() {
+    pn532::Tag here[pn532::PresenceSet::SLOTS];
+    return presence.present(here) == 0;
+}
+
+// The reader is put to sleep and woken, then set up from the start. Never
+// in the middle of a sticker: the round it would interrupt is the job's.
+void refresh(const char* why) {
+    refresh_why = why;
+    refreshes++;
+    step = Step::PowerDown;
+}
+
 void say_tag(const char* type, const pn532::Tag& tag) {
     char uid[21];
     pn532::uid_hex(tag, uid);
@@ -69,6 +106,8 @@ void start(Step what) {
         case Step::Retries: frame = pn532::passive_activation_retries(NFC_ACTIVATION_RETRIES); break;
         case Step::FieldOff: frame = pn532::rf_field(false); break;
         case Step::FieldOn: frame = pn532::rf_field(true); break;
+        case Step::CheckTx: frame = pn532::read_register(pn532::CIU_TX_CONTROL); break;
+        case Step::PowerDown: frame = pn532::power_down(); break;
         case Step::Poll1:
         case Step::Poll2: frame = pn532::in_list_passive_target(1); break;
         case Step::Release: frame = pn532::in_release(); break;
@@ -142,8 +181,13 @@ void end_round(uint32_t now) {
         last_tag_line = now;
     }
     round_n = 0;
+    rounds++;
+    last_round_at = now;
     next_at = now + NFC_POLL_MS;
     step = Step::FieldOff;
+    // A refresh now and then, before the reader can go deaf: only with
+    // nothing on it, so no tag is said gone and back for it.
+    if (!job.active && nothing_here() && now - refreshed_at >= NFC_REFRESH_MS) refresh("timer");
 }
 
 void sticker_done(bool ok, const char* why) {
@@ -197,6 +241,7 @@ void on_reply(const Bytes& data, uint32_t now) {
             lost_runs = 0;
             said_absent = false;
             say_state("ready", extra);
+            if (refreshed_at == 0) refreshed_at = now;  // the first setup counts as one
             start(Step::Sam);
             return;
         }
@@ -213,6 +258,27 @@ void on_reply(const Bytes& data, uint32_t now) {
         case Step::FieldOn:
             next_at = now + NFC_FIELD_ON_MS;
             step = Step::Poll1;
+            if (now - checked_at >= NFC_CHECK_MS) step = Step::CheckTx;
+            return;
+        case Step::CheckTx: {
+            checked_at = now;
+            uint8_t tx = 0;
+            if (!pn532::register_value(data, tx)) return failed();
+            if ((tx & pn532::TX_RF_ON) != pn532::TX_RF_ON) {
+                deaf_count++;
+                refresh("deaf");
+                say_health("deaf");
+                return;
+            }
+            start(Step::Poll1);
+            return;
+        }
+        case Step::PowerDown:
+            // Asleep now. The wake is the next command: the Firmware step
+            // wakes the link first, and everything is set up again.
+            refreshed_at = now;
+            step = Step::Firmware;
+            next_at = now + NFC_WAKE_MS;
             return;
         case Step::Poll1: {
             round_n = pn532::parse_targets(data, round_tags, 1);
@@ -277,7 +343,7 @@ void say_again(uint32_t now) {
     if (!turned && !(wifi && now - last_said >= NFC_STATE_REPEAT_MS)) return;
     if (!ready && !said_absent) return;  // still finding out: it will say so itself
     last_said = now;
-    say_state(ready ? "ready" : "absent");
+    say_health(ready ? "ready" : "absent");
     pn532::Tag here[pn532::PresenceSet::SLOTS];
     for (int i = presence.present(here); i-- > 0;) say_tag("tag", here[i]);
     if (ready) last_tag_line = now;
@@ -311,6 +377,14 @@ void loop(uint32_t now) {
     uint8_t buf[40];
     if (restart_at && (int32_t)(now - restart_at) >= 0) ESP.restart();
     say_again(now);
+    // Ready, yet no round has finished for a long while: whatever it is
+    // waiting on is not coming. Refreshed like a deaf reader.
+    if (ready && !job.active && stage == Stage::Idle && last_round_at && now - last_round_at >= NFC_STALL_MS) {
+        last_round_at = now;
+        deaf_count++;
+        refresh("stalled");
+        say_health("deaf");
+    }
     if (job.active && stage == Stage::Idle && (int32_t)(now - job.until) >= 0 &&
         step != Step::ReadCc && step != Step::WritePage && step != Step::Verify)
         sticker_done(false, "no_tag");

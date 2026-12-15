@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import re
 import threading
 import time
@@ -454,6 +455,36 @@ def _take_box(session: Session, node: Node, obj: dict[str, Any]) -> None:
         box_node.take(session, node.mac, node.kind, obj, utcnow())
 
 
+_log = logging.getLogger("zakvaska.nodes")
+#: What each node last said of its reader, so only a change is logged.
+_reader_seen: dict[str, tuple[str, Any]] = {}
+
+
+def _log_reader(mac: str, obj: dict[str, Any]) -> None:
+    """Write the reader's changes to the log: a state that changed, and a
+    refresh (the node putting a deaf reader to sleep and waking it). The
+    minute-by-minute repeat of the same state is not logged."""
+    state = str(obj.get("state"))[:16]
+    refreshes = obj.get("refreshes")
+    seen = (state, refreshes)
+    if _reader_seen.get(mac) == seen:
+        return
+    _reader_seen[mac] = seen
+    up = obj.get("up_s")
+    up_h = f"{up / 3600:.1f} h" if isinstance(up, (int, float)) and not isinstance(up, bool) else "?"
+    _log.info(
+        "tag reader %s: %s (node up %s, rounds %s, refreshes %s, deaf %s, last refresh %s, heap %s)",
+        mac,
+        state,
+        up_h,
+        obj.get("rounds", "?"),
+        refreshes if refreshes is not None else "?",
+        obj.get("deaf", "?"),
+        str(obj.get("why") or "-")[:16],
+        obj.get("heap", "?"),
+    )
+
+
 def _stamp(obj: dict[str, Any]) -> int | None:
     ts = obj.get("ts")
     return ts if isinstance(ts, int) and not isinstance(ts, bool) and ts >= 0 else None
@@ -482,6 +513,7 @@ def _take(
         elif kind in DEVICE_LINES:
             take_device_line(session, obj, node.mac)
         elif kind == "nfc" and isinstance(obj.get("state"), str):
+            _log_reader(node.mac, obj)
             registry.reader_said(node.mac, state=obj["state"][:16])
             if isinstance(obj.get("transport"), str):
                 registry.device_said(node.mac, transport=obj["transport"][:8])

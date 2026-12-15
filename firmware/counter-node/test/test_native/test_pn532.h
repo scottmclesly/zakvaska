@@ -31,8 +31,20 @@ inline void test_command_frames() {
     bytes_equal({0x00, 0x00, 0xFF, 0x03, 0xFD, 0xD4, 0x52, 0x00, 0xDA, 0x00}, pn532::in_release());
 }
 
+inline void test_reader_health_frames() {
+    bytes_equal({0x00, 0x00, 0xFF, 0x04, 0xFC, 0xD4, 0x06, 0x63, 0x02, 0xC1, 0x00},
+                pn532::read_register(pn532::CIU_TX_CONTROL));
+    bytes_equal({0x00, 0x00, 0xFF, 0x03, 0xFD, 0xD4, 0x16, 0xB0, 0x66, 0x00}, pn532::power_down());
+    uint8_t v = 0;
+    TEST_ASSERT_TRUE(pn532::register_value({0x07, 0x83}, v));
+    TEST_ASSERT_EQUAL_HEX8(0x83, v);
+    TEST_ASSERT_FALSE(pn532::register_value({0x4B, 0x00}, v));  // a poll's reply is not a register
+    TEST_ASSERT_FALSE(pn532::register_value({0x07}, v));
+}
+
 inline void test_every_frame_checks_itself() {
-    for (const Bytes& f : {pn532::get_firmware_version(), pn532::sam_configuration(),
+    for (const Bytes& f : {pn532::get_firmware_version(), pn532::sam_configuration(), pn532::power_down(),
+                           pn532::read_register(pn532::CIU_TX_CONTROL),
                            pn532::passive_activation_retries(1), pn532::in_list_passive_target(),
                            pn532::rf_field(true), pn532::rf_field(false), pn532::in_release(1)}) {
         TEST_ASSERT_EQUAL_HEX8(0, static_cast<uint8_t>(f[3] + f[4]));
@@ -277,6 +289,7 @@ inline void run_all() {
     RUN_TEST(test_an_ingredient_tapped_while_a_jar_sits_on_the_reader);
     RUN_TEST(test_a_misread_does_not_use_up_a_place);
     RUN_TEST(test_command_frames);
+    RUN_TEST(test_reader_health_frames);
     RUN_TEST(test_every_frame_checks_itself);
     RUN_TEST(test_ack);
     RUN_TEST(test_firmware_version_reply);

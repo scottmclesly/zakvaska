@@ -7,6 +7,26 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.22.1] - 2026-12-14
+
+The counter node's tag reader stops going deaf. Firmware 0.6.2.
+
+### Fixed
+
+- **The tag reader no longer goes deaf after a day and a half.** The PN532
+  on I2C stopped hearing tags after about forty hours of power each time
+  (8, 12 and 14 December) while still answering the node, so the node
+  thought it was fine and its own restart, which leaves the reader powered,
+  did nothing. The node now puts the reader to sleep and wakes it every
+  three hours when no tag is on it, which starts its radio afresh; checks
+  once a minute that its antenna is really on; and wakes it at once if the
+  antenna is off or its polling stops. Settings → Counter node says so while
+  it happens.
+- **What the reader does is written down.** Each change in the reader's
+  state goes into the server log with how long the node had been up, how
+  many polls and wake-ups it had done, and its free memory, so a reader that
+  fails again can be traced instead of guessed at.
+
 ## [1.22.0] - 2026-12-13
 
 The feeding station, after a real feed with full hands.

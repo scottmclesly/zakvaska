@@ -40,6 +40,8 @@
     {%- if node.live.reader == "absent" %} <strong>not answering the node.</strong>
       Unplug the counter node for five seconds and plug it back in: a reader
       that has locked up is reset by nothing else. If it is still not answering, check its wires.
+    {%- elif node.live.reader == "deaf" %} <strong>stopped hearing tags; the node is waking it.</strong>
+      It is back in a moment.
     {%- elif node.live.reader == "restarting" %} <strong>stopped answering; the node is restarting to reset it.</strong>
       It is back in a few seconds.
     {%- elif node.live.reader is none %} nothing said yet. It speaks when the node starts or a tag is held to it.

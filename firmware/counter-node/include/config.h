@@ -9,9 +9,9 @@
 #endif
 
 #if ZK_BAD_IMAGE
-#define FW_VERSION "0.6.1-bad"
+#define FW_VERSION "0.6.2-bad"
 #else
-#define FW_VERSION "0.6.1"
+#define FW_VERSION "0.6.2"
 #endif
 
 // The USB receive buffer. It is filled from an interrupt and drops what it
@@ -93,6 +93,10 @@
 #define NFC_MAX_FAILURES 5
 #define NFC_RESTART_AFTER 3       // retries of a reader that stopped answering before the node restarts for it
 #define NFC_RESTART_DELAY_MS 3000 // the "restarting" line is posted before the restart
+#define NFC_REFRESH_MS (3UL * 60 * 60 * 1000)  // the reader is slept and woken this often (it went deaf at ~40 h)
+#define NFC_CHECK_MS 60000        // its antenna drivers are checked this often, with the field on
+#define NFC_WAKE_MS 50            // a slept reader is spoken to again after this long
+#define NFC_STALL_MS 30000        // a ready reader that has finished no round this long is refreshed
 
 #ifndef ZK_NO_WIFI_TASK
 #define ZK_NO_WIFI_TASK 0
