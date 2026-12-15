@@ -7,6 +7,23 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.23.1] - 2026-12-15
+
+The day keeps the step in hand.
+
+### Fixed
+
+- **A step under way keeps its whole span on "The day".** It is solid from
+  when it began to now and outlined, in the accent, from now to when it is
+  meant to end: a cold retard to the hour you chose to bake, any other step
+  its planned length from when it really began. A night in the fridge drew
+  as a tick at 23:19 and then nothing until the score. A step still going
+  past its end is solid to now and drawn as overdue.
+- **The preheat is named** even when its band is too narrow to hold the
+  word, and has no outline, so it no longer looks like a step overlapping
+  the score and the bake. A two-minute step such as the score is always at
+  least a visible mark.
+
 ## [1.23.0] - 2026-12-15
 
 Bake next day.

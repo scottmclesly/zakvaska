@@ -89,39 +89,55 @@
     <line class="preheat-edge" x1="{{ warm.x1 | round(2) }}"
           y1="{{ warm.y | round(2) }}" x2="{{ warm.x1 | round(2) }}"
           y2="{{ (warm.y + warm.height) | round(2) }}"/>
+    {#- Always named, inside when it fits and before its edge when not:
+        an unnamed warm box among the bars was taken for a step. -#}
     {%- if warm.width > 70 %}
     <text class="preheat-label" x="{{ (warm.x1 + 5) | round(2) }}"
           y="{{ (warm.y + 12) | round(2) }}">preheat</text>
+    {%- else %}
+    <text class="preheat-label" x="{{ (warm.x1 - 5) | round(2) }}"
+          text-anchor="end" y="{{ (warm.y + 12) | round(2) }}">preheat</text>
     {%- endif %}
   </g>
   {%- endif %}
 
   {%- for bar in timeline.bars %}
-  {#- Done steps sit where they really happened, a step under way runs to
-      now, and only what has not begun is at its planned time. A step done
-      in no time at all (skipped, or folded into the one before) is a thin
-      mark rather than the block its plan would have drawn. -#}
+  {#- Done steps sit where they really happened, a step under way is solid
+      to now and outlined from now to when it is meant to end (so a night
+      in the fridge keeps its night on the picture), and only what has not
+      begun is at its planned time. A step under way past its end is solid
+      to now and marked overdue. A step done in no time at all (skipped, or
+      folded into the one before) is a thin mark rather than the block its
+      plan would have drawn. -#}
   <g class="step-bar is-{{ bar.state }} {% if bar.is_moment %}is-moment{% endif %}
+            {% if bar.overdue %}is-overdue{% endif %}
             {% if bar.clashes %}is-clash{% endif %}
             {% if bar.hands_on %}is-handson{% endif %}">
+    <title>{{ bar.name }} — {% if bar.is_moment %}at {{ bar.start | local_time }}, no time of its own{% elif bar.state == 'running' %}under way since {{ bar.start | local_time }}{% if bar.overdue %}, overdue: meant to end {{ bar.until | local_time }}{% elif bar.until %}, until {{ bar.until | local_time }}{% endif %}{% else %}{{ bar.start | local_time }} to
+        {{ bar.end | local_time }}{% endif %}{% if bar.clashes %} (inside {{ bar.conflict_label }}){% endif %}</title>
     <rect x="{{ bar.x1 | round(2) }}" y="{{ bar.y | round(2) }}"
           width="{{ bar.width | round(2) }}" height="{{ bar.height }}"
-          rx="{{ 1.5 if bar.is_moment else 4 }}">
-      <title>{{ bar.name }} — {% if bar.is_moment %}at {{ bar.start | local_time }}, no time of its own{% else %}{{ bar.start | local_time }} to
-        {{ bar.end | local_time }}{% if bar.state == 'running' %} (under way){% endif %}{% endif %}{% if bar.clashes %} (inside {{ bar.conflict_label }}){% endif %}</title>
-    </rect>
-    {#- The name goes inside the bar when the bar is long enough to hold
-        it, after the bar when there is room before the edge, and before it
-        otherwise. A letter of this type runs about 6.4 units, which is
-        near enough to decide by: the old rule went by the bar's width
-        alone and printed a long name straight over the row's own end. -#}
+          rx="{{ 1.5 if bar.width < 8 else 4 }}"/>
+    {%- if bar.rest_width > 0.5 %}
+    <rect class="step-rest" x="{{ (bar.x1 + bar.width) | round(2) }}"
+          y="{{ (bar.y + 0.75) | round(2) }}"
+          width="{{ (bar.rest_width - 0.75) | round(2) }}"
+          height="{{ bar.height - 1.5 }}" rx="3"/>
+    {%- endif %}
+    {#- The name goes inside the bar when the bar (with what is still to
+        come of it) is long enough to hold it, after the bar when there is
+        room before the edge, and before it otherwise. A letter of this
+        type runs about 6.4 units, which is near enough to decide by: the
+        old rule went by the bar's width alone and printed a long name
+        straight over the row's own end. -#}
     {%- set text_w = bar.name | length * 6.4 + 12 %}
     {%- set text_y = (bar.y + bar.height - 6) | round(2) %}
-    {%- if bar.width > text_w %}
-    <text class="step-label is-inside" x="{{ (bar.x1 + 6) | round(2) }}"
+    {%- if bar.span > text_w %}
+    <text class="step-label is-inside {% if bar.width <= text_w %}is-over-rest{% endif %}"
+          x="{{ (bar.x1 + 6) | round(2) }}"
           y="{{ text_y }}">{{ bar.name }}</text>
-    {%- elif bar.x1 + bar.width + text_w < plot.right %}
-    <text class="step-label" x="{{ (bar.x1 + bar.width + 6) | round(2) }}"
+    {%- elif bar.x1 + bar.span + text_w < plot.right %}
+    <text class="step-label" x="{{ (bar.x1 + bar.span + 6) | round(2) }}"
           y="{{ text_y }}">{{ bar.name }}</text>
     {%- else %}
     <text class="step-label" x="{{ (bar.x1 - 6) | round(2) }}" text-anchor="end"

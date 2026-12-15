@@ -240,12 +240,39 @@ class DrawnStep(Step):
     """A step placed where it belongs on the bake's own timeline."""
 
     state: str = AHEAD
+    #: For a step under way: when it is meant to end — its held end (a
+    #: cold retard), else its planned length from when it really began.
+    #: The bar is solid to now and outlined from now to here, so a long
+    #: step keeps its whole span on the picture instead of a tick at its
+    #: start. Null for every other step, and for one with no length.
+    until: datetime | None = None
 
     @property
     def is_moment(self) -> bool:
         """Done, and took no time at all: a step skipped, or folded into
         the one before it. Drawn as a mark, never as a block."""
         return self.state == DONE and self.end <= self.start
+
+    @property
+    def is_overdue(self) -> bool:
+        """Under way and already past when it was meant to end."""
+        return (
+            self.state == RUNNING
+            and self.until is not None
+            and self.until <= self.end
+        )
+
+    @property
+    def to_come(self) -> datetime | None:
+        """The end of the outlined rest of a step under way, if any is left."""
+        if self.state != RUNNING or self.until is None or self.until <= self.end:
+            return None
+        return self.until
+
+    @property
+    def reach(self) -> datetime:
+        """The last moment the picture has to hold for this step."""
+        return self.to_come or self.end
 
 
 def drawn_steps(
@@ -254,8 +281,9 @@ def drawn_steps(
     """The bake's steps as they really went, for drawing "The day".
 
     A finished step runs from when it really began to when it really
-    ended, one under way from when it began to now, and only a step not yet
-    begun keeps its planned time. `planned_steps` is the plan as written,
+    ended, one under way from when it began to now (with `until` saying
+    where the rest of it is meant to go), and only a step not yet begun
+    keeps its planned time. `planned_steps` is the plan as written,
     which is what the planner compares; a timeline of a bake already baked
     drew every step at its planned hour and length, so a proof begun at
     14:20 sat before a mix planned for 17:17.
@@ -276,12 +304,15 @@ def drawn_steps(
         elif log.actual_start is not None:
             start, end = log.actual_start, max(now, log.actual_start)
             state = RUNNING
+            until = _meant_to_end(log)
         elif log.planned_start is not None:
             start = log.planned_start
             end = log.planned_end or log.planned_start
             state = AHEAD
         else:
             continue
+        if state != RUNNING:
+            until = None
         steps.append(
             DrawnStep(
                 spec=spec,
@@ -294,9 +325,21 @@ def drawn_steps(
                     else None
                 ),
                 state=state,
+                until=until,
             )
         )
     return tuple(steps)
+
+
+def _meant_to_end(log: BakeStageLog) -> datetime | None:
+    """When a step under way is meant to finish: a held end (a cold retard
+    keeps the hour the baker chose to bake), else its planned length from
+    when it really began, since a step begun late runs late."""
+    if log.hold_until is not None:
+        return log.hold_until
+    if not log.planned_min:
+        return None
+    return log.actual_start + timedelta(minutes=float(log.planned_min))
 
 
 def has_plan(bake: Bake) -> bool:

@@ -880,12 +880,32 @@ class StepBar:
     state: str = "ahead"
     #: Done and took no time: a skipped step, drawn as a thin mark.
     is_moment: bool = False
+    #: A step under way: where the rest of it, from now to when it is
+    #: meant to end, is drawn in outline (`x_until`), or that it is past
+    #: that already (`overdue`, with `until` the hour it was due).
+    x_until: float | None = None
+    until: datetime | None = None
+    overdue: bool = False
 
     @property
     def width(self) -> float:
+        """The solid part. Never thinner than a mark, so a two-minute
+        score still shows on a day drawn a day and a half wide."""
         if self.is_moment:
             return MOMENT_W
-        return max(self.x2 - self.x1, 0.6)
+        return max(self.x2 - self.x1, MOMENT_W)
+
+    @property
+    def rest_width(self) -> float:
+        """The outlined part still to come; 0 when there is none."""
+        if self.x_until is None:
+            return 0.0
+        return max(self.x_until - self.x1 - self.width, 0.0)
+
+    @property
+    def span(self) -> float:
+        """The whole of it, solid and outlined, for placing its name."""
+        return self.width + self.rest_width
 
     @property
     def mid(self) -> float:
@@ -1040,6 +1060,13 @@ def _timeline_at(
                 ),
                 state=getattr(step, "state", "ahead"),
                 is_moment=bool(getattr(step, "is_moment", False)),
+                x_until=(
+                    x_for(getattr(step, "to_come"))
+                    if getattr(step, "to_come", None) is not None
+                    else None
+                ),
+                until=getattr(step, "until", None),
+                overdue=bool(getattr(step, "is_overdue", False)),
             )
         )
 

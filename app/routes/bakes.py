@@ -322,7 +322,7 @@ def _follow_context(ctx: ViewContext, bake) -> dict:
     intervals = followalong.busy_for(ctx.session, bake, now=ctx.now, tz=ctx.tz)
     steps = followalong.drawn_steps(bake, now=ctx.now, busy=intervals)
     first, last = ribbon_service.timeline_window(
-        min(step.start for step in steps), max(step.end for step in steps),
+        min(step.start for step in steps), max(step.reach for step in steps),
         ctx.now,
     )
 

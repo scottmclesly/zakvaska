@@ -3906,6 +3906,27 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
   fill: var(--band-hungry);
   stroke: var(--band-hungry);
 }
+/* The step in hand: edged in the accent, and the rest of it, from now to
+   when it is meant to end, in outline. Drawn over the busy bands, so the
+   outline is the step's own colour at full strength and a longer dash
+   than the band's fence: a night in the fridge must not read as the
+   Sleep band it sits in. */
+.baketimeline .step-bar.is-running rect {
+  stroke: var(--accent);
+  stroke-width: 1.2;
+}
+.baketimeline .step-bar .step-rest {
+  fill: color-mix(in srgb, var(--accent) 12%, var(--card));
+  fill-opacity: 0.9;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-dasharray: 6 3;
+}
+.baketimeline .step-bar.is-overdue rect {
+  fill: color-mix(in srgb, var(--band-hungry) 35%, transparent);
+  stroke: var(--band-hungry);
+  stroke-width: 1.4;
+}
 .baketimeline .step-label {
   fill: var(--ink-soft);
   font-size: var(--text-xs);
@@ -3918,6 +3939,9 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
 .baketimeline .step-bar.is-clash .step-label.is-inside {
   fill: var(--accent-ink);
 }
+/* A name that starts on the solid part and runs on over the outline sits
+   on the paper, not on the accent. */
+.baketimeline .step-bar .step-label.is-inside.is-over-rest { fill: var(--ink); }
 .levain-mark {
   stroke: var(--accent);
   stroke-width: 1;
@@ -3926,11 +3950,10 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
 
 /* The oven coming up to temperature. Warm, open and behind the bars: it is
    not a step, and it must not read as one competing for the same hour. */
+/* No outline: an outlined box is what a step still to come looks like. */
 .preheat-band rect {
-  fill: color-mix(in srgb, var(--warn) 12%, transparent);
-  stroke: color-mix(in srgb, var(--warn) 45%, transparent);
-  stroke-width: 0.6;
-  stroke-dasharray: 3 2;
+  fill: color-mix(in srgb, var(--warn) 14%, transparent);
+  stroke: none;
 }
 .preheat-edge {
   stroke: var(--warn);
