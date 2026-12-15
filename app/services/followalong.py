@@ -457,6 +457,11 @@ def replan(session: Session, bake: Bake, *, now: datetime) -> int:
 
     Conflicts are not recomputed here because they are never stored; the
     page asks about them again on the way out.
+
+    A step that holds its end (`hold_until`, an overnight retard) is the
+    one exception to "keeps its length": it starts where the chain gets to
+    and stretches or shrinks to end at the hour the baker chose, so the
+    steps after it stay on that hour however the evening went.
     """
     moved = 0
     at = now
@@ -467,6 +472,10 @@ def replan(session: Session, bake: Bake, *, now: datetime) -> int:
             if log.planned_start != log.actual_start:
                 log.planned_start = log.actual_start
                 moved += 1
+            if log.hold_until is not None:
+                log.planned_min = _minutes_to(log.actual_start, log.hold_until)
+                at = max(now, log.hold_until)
+                continue
             projected = log.actual_start + timedelta(
                 minutes=float(log.planned_min or 0)
             )
@@ -475,10 +484,26 @@ def replan(session: Session, bake: Bake, *, now: datetime) -> int:
         if log.planned_start != at:
             log.planned_start = at
             moved += 1
+        if log.hold_until is not None:
+            log.planned_min = _minutes_to(at, log.hold_until)
+            at = max(at, log.hold_until)
+            continue
         at += timedelta(minutes=float(log.planned_min or 0))
 
     session.flush()
     return moved
+
+
+def _minutes_to(start: datetime, end: datetime) -> int:
+    """Whole minutes from one moment to another, rounded up, never below 0.
+
+    Up, so a held step's planned end is never short of the hour it holds:
+    the steps after it start on that hour exactly, and a step that ends a
+    few seconds late overlaps the next rather than leaving a gap in which
+    nothing is on.
+    """
+    seconds = (end - start).total_seconds()
+    return max(0, -int(-seconds // 60))
 
 
 # --- The one question worth asking ---------------------------------------

@@ -4850,3 +4850,28 @@ table.steps tr.is-clash td {
    high, growing with what is typed, as a step's note does. */
 .assistant-ask textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 10lh; }
 .assistant-open .assistant-fab { display: none; }
+
+/* --- Bake next day (services/retard.py) ------------------------------- */
+.retard-fridge { margin: 0; }
+.retard-warn {
+  margin: var(--s-2) 0 0;
+  padding: var(--s-2) var(--s-3);
+  border-left: 3px solid var(--warn);
+  font-size: var(--text-sm);
+}
+.retard-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+.now-retard { margin: 0; font-size: var(--text-sm); }
+.now-retard form { display: inline; }
+.btn-linklike {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

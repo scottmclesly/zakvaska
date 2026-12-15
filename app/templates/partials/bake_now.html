@@ -114,7 +114,25 @@
       <button class="btn btn-secondary" type="submit">Re-plan from now</button>
     </form>
     {% endif %}
+
+    {#- Only while the fridge is still a choice: shaping, just shaped, or
+        the first half hour of the proof (services/retard.offer). A link to
+        its own page, because this panel refreshes and takes no typing. -#}
+    {% if next_day %}
+    <a class="btn btn-secondary" href="/bakes/{{ bake.id }}/next-day">Bake next day</a>
+    {% endif %}
   </div>
+
+  {% if retarded %}
+  <div class="now-retard">
+    In the fridge overnight: bake at
+    <strong>{{ retarded.hold_until | local_time }}</strong>
+    ({{ retarded.hold_until | local_day }}).
+    <form method="post" action="/bakes/{{ bake.id }}/next-day/undo">
+      <button class="btn-linklike" type="submit">Back to tonight</button>
+    </form>
+  </div>
+  {% endif %}
 
   {% if view.ask_peak %}
   {#- The one question that turns a bake into a measurement of the jar. -#}
@@ -185,6 +203,10 @@
     {%- if view.next_hands_on.planned_start %} at
     {{ view.next_hands_on.planned_start | local_time }}{% endif %}
   </p>
+  {% endif %}
+
+  {% if next_day %}
+  <a class="btn btn-secondary counter-next-day" href="/bakes/{{ bake.id }}/next-day">Bake next day</a>
   {% endif %}
 
   <button class="btn btn-secondary counter-off" type="button" data-counter-off>

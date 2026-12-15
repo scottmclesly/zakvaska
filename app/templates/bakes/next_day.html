@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{#- "Bake next day": the final proof turned into a night in the fridge
+    (services/retard.py). Its own page rather than a box in the Now panel,
+    because that panel refreshes itself and nothing in it may take typing. -#}
+{% block page_class %}page--read{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Bake next day</h1>
+  <p class="sub">For <a href="/bakes/{{ bake.id }}">{{ bake.label }}</a>.
+    The shaped loaf goes into the fridge, covered, instead of proofing on
+    the counter, and is baked at the hour you pick.</p>
+</section>
+
+{% if error %}
+<div class="card errors" role="alert"><ul><li>{{ error }}</li></ul></div>
+{% endif %}
+
+<form class="form" method="post" action="/bakes/{{ bake.id }}/next-day">
+  <div class="card form stack">
+    <label>
+      <span>When do you want to bake?</span>
+      <input id="bake_at" type="datetime-local" name="bake_at" value="{{ value }}" required
+             hx-get="/bakes/{{ bake.id }}/next-day/check"
+             hx-trigger="input changed delay:200ms, change"
+             hx-target="#retard-readout" hx-swap="innerHTML"
+             hx-sync="this:replace">
+    </label>
+
+    <div id="retard-readout" aria-live="polite">
+      {% include "bakes/parts/next_day_readout.html" %}
+    </div>
+
+    <p class="muted small">
+      The dough goes in the fridge
+      {% if offer.fridge_from > now %}when the shaping is done,
+      about {{ offer.fridge_from | local_time }}{% else %}now{% endif %}.
+      For a {{ offer.dough }} dough, {{ offer.window[0] }}–{{ offer.window[1] }} h
+      is recommended: baking between {{ earliest | local_time }}
+      ({{ earliest | local_day }}) and {{ latest | local_time }}
+      ({{ latest | local_day }}).
+      {%- if offer.proof.is_running %} It has been on the counter since
+      {{ offer.proof.actual_start | local_time }}.{% endif %}
+      The oven's heads-up comes before the bake; nothing wakes you in between.
+    </p>
+  </div>
+  <div class="form-actions">
+    <button class="btn" type="submit">Bake next day</button>
+    <a class="btn btn-secondary" href="/bakes/{{ bake.id }}">Keep baking tonight</a>
+  </div>
+</form>
+{% endblock %}

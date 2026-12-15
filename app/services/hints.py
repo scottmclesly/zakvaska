@@ -44,6 +44,11 @@ STEP_PLACES: dict[str, tuple[str, ...]] = {
     "preshape": ("preshape",),
     "shape": ("shape",),
     "final_rise": ("final_rise",),
+    # An overnight retard made by "Bake next day" (`services.retard`). By
+    # key only: a recipe's own "retard" stage may be a cold bulk (brioche)
+    # that is shaped afterwards, and "bake it straight from the fridge" is
+    # wrong for that.
+    "retard": ("retard",),
     "preheat": ("preheat",),
     "bake": ("load", "bake", "bake_open"),
     # A recipe that splits its bake: lid on, then lid off, a stage each.
@@ -119,6 +124,7 @@ PLACE_ICONS: dict[str, str] = {
     "preshape": "round",
     "shape": "round",
     "final_rise": "basket",
+    "retard": "hourglass",
     "preheat": "flame",
     "load": "pot",
     "bake": "pot",

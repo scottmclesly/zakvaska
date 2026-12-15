@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -28,6 +29,7 @@ from app.services import jars as jar_service
 from app.services import measures
 from app.services import photos as photo_service
 from app.services import recipes as recipe_service
+from app.services import retard
 from app.services import ribbon as ribbon_service
 from app.services import scaling
 from app.services import supplies
@@ -314,6 +316,7 @@ def _follow_context(ctx: ViewContext, bake) -> dict:
         return {
             "now_view": None, "timeline": None,
             "preheat_at": None, "preheat_lead_min": None,
+            "next_day": None, "retarded": None,
         }
 
     intervals = followalong.busy_for(ctx.session, bake, now=ctx.now, tz=ctx.tz)
@@ -353,6 +356,10 @@ def _follow_context(ctx: ViewContext, bake) -> dict:
         "preheat_lead_min": (
             preheat_log.preheat_lead_min if preheat_log is not None else None
         ),
+        # "Bake next day", while it is still a choice, and the way back
+        # once it has been made.
+        "next_day": retard.offer(bake, now=ctx.now),
+        "retarded": retard.retarded(bake),
     }
 
 
@@ -476,6 +483,108 @@ def replan(ctx: Ctx, bake_id: int):
     """Shift everything still to come, chained from this moment."""
     bake = _load(ctx, bake_id)
     followalong.replan(ctx.session, bake, now=ctx.now)
+    ctx.session.commit()
+    return _see_other(f"/bakes/{bake.id}")
+
+
+# --- Bake next day -------------------------------------------------------------
+
+
+def _next_day_page(
+    request: Request, ctx: ViewContext, bake, found, *,
+    value: str | None = None, error: str | None = None, status_code: int = 200,
+) -> HTMLResponse:
+    bake_at = found.default_bake_at
+    if value:
+        try:
+            bake_at = f.local_to_utc(value, ctx.tz, default=bake_at)
+        except ValueError:
+            pass
+    low, high = found.window
+    return render(
+        request=request,
+        ctx=ctx,
+        name="bakes/next_day.html",
+        context={
+            "title": "Bake next day",
+            "bake": bake,
+            "offer": found,
+            "value": value or f.utc_to_local_input(bake_at, ctx.tz),
+            "verdict": retard.judge(found, bake_at),
+            "error": error,
+            "earliest": found.fridge_from + timedelta(hours=low),
+            "latest": found.fridge_from + timedelta(hours=high),
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/{bake_id}/next-day", response_class=HTMLResponse)
+def next_day_form(request: Request, ctx: Ctx, bake_id: int):
+    """"When do you want to bake?", opened on a night in the fridge."""
+    bake = _load(ctx, bake_id)
+    found = retard.offer(bake, now=ctx.now)
+    if found is None:
+        return _see_other(f"/bakes/{bake.id}")
+    return _next_day_page(request, ctx, bake, found)
+
+
+@router.get("/{bake_id}/next-day/check", response_class=HTMLResponse)
+def next_day_check(
+    request: Request, ctx: Ctx, bake_id: int, bake_at: str = ""
+) -> HTMLResponse:
+    """The fridge time and any warning, for the hour typed so far."""
+    bake = _load(ctx, bake_id)
+    found = retard.offer(bake, now=ctx.now)
+    verdict = None
+    if found is not None:
+        try:
+            moment = f.local_to_utc(bake_at, ctx.tz, default=found.default_bake_at)
+        except ValueError:
+            moment = None
+        if moment is not None:
+            verdict = retard.judge(found, moment)
+    return templates.TemplateResponse(
+        request=request,
+        name="bakes/parts/next_day_readout.html",
+        context={"verdict": verdict, "offer": found},
+    )
+
+
+@router.post("/{bake_id}/next-day")
+def next_day_save(
+    request: Request, ctx: Ctx, bake_id: int,
+    bake_at: Annotated[str, Form()] = "",
+):
+    bake = _load(ctx, bake_id)
+    found = retard.offer(bake, now=ctx.now)
+    if found is None:
+        return _see_other(f"/bakes/{bake.id}")
+    try:
+        moment = f.local_to_utc(bake_at, ctx.tz, default=found.default_bake_at)
+        retard.bake_next_day(
+            ctx.session, bake, bake_at=moment, now=ctx.now, tz=ctx.tz
+        )
+    except ValueError as exc:
+        ctx.session.rollback()
+        return _next_day_page(
+            request, ctx, bake, found, value=bake_at, error=str(exc),
+            status_code=422,
+        )
+    alert_service.reconcile(ctx.session, ctx.now)
+    ctx.session.commit()
+    return _see_other(f"/bakes/{bake.id}")
+
+
+@router.post("/{bake_id}/next-day/undo")
+def next_day_undo(ctx: Ctx, bake_id: int):
+    """Back to tonight: the proof as it was, the evening re-planned."""
+    bake = _load(ctx, bake_id)
+    try:
+        retard.back_to_tonight(ctx.session, bake, now=ctx.now)
+    except retard.NotNow:
+        return _see_other(f"/bakes/{bake.id}")
+    alert_service.reconcile(ctx.session, ctx.now)
     ctx.session.commit()
     return _see_other(f"/bakes/{bake.id}")
 

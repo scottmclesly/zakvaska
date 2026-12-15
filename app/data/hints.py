@@ -59,6 +59,7 @@ PLACES = {
     "preshape": "Pre-shaping.",
     "shape": "Shaping.",
     "final_rise": "The final proof.",
+    "retard": "A shaped loaf in the fridge overnight (Bake next day).",
     "preheat": "Preheating.",
     "load": "Getting the loaf into the pot.",
     "bake": "Baking, lid on.",
@@ -637,6 +638,32 @@ HINTS: tuple[Hint, ...] = (
         doughs=RYE,
     ),
     # --- Cool --------------------------------------------------------------
+    Hint(
+        id="retard-cover-it",
+        place="retard",
+        text=(
+            "Cover it well: a shower cap, a bag, or the basket in a bag. "
+            "Fridge air dries a skin on bare dough within hours."
+        ),
+    ),
+    Hint(
+        id="retard-straight-to-oven",
+        place="retard",
+        text=(
+            "Bake it straight from the fridge, no warming up: cold dough "
+            "holds its shape and scores cleanly."
+        ),
+        doughs=WHEAT,
+    ),
+    Hint(
+        id="rye-retard-finish-on-counter",
+        place="retard",
+        text=(
+            "Look at the top when it comes out. No cracks or pinholes yet? "
+            "Let it finish on the counter while the oven heats."
+        ),
+        doughs=RYE,
+    ),
     Hint(
         id="cool-an-hour",
         place="cool",

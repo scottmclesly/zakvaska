@@ -7,6 +7,30 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.23.0] - 2026-12-15
+
+Bake next day.
+
+### Added
+
+- **"Bake next day" on a bake's Right now panel.** While the shaping is
+  going, just after it, or in the first half hour of a final proof on the
+  counter, a button turns the final proof into a night in the fridge. It
+  asks when you want to bake, opened on twelve hours from now, and says as
+  you change it how long the loaf will be in the fridge. Outside the
+  recommended window (12 to 24 h for a wheat dough, 8 to 16 h for one that
+  is half rye or more) it warns what that will do, and still lets you save.
+  Counter mode has the button too.
+- The proof becomes **Cold retard (fridge)** at about 38 °F, started now if
+  the shaping is done, and ends at the hour you chose. The bake and cooling
+  follow it; the oven's preheat heads-up comes before that hour, and
+  nothing else rings in between. Re-planning keeps the hour. The step's
+  note says when it was chosen.
+- **Back to tonight** under the panel while the loaf is in the fridge puts
+  the proof back as it was and re-plans the evening from now.
+- Tips for the fridge step: cover it well, bake it straight from the cold
+  (a rye: look for the cracks first).
+
 ## [1.22.2] - 2026-12-14
 
 Firmware 0.6.3.

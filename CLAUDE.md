@@ -76,6 +76,13 @@ Comparing jars and iterating recipes is the point, so the data must be structure
   are placed by name only and are never step keys, so they change no plan.
   Explainer drawings are inline SVG in `templates/partials/explainers/`, coloured
   only through the stylesheet's `.ex-*` classes so they follow the theme.
+- **Bake next day** (`services/retard.py`, 1.23.0) turns a bake's final proof
+  into a cold retard, offered only while shaping, just shaped or in the first
+  30 min of the proof. The step is rewritten, never added: passive, at fridge
+  temperature, holding its end at the chosen hour (`BakeStageLog.hold_until`),
+  which `followalong.replan` keeps by stretching that step. What it was is
+  JSON on `retarded_from`, which "Back to tonight" puts back. The window
+  (`retard.WINDOWS`, by `hints.dough_of`) warns and never refuses.
 - The drawn jar moves by one value, `Life` (`services/jars.life_of`: active, hungry,
   overdue, resting), carried as `life-*` on the SVG. Motion is CSS keyframes on
   `transform`/`opacity` only, all inside `prefers-reduced-motion: no-preference`.

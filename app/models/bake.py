@@ -161,6 +161,16 @@ class BakeStageLog(Base):
     #: that already splits its bake into covered and uncovered stages.
     lid_off_after_min: Mapped[int | None] = mapped_column(Integer)
 
+    #: The planned end that re-planning keeps, for a step that stretches
+    #: or shrinks to meet it: a cold retard, whose end is the hour the
+    #: baker chose to bake. Null for every other step, which keeps its
+    #: length and moves.
+    hold_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    #: For a final proof turned into an overnight retard: what the step was
+    #: before, as JSON, so "Back to tonight" can put it back field by field
+    #: (`services.retard`). Null on every step that was not retarded.
+    retarded_from: Mapped[str | None] = mapped_column(Text)
+
     #: Needs doing, so it is worth an alert at its start.
     hands_on: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False

@@ -1,0 +1,15 @@
+{#- How long the dough would be in the fridge for the hour in the box, and
+    what the hour means. Rendered into the "Bake next day" page and fetched
+    again as the hour changes; services.retard.judge decides every word. -#}
+{% if verdict is none %}
+<p class="muted">Enter a date and time.</p>
+{% elif verdict.error %}
+<p class="retard-error" role="alert">{{ verdict.error }}</p>
+{% else %}
+<p class="retard-fridge">In the fridge for <strong>{{ verdict.label }}</strong>.</p>
+{% if verdict.warning %}
+<p class="retard-warn" role="alert">{{ verdict.warning }}</p>
+{% else %}
+<p class="muted small">Inside the recommended {{ verdict.window[0] }}–{{ verdict.window[1] }} h.</p>
+{% endif %}
+{% endif %}
