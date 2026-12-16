@@ -284,6 +284,7 @@ void on_payload(const vsv3::Frame& frame, const Bytes& payload) {
     if (last_unit != vsv3::UNIT_GRAMS) emit_status("grams");
     last_unit = m.unit;
     emit_live(m);
+    nfc::weight(m.decigrams(), m.stable, millis());
     int32_t decigrams;
     if (filter.feed(m, millis(), decigrams)) emit_weight(decigrams);
 }

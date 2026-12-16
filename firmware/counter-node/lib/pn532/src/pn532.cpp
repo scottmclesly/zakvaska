@@ -57,9 +57,41 @@ bool register_value(const Bytes& data, uint8_t& value) {
     return true;
 }
 
-Bytes power_down() {
-    // WakeUpEnable: I2C (bit 7), SPI (bit 5), HSU (bit 4): whichever link this is
-    return build_frame({CMD_POWER_DOWN, 0xB0});
+bool reply_is(const Bytes& data, uint8_t command) {
+    return !data.empty() && data[0] == static_cast<uint8_t>(command + 1);
+}
+
+void ReaderWatch::set_up(uint32_t now_ms) { set_up_at_ = now_ms; }
+
+void ReaderWatch::weight(int32_t decigrams, bool stable, uint32_t now_ms) {
+    if (decigrams < OFF_DG) {
+        clear_ = true;
+        placed_ = false;
+    } else if (decigrams >= ON_DG && stable && clear_) {
+        clear_ = false;
+        placed_ = true;
+        placed_at_ = now_ms;
+    }
+}
+
+bool ReaderWatch::round(bool tag_present, uint32_t now_ms) {
+    if (tag_present) {
+        placed_ = false;  // read: nothing to put right
+        return false;
+    }
+    if (placed_ && now_ms - placed_at_ >= NUDGE_AFTER_MS) {
+        placed_ = false;
+        nudges++;
+        nudged_at_ = now_ms;
+        nudge_open_ = true;
+        return true;
+    }
+    return now_ms - set_up_at_ >= REINIT_MS;
+}
+
+void ReaderWatch::tag_arrived(uint32_t now_ms) {
+    if (nudge_open_ && now_ms - nudged_at_ <= CURE_MS) cures++;
+    nudge_open_ = false;
 }
 
 bool is_ack(const uint8_t* frame, size_t len) {

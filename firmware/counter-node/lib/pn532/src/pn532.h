@@ -25,12 +25,12 @@ constexpr uint8_t CMD_IN_LIST_PASSIVE_TARGET = 0x4A;
 constexpr uint8_t CMD_IN_RELEASE = 0x52;
 constexpr uint8_t CMD_IN_DATA_EXCHANGE = 0x40;
 constexpr uint8_t CMD_READ_REGISTER = 0x06;
-constexpr uint8_t CMD_POWER_DOWN = 0x16;
 
-// The contactless front end's TxControl register (PN512 CIU, UM0701 table
-// 26): bits 0 and 1 drive TX1 and TX2, the antenna. Read for the record
-// only: a healthy reader was seen without both set (2026-12-14).
-constexpr uint16_t CIU_TX_CONTROL = 0x6302;
+// The contactless front end's TxControl register: bits 0 and 1 drive TX1
+// and TX2, the antenna. 0x6304; 0.6.2 and 0.6.3 read 0x6302, which is
+// TxMode and says nothing about the field. With the field on a healthy
+// reader reads 0x83 (seen on the counter, 2026-12-15).
+constexpr uint16_t CIU_TX_CONTROL = 0x6304;
 constexpr uint8_t TX_RF_ON = 0x03;
 
 // NTAG21x commands, carried inside InDataExchange (NXP NTAG213/215/216 data
@@ -90,12 +90,11 @@ bool exchange_ok(const Bytes& data, Bytes& answer);
 Bytes read_register(uint16_t address);
 // The value in a ReadRegister reply. False if it is not one.
 bool register_value(const Bytes& data, uint8_t& value);
-// PowerDown (UM0701 7.2.11): the chip goes to sleep, its contactless front
-// end with it, until the host speaks to it again on I2C, HSU or SPI. Waking
-// starts that front end afresh, which is as close to a reset as a reader
-// with no reset line wired gets. Everything (SAM, retries, field) is set up
-// again after it.
-Bytes power_down();
+// Whether `data` is the reply to `command`: every reply starts with its
+// command's code plus one. A reply to some other command is not an answer,
+// whatever it holds: taken for one, a reader one reply out of step would
+// say "no tag" for ever and never fail.
+bool reply_is(const Bytes& data, uint8_t command);
 
 // The six bytes the reader sends to say a command arrived whole.
 bool is_ack(const uint8_t* frame, size_t len);
@@ -155,6 +154,35 @@ class Framer {
 // spoken to): 0x55 0x55, then zeros (Seeed's PN532_HSU::wakeup sends three;
 // NXP's manual wants the line busy long enough, so this sends more).
 Bytes hsu_wakeup();
+
+// When the reader is set up afresh though it still answers (docs/feed-flow.md,
+// rows A5 and A6). A PN532 can go on answering every command and find no
+// tag (2026-12-10, -14, -15); setting it up again is what brought it back
+// each time, so that is done once a minute with no tag on it, and at once
+// when something is put on the scale and no tag is read.
+class ReaderWatch {
+  public:
+    static constexpr uint32_t REINIT_MS = 60000;      // set up again this often with no tag
+    static constexpr uint32_t NUDGE_AFTER_MS = 1500;  // on the scale this long and no tag: now
+    static constexpr uint32_t CURE_MS = 5000;         // a tag read this soon after a nudge was a cure
+    static constexpr int32_t ON_DG = 1000;            // 100 g at rest is something put on
+    static constexpr int32_t OFF_DG = 200;            // under 20 g, the scale is clear again
+
+    // The reader has just been set up.
+    void set_up(uint32_t now_ms);
+    // One reading from the scale, in tenths of a gram.
+    void weight(int32_t decigrams, bool stable, uint32_t now_ms);
+    // A round of polling has finished. True: set the reader up afresh now.
+    bool round(bool tag_present, uint32_t now_ms);
+    // A tag has just been read.
+    void tag_arrived(uint32_t now_ms);
+
+    uint32_t nudges = 0, cures = 0;
+
+  private:
+    uint32_t set_up_at_ = 0, placed_at_ = 0, nudged_at_ = 0;
+    bool clear_ = true, placed_ = false, nudge_open_ = false;
+};
 
 // Makes one event of a tag arriving and one of it leaving, out of a reader
 // that is asked several times a second and sometimes misses.

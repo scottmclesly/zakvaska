@@ -36,5 +36,8 @@
 namespace nfc {
 void begin();
 void loop(uint32_t now_ms);
+// One reading from the scale, in tenths of a gram: something put on it with
+// no tag read sets the reader up afresh (docs/feed-flow.md, row A6).
+void weight(int32_t decigrams, bool stable, uint32_t now_ms);
 void sticker(const hostline::Sticker& job);
 }  // namespace nfc

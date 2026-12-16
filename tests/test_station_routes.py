@@ -119,7 +119,7 @@ def _fresh_station():
     station.cancel()
     scale_live.hub.reset()
     jar_ident.reader.reset()
-    station._tag_seq_used = None  # the reader's tap count starts again with it
+    station.reset_idle()  # the reader's tap count starts again with it
     ingredient_service.mark_changed()
     yield
     station.cancel()
@@ -679,7 +679,7 @@ class TestIntoACleanJar:
         counter.run(4.0)
         view = client.get("/api/station/state").json()["session"]
         assert view["step"] == "jar_on"
-        assert view["note"] == "Old Rye weighs about 412 g empty. Is this one empty?"
+        assert view["note"] == "Old Rye weighs about 412 g empty. Is this one empty? Press the scale twice if it is."
         assert view["buttons"] == [{"id": "accept_jar", "label": "It is empty: 592 g"}]
         counter.scale.put(405.0)                     # the right one
         counter.until("starter")
@@ -910,7 +910,7 @@ class TestTheJarSaysWhichItIs:
         client.post("/station/start", data={"jar_id": jar.id})
         counter.run(3.0)
         view = client.get("/api/station/state").json()["session"]
-        assert view["step"] == "clear" and view["note"] == "Something is still on it."
+        assert view["step"] == "clear" and view["note"] == "Something is still on it. If it is the jar, press the scale twice."
         assert view["buttons"] == [{"id": "skip_clear", "label": "The scale was at zero: carry on"}]
         assert counter.press("skip_clear").status_code == 200
         counter.until("discard")
@@ -1885,7 +1885,7 @@ class TestAJarOnTheScaleStartsItsOwnFeed:
         counter.run(4.0)
         assert counter.view()["mode"] == station.SAME
 
-    @pytest.mark.parametrize("grams", [EMPTY - 40.0, 5.0])
+    @pytest.mark.parametrize("grams", [EMPTY - 45.0, 5.0])
     def test_lighter_than_the_jar_or_nothing_on_the_scale_starts_nothing(self, counter, tagged, grams):
         self.put_on_and_read(counter, grams)
         assert station.current() is None

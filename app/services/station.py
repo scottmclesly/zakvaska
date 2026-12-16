@@ -111,7 +111,7 @@ IDLE_S = 60 * 60.0
 
 #: A "clean, empty" jar this much heavier than the jar is known to weigh is
 #: probably not empty: it is asked about instead of believed.
-HEAVY_MARGIN_G = 25.0
+HEAVY_MARGIN_G = 40.0
 #: Lighter than this is not a jar at all.
 MIN_JAR_G = 20.0
 
@@ -154,12 +154,29 @@ TAG_START_S = 20.0
 EMPTY_BAND_G = 8.0
 #: Lighter than its empty weight by more than this is not that jar (or not
 #: all of it): nothing is started.
-TOO_LIGHT_G = 15.0
+TOO_LIGHT_G = 40.0
 #: Asked "this jar or a clean one?", a jar put on in place of the old one
 #: that weighs within this of an empty jar the notebook knows (this one's
 #: own, its type's, any other jar's) is a clean jar, and is taken as one:
 #: no button (Scott, 2026-12-13).
-CLEAN_BAND_G = 25.0
+CLEAN_BAND_G = 40.0
+#: The three above are one figure (docs/feed-flow.md, LID_G): a jar's lid
+#: weighs about 26 g, and a jar weighed with it must still be that jar
+#: without it (feed 94, 2026-12-15: a clean jar 26 g over was refused).
+LID_G = 40.0
+#: Something this heavy at rest on the scale this long with no jar's tag
+#: read is answered anyway: by its weight if one jar weighs that, else said.
+NO_TAG_G = 100.0
+NO_TAG_S = 4.0
+#: A jar is known by weight when it reads within this of what it weighed
+#: after its last feed on the scale, and no other jar is within WEIGHT_APART_G.
+WEIGHT_MATCH_G = 10.0
+WEIGHT_APART_G = 25.0
+#: With a jar's tag read, a still scale this long near zero is a scale that
+#: was switched on under the jar.
+ZERO_S = 2.0
+#: What `waiting()` last said is believed this long.
+WAITING_FRESH_S = 3.0
 #: The first card of a feed started by a tag stays at least this long, so
 #: what was chosen is heard through before anything moves.
 OPENING_S = 6.0
@@ -592,7 +609,9 @@ class Session:
         clean one (`way_same`, `way_clean`). Scott, 2026-12-08: a hungry
         jar put on the scale went straight into its feed."""
         with self._lock:
-            self.log["started"] = "tag_on_scale"
+            self.log["started"] = (
+                "weight_on_scale" if self.log.get("identified_by") == "weight" else "tag_on_scale"
+            )
             if self.mode == CLEAN:
                 self.opening = {"mode": CLEAN, "jar_g": round(g, 1)}
                 self._take_clean_jar(g)
@@ -897,6 +916,17 @@ class Session:
 
     # --- the steps ---------------------------------------------------------
     def _clear(self, g: float, settled: bool, now: float) -> None:
+        rest = self._rest
+        if (rest is not None and rest > DRIFT_MAX_G) or (settled and g > DRIFT_MAX_G):
+            # Something is on it. Pressed twice: it is the jar (D11).
+            self.note = "clear_it"
+            self._held_since = None
+            if self._knocked(g, settled, now) and rest is not None and rest > DRIFT_MAX_G:
+                self._knock_done("skip_clear")
+                self.log["skipped_clear"] = True
+                self._go(Step.JAR_ON)
+            return
+        self._rest = None
         if not settled:
             self._held_since = None
             return
@@ -943,12 +973,20 @@ class Session:
             self.expected_empty_g is not None
             and g > self.expected_empty_g + HEAVY_MARGIN_G
         )
-        if settled and present and heavy:
+        limit = (self.expected_empty_g or 0.0) + HEAVY_MARGIN_G
+        rest = self._rest
+        resting_heavy = self.expected_empty_g is not None and rest is not None and rest > limit
+        if resting_heavy or (settled and present and heavy):
             # The old, full jar put on by habit would be taken for a very
-            # heavy empty one, and everything after would be wrong.
+            # heavy empty one, and everything after would be wrong. It is
+            # asked about; the scale pressed twice says it is empty (D16).
             self.note = "heavy_jar"
             self._held_since = None
+            if self._knocked(g, settled, now) and resting_heavy:
+                self._knock_done("accept_jar")
+                self._take_clean_jar(rest)
             return
+        self._rest = None
         if self._steady(settled and present, g, now):
             self._take_clean_jar(g)
 
@@ -1131,6 +1169,18 @@ class Session:
         target = self._target()
         where = zone(added, target)
         far = self._far_over(added, target)
+        rest = self._rest
+        rest_far = rest is not None and self._far_over(rest - self._base, target)
+        if rest_far or (far and settled):
+            # Far over and staying there. Pressed twice: it went in (D26).
+            self.note = "far_over"
+            self._held_since = None
+            if self._knocked(g, settled, now) and rest_far:
+                self._knock_done("accept_over")
+                self.log.setdefault("accepted_over", []).append(self.step.value)
+                self._accept_fill(rest, "over")
+            return
+        self._rest = None
         if far:
             self.note = "far_over"
         elif where == "over":
@@ -1218,6 +1268,7 @@ class Session:
         if g < MIN_JAR_G:
             self.note = "ask_off"
             self._held_since = None
+            self._rest = None
             return
         if settled and abs(g - asked.get("g", 0.0)) <= EMPTY_BAND_G:
             # The old jar, back where it was: still asking, and pressing
@@ -1226,6 +1277,16 @@ class Session:
             self._held_since = None
             self._rest = g
             return
+        rest = self._rest
+        unknown = rest is not None and rest >= MIN_JAR_G and not self._looks_empty(rest)
+        if self._knocked(g, settled, now) and unknown:
+            # It weighs like no empty jar the notebook knows, and the scale
+            # pressed twice says it is one (D7).
+            self._knock_done("way_clean")
+            self._choose_way(CLEAN, how="scale", jar_g=rest)
+            return
+        if unknown:
+            self.note = "ask_unknown"
         if not self._steady(settled, g, now):
             return
         if self._looks_empty(g):
@@ -1842,41 +1903,168 @@ def judge(empty_g: float, g: float) -> str | None:
 
 #: The reader's tap count last used to start a feed: one tap, one feed.
 _tag_seq_used: int | None = None
-#: How many feeds a tag has started: the open pages go to the feed when it
-#: moves (GET /api/station/tap).
+#: How many feeds a jar on the scale has started: the open pages go to the
+#: feed when it moves (GET /api/station/tap).
 tag_starts = 0
+#: Why the jar that is known has not started its feed: (reason, jar's name,
+#: when). Never silence: docs/feed-flow.md, table C.
+_waiting: tuple[str, str | None, float] | None = None
+#: Since when something has been at rest on the scale, and whether this
+#: putting-down has been answered already (a feed started or cancelled, or
+#: "no tag" said): one answer a placement.
+_on_since: float | None = None
+_placed_used = False
+_no_tag = False
+_zero_since: float | None = None
+_idle_tare_at = 0.0
 
 
-def start_by_tag(db: DbSession, hub: Hub | None = None) -> Session | None:
-    """Start the feed of the jar whose tag was just read, if that jar is now
-    at rest on the scale and nothing is being fed. Called with each live
-    reading and each tag. Nearly always does nothing; at most once a tap."""
-    global _tag_seq_used, tag_starts
+def reset_idle() -> None:
+    """Forget everything `start_by_tag` remembers between readings. Tests."""
+    global _tag_seq_used, _waiting, _on_since, _placed_used, _no_tag, _zero_since, _idle_tare_at
+    _tag_seq_used, _waiting, _on_since = None, None, None
+    _placed_used, _no_tag, _zero_since, _idle_tare_at = False, False, None, 0.0
+
+
+def waiting(hub: Hub | None = None) -> dict[str, Any] | None:
+    """What to tell the baker while a jar is known and nothing has started:
+    `{"reason", "jar", "text"}`, or None. Reads memory only."""
     from app.services import jar_ident
 
     hub = hub or scale_live.hub
     if current() is not None:
         return None
-    seq, _ = jar_ident.reader.tapped()
-    if seq == _tag_seq_used:
-        return None
-    tag = jar_ident.reader.recent_tap(TAG_START_S)
-    if tag is None or tag.jar_id is None:
+    now = hub.now()
+    held = _waiting
+    if held is not None and now - held[2] <= WAITING_FRESH_S:
+        reason, name = held[0], held[1]
+    else:
+        # No reading has come to ask with: the scale is off or asleep.
+        armed = jar_ident.reader.armed(TAG_START_S)
+        if armed is None or armed[1].jar_id is None or armed[0] == _tag_seq_used:
+            return None
+        if hub.live().reading is not None:
+            return None
+        reason, name = "asleep", armed[1].jar_name
+    return {"reason": reason, "jar": name,
+            "text": words.WAITING[reason].format(jar=name or "The jar")}
+
+
+def _wait(reason: str, name: str | None, now: float) -> None:
+    global _waiting
+    _waiting = (reason, name, now)
+
+
+def _jar_by_weight(db: DbSession, g: float) -> Jar | None:
+    """The one jar that weighed `g` after its last feed on the scale, if
+    there is exactly one and no other is near."""
+    near: list[tuple[float, Jar]] = []
+    for jar in jar_service.list_jars(db):
+        if jar.archived or not jar.state.wants_feeding or jar.empty_weight_g is None:
+            continue
+        last = (
+            db.query(Feeding).filter(Feeding.jar_id == jar.id)
+            .order_by(Feeding.fed_at.desc()).first()
+        )
+        if last is None or last.source != SOURCE_SCALE:
+            continue
+        stood = jar.empty_weight_g + (last.starter_g or 0) + (last.flour_g or 0) + (last.water_g or 0)
+        if abs(g - stood) <= WEIGHT_APART_G:
+            near.append((abs(g - stood), jar))
+    if len(near) == 1 and near[0][0] <= WEIGHT_MATCH_G:
+        return near[0][1]
+    return None
+
+
+def start_by_tag(db: DbSession, hub: Hub | None = None) -> Session | None:
+    """Start the feed of the jar standing on the scale, if nothing is being
+    fed: the jar whose tag is read (`armed`), else the one jar that weighs
+    this. Called with each live reading and each tag. Whenever a jar is
+    known and its feed does not start, `waiting()` says why: docs/feed-flow.md,
+    table C, one row a branch."""
+    global _tag_seq_used, tag_starts, _waiting, _on_since, _placed_used, _no_tag
+    global _zero_since, _idle_tare_at
+    from app.services import jar_ident
+
+    hub = hub or scale_live.hub
+    now = hub.now()
+    if current() is not None:
+        _waiting, _placed_used, _no_tag = None, True, False
         return None
     reading = hub.live().reading
-    if reading is None or not reading.settled(hub.now()) or reading.g < MIN_JAR_G:
-        return None  # not on the scale yet, or still moving: asked again with the next reading
-    _tag_seq_used = seq
+    settled = reading is not None and reading.settled(now)
+    if reading is not None and reading.g < MIN_JAR_G:
+        _on_since, _placed_used, _no_tag = None, False, False
+    elif settled and _on_since is None:
+        _on_since = now
+
+    armed = jar_ident.reader.armed(TAG_START_S)
+    if armed is None or armed[1].jar_id is None or armed[0] == _tag_seq_used:
+        _zero_since = None
+        return _start_by_weight(db, hub, reading, settled, now)
+    seq, tag = armed
+    name = tag.jar_name
+    if reading is None:
+        return _wait("asleep", name, now)  # C7
+    if reading.g < MIN_JAR_G:
+        if settled and reading.g <= -MIN_JAR_G:
+            # C10: the scale was switched on under the jar and the jar has
+            # been lifted. Zeroed now, it reads true when the jar goes back.
+            _zero_since = None
+            if now - _idle_tare_at >= TARE_EVERY_S:
+                _idle_tare_at = now
+                hub.send("tare")
+            return _wait("put_on", name, now)
+        if not settled:
+            _zero_since = None
+            return _wait("put_on", name, now)
+        if _zero_since is None:
+            _zero_since = now
+        return _wait("zero" if now - _zero_since >= ZERO_S else "put_on", name, now)  # C6
+    _zero_since = None
+    if not settled:
+        return _wait("steady", name, now)  # C2
     jar = jar_service.get_jar(db, tag.jar_id)
-    if jar is None or jar.archived or not jar.state.wants_feeding or jar.empty_weight_g is None:
-        return None
+    if jar is None or jar.archived or not jar.state.wants_feeding:
+        return _wait("not_fed", name, now)  # C8
+    if jar.empty_weight_g is None:
+        return _wait("no_empty", name, now)  # C8
     mode = judge(jar.empty_weight_g, reading.g)
     if mode is None:
-        return None
+        return _wait("too_light", name, now)  # C5
     # Starter in it: this jar or a clean one is the baker's to say. Empty
     # can only be a clean jar, and needs no asking.
+    _tag_seq_used, _waiting, _placed_used = seq, None, True
     session = start(
         db, jar, hub=hub, mode=mode, identified_by="tag", on_scale=reading.g, ask=mode == SAME
+    )
+    tag_starts += 1
+    return session
+
+
+def _start_by_weight(db: DbSession, hub: Hub, reading, settled: bool, now: float) -> Session | None:
+    """C14: something heavy is at rest on the scale and no jar's tag reads.
+    If exactly one jar weighs that, its feed starts, asked as ever and marked
+    `identified_by: weight`; if not, the baker is told no tag was read."""
+    global tag_starts, _waiting, _placed_used, _no_tag
+    if reading is None or reading.g < MIN_JAR_G:
+        _waiting = None
+        return None
+    if _no_tag:
+        return _wait("no_tag", None, now)
+    _waiting = None
+    if (
+        _placed_used or not settled or reading.g < NO_TAG_G
+        or _on_since is None or now - _on_since < NO_TAG_S
+    ):
+        return None
+    _placed_used = True
+    jar = _jar_by_weight(db, reading.g)
+    if jar is None:
+        _no_tag = True
+        return _wait("no_tag", None, now)
+    session = start(
+        db, jar, hub=hub, mode=SAME, identified_by="weight", on_scale=reading.g, ask=True
     )
     tag_starts += 1
     return session

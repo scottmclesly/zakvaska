@@ -11,6 +11,8 @@
 #include "pn532.h"
 #include "pn532_link.h"
 
+#include <esp_system.h>
+
 #if USE_NFC
 
 namespace nfc {
@@ -22,7 +24,7 @@ using pn532::Bytes;
 // off and on again (so a tag halted last round answers), the first poll,
 // and if that found a tag, halting it and a second poll for another.
 enum class Step {
-    Firmware, Sam, Retries, FieldOff, FieldOn, CheckTx, Poll1, Release, Poll2, ReadCc, WritePage, Verify, PowerDown
+    Firmware, Sam, Retries, FieldOff, FieldOn, CheckTx, Poll1, Release, Poll2, ReadCc, WritePage, Verify
 };
 enum class Stage { Idle, WaitAck, WaitReply };
 
@@ -36,17 +38,21 @@ bool ready = false, said_absent = false;
 bool ever_ready = false;
 uint8_t lost_runs = 0;
 uint32_t restart_at = 0;
-// The reader's health. The HiLetgo PN532 on I2C has gone deaf after about
-// forty hours of power, every time (2026-12-08, -12, -14): it answers every
-// command, polls, and never finds a tag, and only unplugging it brought it
-// back. Restarting the node does not, because the reader keeps its power.
-// So the reader is put to sleep and woken now and then (a refresh), which
-// starts its contactless front end afresh; its antenna drivers are read
-// once a minute with the field on, for the record. `last_round_at` catches a reader that stops going round at all.
-uint32_t refreshed_at = 0, checked_at = 0, last_round_at = 0;
-uint32_t rounds = 0, refreshes = 0, deaf_count = 0;
-int last_tx = -1;  // TxControl as last read, -1 not yet
-const char* refresh_why = "";
+// The reader's health (docs/feed-flow.md, table A). A PN532 can go on
+// answering every command and find no tag: on 2026-12-15 it polled for ten
+// minutes with a fob on it and read it twenty seconds after the node was
+// restarted and set it up again. So it is set up afresh whenever
+// `watch` says (once a minute with no tag, and at once when something is
+// put on the scale and no tag is read), every reply is checked to be the
+// answer to its own command, and what it did is counted and said, so the
+// app's log can show the next time it happens. It is never put to sleep:
+// 0.6.3 did that every three hours, and the reader stopped answering for
+// good thirteen minutes after the first one.
+uint32_t checked_at = 0, last_round_at = 0;
+uint32_t rounds = 0, reinits = 0, stalls = 0, tx_off = 0;
+uint32_t st_polls = 0, st_found = 0, st_timeouts = 0, st_bad = 0, st_sendfail = 0, st_lost = 0;
+int last_tx = -1;  // TxControl as last read with the field on, -1 not yet
+pn532::ReaderWatch watch;
 pn532::PresenceSet presence;
 pn532::Tag round_tags[pn532::PresenceSet::SLOTS];  // what this round has found so far
 int round_n = 0;
@@ -70,12 +76,18 @@ void say_state(const char* state, const char* extra = "") {
 // How the reader has been: what Zakvaska logs, so the next time it goes
 // deaf the notebook can say when, after how long, and what was tried.
 void say_health(const char* state) {
-    char extra[160];
-    snprintf(extra, sizeof extra,
-             ",\"up_s\":%lu,\"rounds\":%lu,\"refreshes\":%lu,\"deaf\":%lu,\"why\":\"%s\",\"heap\":%lu,\"tx\":%d",
-             (unsigned long)(millis() / 1000), (unsigned long)rounds, (unsigned long)refreshes,
-             (unsigned long)deaf_count, refresh_why, (unsigned long)ESP.getFreeHeap(), last_tx);
-    say_state(state, extra);
+    char extra[200];
+    const int n = snprintf(
+        extra, sizeof extra,
+        ",\"up_s\":%lu,\"rounds\":%lu,\"polls\":%lu,\"found\":%lu,\"reinits\":%lu,\"nudges\":%lu,\"cures\":%lu,"
+        "\"stalls\":%lu,\"lost\":%lu,\"timeouts\":%lu,\"bad\":%lu,\"sendfail\":%lu,\"tx\":%d,\"tx_off\":%lu,"
+        "\"heap\":%lu,\"rr\":%d",
+        (unsigned long)(millis() / 1000), (unsigned long)rounds, (unsigned long)st_polls, (unsigned long)st_found,
+        (unsigned long)reinits, (unsigned long)watch.nudges, (unsigned long)watch.cures, (unsigned long)stalls,
+        (unsigned long)st_lost, (unsigned long)st_timeouts, (unsigned long)st_bad, (unsigned long)st_sendfail, last_tx,
+        (unsigned long)tx_off, (unsigned long)ESP.getFreeHeap(), (int)esp_reset_reason());
+    if (n > 0 && n < (int)sizeof extra) say_state(state, extra);
+    else say_state(state);
 }
 
 bool nothing_here() {
@@ -83,12 +95,12 @@ bool nothing_here() {
     return presence.present(here) == 0;
 }
 
-// The reader is put to sleep and woken, then set up from the start. Never
-// in the middle of a sticker: the round it would interrupt is the job's.
-void refresh(const char* why) {
-    refresh_why = why;
-    refreshes++;
-    step = Step::PowerDown;
+// The reader set up from the start again: firmware, SAM, retries. Never in
+// the middle of a sticker: the round it would interrupt is the job's.
+void set_up_again(uint32_t now) {
+    reinits++;
+    step = Step::Firmware;
+    next_at = now + NFC_POLL_MS;
 }
 
 void say_tag(const char* type, const pn532::Tag& tag) {
@@ -107,7 +119,6 @@ void start(Step what) {
         case Step::FieldOff: frame = pn532::rf_field(false); break;
         case Step::FieldOn: frame = pn532::rf_field(true); break;
         case Step::CheckTx: frame = pn532::read_register(pn532::CIU_TX_CONTROL); break;
-        case Step::PowerDown: frame = pn532::power_down(); break;
         case Step::Poll1:
         case Step::Poll2: frame = pn532::in_list_passive_target(1); break;
         case Step::Release: frame = pn532::in_release(); break;
@@ -121,6 +132,7 @@ void start(Step what) {
             frame = pn532::ntag_read(static_cast<uint8_t>(pn532::NTAG_FIRST_USER_PAGE + job.verified / 4));
             break;
     }
+    if (what == Step::Poll1 || what == Step::Poll2) st_polls++;
     if (frame.empty()) {  // a page no sticker may touch: never sent
         stage = Stage::Idle;
         failures++;
@@ -133,6 +145,7 @@ void start(Step what) {
     } else {
         stage = Stage::Idle;
         failures++;
+        st_sendfail++;
     }
 }
 
@@ -147,7 +160,15 @@ void lost(uint32_t now) {
     pn532::Tag here[pn532::PresenceSet::SLOTS];
     for (int i = presence.present(here); i-- > 0;) say_tag("tag_gone", here[i]);
     presence.clear();
-    if (ready || !said_absent) say_state("absent");
+    st_lost++;
+    // Said with how the bus stood as it was lost: what the last send came
+    // back with, and whether either line is held low.
+    char bus[64] = "";
+#if !PN532_UART
+    snprintf(bus, sizeof bus, ",\"err\":%d,\"sda\":%d,\"scl\":%d,\"step\":%d", pn532link::last_error,
+             digitalRead(PIN_I2C_SDA), digitalRead(PIN_I2C_SCL), (int)step);
+#endif
+    if (ready || !said_absent) say_state("absent", bus);
     ready = false;
     said_absent = true;
     failures = 0;
@@ -170,8 +191,17 @@ void lost(uint32_t now) {
 void end_round(uint32_t now) {
     pn532::PresenceSet::Change changes[2 * pn532::PresenceSet::SLOTS];
     const int changed = presence.poll(round_tags, round_n, now, changes);
-    for (int i = 0; i < changed; i++)
-        say_tag(changes[i].kind == pn532::Presence::Event::Arrived ? "tag" : "tag_gone", changes[i].tag);
+    for (int i = 0; i < changed; i++) {
+        const bool arrived = changes[i].kind == pn532::Presence::Event::Arrived;
+        if (arrived) {
+            const uint32_t cures = watch.cures;
+            watch.tag_arrived(now);
+            // Read only after the reader was set up again for it: said at
+            // once, so the app's log has the moment.
+            if (watch.cures != cures) say_health("ready");
+        }
+        say_tag(arrived ? "tag" : "tag_gone", changes[i].tag);
+    }
     if (changed) last_tag_line = now;
     // Said again now and then, so a bridge that started late (or a
     // Zakvaska that restarted) still learns what is here.
@@ -185,9 +215,17 @@ void end_round(uint32_t now) {
     last_round_at = now;
     next_at = now + NFC_POLL_MS;
     step = Step::FieldOff;
-    // A refresh now and then, before the reader can go deaf: only with
-    // nothing on it, so no tag is said gone and back for it.
-    if (!job.active && nothing_here() && now - refreshed_at >= NFC_REFRESH_MS) refresh("timer");
+    // Rows A5 and A6: set up afresh once a minute with no tag on it, and at
+    // once when something went on the scale and no tag was read.
+    if (!job.active) {
+        const uint32_t nudges = watch.nudges;
+        if (watch.round(!nothing_here(), now)) {
+            // For something on the scale and no tag, the link is started
+            // over too: what a restart of the node did when that cured it.
+            if (watch.nudges != nudges) pn532link::reset();
+            set_up_again(now);
+        }
+    }
 }
 
 void sticker_done(bool ok, const char* why) {
@@ -229,33 +267,51 @@ bool maybe_write(const pn532::Tag& tag, bool after_poll2, uint32_t now) {
     return true;
 }
 
+// A reply to some other command than the one sent: the reader and the node
+// are out of step. A failure like any other, so five running start the
+// link over.
+uint8_t failures_before = 0;
+void wrong_reply() {
+    st_bad++;
+    failures = failures_before;  // on_reply cleared it for an answer; this was not one
+    failed();
+}
+
 void on_reply(const Bytes& data, uint32_t now) {
+    failures_before = failures;
     failures = 0;
     switch (step) {
         case Step::Firmware: {
-            if (data.size() < 4 || data[0] != pn532::CMD_GET_FIRMWARE_VERSION + 1) return failed();
-            char extra[24];
-            snprintf(extra, sizeof extra, ",\"fw\":\"%u.%u\"", data[2], data[3]);
+            if (data.size() < 4 || data[0] != pn532::CMD_GET_FIRMWARE_VERSION + 1) return wrong_reply();
+            if (!ready) {  // said when it comes back, not each time it is set up again
+                char extra[24];
+                snprintf(extra, sizeof extra, ",\"fw\":\"%u.%u\"", data[2], data[3]);
+                say_state("ready", extra);
+            }
             ready = true;
             ever_ready = true;
             lost_runs = 0;
             said_absent = false;
-            say_state("ready", extra);
-            if (refreshed_at == 0) refreshed_at = now;  // the first setup counts as one
             start(Step::Sam);
             return;
         }
         case Step::Sam:
+            if (!pn532::reply_is(data, pn532::CMD_SAM_CONFIGURATION)) return wrong_reply();
             start(Step::Retries);
             return;
         case Step::Retries:
+            if (!pn532::reply_is(data, pn532::CMD_RF_CONFIGURATION)) return wrong_reply();
+            watch.set_up(now);
+            last_round_at = now;
             start(Step::FieldOff);
             return;
         case Step::FieldOff:
+            if (!pn532::reply_is(data, pn532::CMD_RF_CONFIGURATION)) return wrong_reply();
             next_at = now + NFC_FIELD_OFF_MS;
             step = Step::FieldOn;
             return;
         case Step::FieldOn:
+            if (!pn532::reply_is(data, pn532::CMD_RF_CONFIGURATION)) return wrong_reply();
             next_at = now + NFC_FIELD_ON_MS;
             step = Step::Poll1;
             if (now - checked_at >= NFC_CHECK_MS) step = Step::CheckTx;
@@ -263,33 +319,33 @@ void on_reply(const Bytes& data, uint32_t now) {
         case Step::CheckTx: {
             checked_at = now;
             uint8_t tx = 0;
-            if (!pn532::register_value(data, tx)) return failed();
-            // Only noted, never acted on: a healthy reader fresh from an
-            // unplug read without both bits too (0.6.2, 2026-12-14), so this
-            // register does not say deaf on its own. Carried in the health
-            // line, to be compared with what a deaf reader says.
+            if (!pn532::register_value(data, tx)) return wrong_reply();
             last_tx = tx;
+            // The field was put on ten milliseconds ago. If the antenna is
+            // not being driven, no tag can answer: set up again.
+            if ((tx & pn532::TX_RF_ON) != pn532::TX_RF_ON) {
+                tx_off++;
+                set_up_again(now);
+                return;
+            }
             start(Step::Poll1);
             return;
         }
-        case Step::PowerDown:
-            // Asleep now. The wake is the next command: the Firmware step
-            // wakes the link first, and everything is set up again.
-            refreshed_at = now;
-            step = Step::Firmware;
-            next_at = now + NFC_WAKE_MS;
-            return;
         case Step::Poll1: {
+            if (!pn532::reply_is(data, pn532::CMD_IN_LIST_PASSIVE_TARGET)) return wrong_reply();
             round_n = pn532::parse_targets(data, round_tags, 1);
+            if (round_n) st_found++;
             if (round_n == 0) return end_round(now);
             if (maybe_write(round_tags[0], false, now)) return;
             start(Step::Release);  // halted, so the next poll can hear another
             return;
         }
         case Step::Release:
+            if (!pn532::reply_is(data, pn532::CMD_IN_RELEASE)) return wrong_reply();
             start(Step::Poll2);
             return;
         case Step::Poll2: {
+            if (!pn532::reply_is(data, pn532::CMD_IN_LIST_PASSIVE_TARGET)) return wrong_reply();
             pn532::Tag other;
             if (pn532::parse_targets(data, &other, 1) == 1 && other != round_tags[0]) {
                 round_tags[round_n++] = other;
@@ -355,6 +411,8 @@ void begin() {
     next_at = millis() + 500;  // the reader needs a moment after power-up
 }
 
+void weight(int32_t decigrams, bool stable, uint32_t now) { watch.weight(decigrams, stable, now); }
+
 void sticker(const hostline::Sticker& s) {
     pn532::Tag tag;
     tag.uid_len = 7;
@@ -376,13 +434,12 @@ void loop(uint32_t now) {
     uint8_t buf[40];
     if (restart_at && (int32_t)(now - restart_at) >= 0) ESP.restart();
     say_again(now);
-    // Ready, yet no round has finished for a long while: whatever it is
-    // waiting on is not coming. Refreshed like a deaf reader.
+    // Row A8: ready, yet no round has finished for a long while. Whatever
+    // it is waiting on is not coming: set up again.
     if (ready && !job.active && stage == Stage::Idle && last_round_at && now - last_round_at >= NFC_STALL_MS) {
         last_round_at = now;
-        deaf_count++;
-        refresh("stalled");
-        say_health("deaf");
+        stalls++;
+        set_up_again(now);
     }
     if (job.active && stage == Stage::Idle && (int32_t)(now - job.until) >= 0 &&
         step != Step::ReadCc && step != Step::WritePage && step != Step::Verify)
@@ -402,6 +459,7 @@ void loop(uint32_t now) {
                     failed();
                 }
             } else if ((int32_t)(now - deadline) >= 0) {
+                st_timeouts++;
                 failed();
             }
             return;
@@ -411,9 +469,14 @@ void loop(uint32_t now) {
             if (n) {
                 Bytes data;
                 stage = Stage::Idle;
-                if (pn532::parse_reply(buf, n, data)) on_reply(data, now);
-                else failures++;
+                if (pn532::parse_reply(buf, n, data)) {
+                    on_reply(data, now);
+                } else {
+                    failures_before = failures;
+                    wrong_reply();
+                }
             } else if ((int32_t)(now - deadline) >= 0) {
+                st_timeouts++;
                 failed();
             }
             return;
@@ -428,6 +491,7 @@ void loop(uint32_t now) {
 namespace nfc {
 void begin() {}
 void loop(uint32_t) {}
+void weight(int32_t, bool, uint32_t) {}
 void sticker(const hostline::Sticker&) {
     out::eventf("{\"type\":\"sticker\",\"ok\":false,\"why\":\"no_reader\",\"ts\":%lu}", (unsigned long)millis());
 }

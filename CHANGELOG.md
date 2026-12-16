@@ -7,6 +7,53 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.23.2] - 2026-12-16
+
+A jar on the scale is always answered. Counter node firmware 0.6.4.
+
+`docs/feed-flow.md` is now the whole flow as one table: every state of the
+tag reader, the scale link, the idle app and the feed, every event, the
+exact figures, and what the baker sees. The code is written to it and
+`tests/test_feed_flow.py` walks its rows.
+
+### Fixed
+
+- **The tag reader was being put to sleep by its own cure.** 0.6.3 powered
+  the PN532 down and up every three hours; fourteen minutes after the first
+  such refresh the reader stopped answering and stayed that way for 22
+  hours. 0.6.4 never powers it down. It sets the reader up again every
+  minute while no tag is read (cheap, and it cannot hang it), and again the
+  moment 100 g or more comes to rest on the scale with no tag read: a jar
+  just put down is exactly when a deaf reader matters. If a tag reads right
+  after that, the node counts a `cure` and the notebook's log warns: that
+  count is the check for this fault coming back.
+- **The reader's health check read the wrong register.** 0.6.2 and 0.6.3
+  read 0x6302 (TxMode) for "is the antenna driven"; it is 0x6304
+  (TxControl). Every answer from the reader is now checked to be the answer
+  to the command that was sent.
+- **A jar whose tag was read while the scale said zero got nothing.** A
+  scale switched on with the jar already on it reads zero, and the feed
+  silently did not start. Now every page says what is wrong and what to do
+  ("the scale reads zero: lift the jar off and put it back"), and when the
+  jar is lifted the scale is zeroed so that it reads true when the jar goes
+  back. The same for a scale that is asleep, a jar lighter than it should
+  be, and a jar never weighed empty: words, never nothing.
+- **A jar stays known while it stands there.** The tag had to be read
+  within 20 s of the jar coming to rest; a jar left on the reader while the
+  scale woke was forgotten.
+- **A jar whose tag cannot be read is known by its weight.** If nothing
+  reads within four seconds and exactly one jar weighed this after its last
+  feed on the scale (within 10 g, no other jar within 25 g), its feed
+  starts, asking "this jar or a clean one?" as ever and written down as
+  identified by weight. If not, the page says no tag was read.
+- **A lid is not another jar.** A clean jar 26 g heavier than its recorded
+  empty weight (its lid) was refused and wanted a button. The band is 40 g
+  now, both ways.
+- **The scale pressed twice answers every question in a feed**: "something
+  is still on it" (it is the jar), "is this one empty?" (it is), "over by a
+  lot" (it went in), and a jar that weighs like no empty jar the notebook
+  knows (it is a clean one). Each used to need a finger on the screen.
+
 ## [1.23.1] - 2026-12-15
 
 The day keeps the step in hand.

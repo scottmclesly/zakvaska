@@ -4898,3 +4898,15 @@ table.steps tr.is-clash td {
   text-decoration: underline;
   cursor: pointer;
 }
+
+
+/* Why the jar on the scale has not started its feed (app.js, /api/station/tap). */
+.scale-note {
+  position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%);
+  z-index: 60; max-width: min(40rem, calc(100vw - 2rem));
+  padding: .75rem 1.1rem; border-radius: .75rem;
+  background: var(--ink, #222); color: var(--paper, #fff);
+  font-size: 1.05rem; line-height: 1.35; text-decoration: none;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .3);
+}
+.scale-note[hidden] { display: none; }

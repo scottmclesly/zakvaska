@@ -743,6 +743,21 @@ document.addEventListener("input", (event) => {
   if (document.getElementById("station") || !window.fetch) return;
   var seen = null;
   var seenFeed = null;
+  // Why the jar on the counter has not started its feed, said on whatever
+  // page is open: never nothing.
+  var bar = null;
+  function say(note) {
+    if (!note) { if (bar) bar.hidden = true; return; }
+    if (!bar) {
+      bar = document.createElement("a");
+      bar.className = "scale-note";
+      bar.href = "/station";
+      bar.setAttribute("role", "status");
+      document.body.appendChild(bar);
+    }
+    bar.textContent = note;
+    bar.hidden = false;
+  }
   function ask() {
     if (document.visibilityState !== "visible") { setTimeout(ask, 1000); return; }
     fetch("/api/station/tap", { headers: { Accept: "application/json" } })
@@ -753,6 +768,7 @@ document.addEventListener("input", (event) => {
         var started = seenFeed !== null && tap.feed !== seenFeed;
         seenFeed = tap.feed;
         if (started) { window.location.assign("/station/feed"); return; }
+        say(tap.note);
         var moved = seen !== null && tap.seq !== seen;
         seen = tap.seq;
         var to = "/jars/" + tap.jar_id;

@@ -599,6 +599,10 @@
     payloadTags = payload.tags || [];
     readerDown = !!payload.reader_down;
     drawTag(payload.tag || null);
+    document.querySelectorAll("[data-waiting]").forEach(function (el) {
+      el.hidden = !payload.waiting;
+      if (payload.waiting) el.textContent = payload.waiting.text;
+    });
     // On the picker, a feed started by a jar's tag is gone to at once.
     if (mode === "watch" && payload.session) { window.location.replace("/station/feed"); return; }
     if (mode !== "feed") return;

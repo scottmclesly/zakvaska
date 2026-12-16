@@ -461,28 +461,37 @@ _reader_seen: dict[str, tuple[str, Any]] = {}
 
 
 def _log_reader(mac: str, obj: dict[str, Any]) -> None:
-    """Write the reader's changes to the log: a state that changed, and a
-    refresh (the node putting a deaf reader to sleep and waking it). The
-    minute-by-minute repeat of the same state is not logged."""
+    """Write the reader's changes to the log: a state that changed, and any
+    of the counts that mean it needed help (docs/feed-flow.md, table A): a
+    nudge (a jar on the scale and no tag read: set up again), a cure (a tag
+    read straight after one, so the reader HAD gone deaf), a stall, the
+    reader lost. The minute-by-minute repeat of the same state is not logged.
+    A cure is the check for the fault coming back: it is a warning."""
     state = str(obj.get("state"))[:16]
-    refreshes = obj.get("refreshes")
-    seen = (state, refreshes)
-    if _reader_seen.get(mac) == seen:
+    counts = tuple(obj.get(key) for key in ("nudges", "cures", "stalls", "lost", "tx_off"))
+    seen = (state, counts)
+    before = _reader_seen.get(mac)
+    if before == seen:
         return
     _reader_seen[mac] = seen
     up = obj.get("up_s")
     up_h = f"{up / 3600:.1f} h" if isinstance(up, (int, float)) and not isinstance(up, bool) else "?"
-    _log.info(
-        "tag reader %s: %s (node up %s, rounds %s, refreshes %s, deaf %s, last refresh %s, heap %s, tx %s)",
-        mac,
-        state,
-        up_h,
-        obj.get("rounds", "?"),
-        refreshes if refreshes is not None else "?",
-        obj.get("deaf", "?"),
-        str(obj.get("why") or "-")[:16],
-        obj.get("heap", "?"),
-        obj.get("tx", "?"),
+
+    def grew(index: int) -> bool:
+        now, was = counts[index], before[1][index] if before else None
+        return isinstance(now, int) and isinstance(was, int) and now > was
+
+    level = logging.WARNING if state != "ready" or grew(1) or grew(2) or grew(3) or grew(4) else logging.INFO
+    _log.log(
+        level,
+        "tag reader %s: %s (node up %s, rounds %s, polls %s, found %s, set up again %s, nudges %s, "
+        "cures %s, stalls %s, lost %s, timeouts %s, bad %s, sendfail %s, tx %s, tx off %s, "
+        "bus err %s sda %s scl %s, heap %s, restart reason %s)",
+        mac, state, up_h,
+        *(str(obj.get(key, "?"))[:16] for key in (
+            "rounds", "polls", "found", "reinits", "nudges", "cures", "stalls", "lost",
+            "timeouts", "bad", "sendfail", "tx", "tx_off", "err", "sda", "scl", "heap", "rr",
+        )),
     )
 
 

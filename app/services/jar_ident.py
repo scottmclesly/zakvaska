@@ -125,6 +125,19 @@ class TagReader:
             _, tag, at = self._tap
             return tag if tag is not None and self._clock() - at <= within else None
 
+    def armed(self, within: float) -> tuple[int, OnReader] | None:
+        """The last jar tapped with no feed under way, and the count of such
+        taps, for as long as its tag is still on the reader and `within`
+        seconds after it has gone (docs/feed-flow.md, "armed"). A jar left
+        standing on the reader is still the jar that was tapped."""
+        with self._lock:
+            seq, tag, at = self._tap
+            if tag is None:
+                return None
+            if tag.uid in self._fresh() or self._clock() - at <= within:
+                return seq, tag
+            return None
+
     def _fresh(self) -> dict[str, tuple[OnReader, float]]:
         now = self._clock()
         self._tags = {u: t for u, t in self._tags.items() if now - t[1] <= TAG_STALE_S}
@@ -136,7 +149,12 @@ class TagReader:
         tag = _look_up(session, uid)
         with self._lock:
             new = uid not in self._fresh()
-            self._tags[uid] = (tag, self._clock())
+            now = self._clock()
+            self._tags[uid] = (tag, now)
+            # Still there: the grace after it goes is counted from when it
+            # was last seen, not from when it first arrived.
+            if not new and self._tap[1] is not None and self._tap[1].uid == uid:
+                self._tap = (self._tap[0], self._tap[1], now)
         return tag, new
 
     def left(self, uid: str | None = None) -> None:

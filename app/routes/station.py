@@ -100,6 +100,9 @@ def snapshot(unit: str) -> dict[str, Any]:
         # until it has been powered off and on (an I2C PN532 is reset by
         # nothing else), so a page asking for a tag says that instead.
         "reader_down": node_lines.registry.reader_down(),
+        # A jar is known (or something is on the scale and none is) and no
+        # feed has started: why, in words. docs/feed-flow.md, table C.
+        "waiting": station.waiting(),
     }
 
 
@@ -285,7 +288,11 @@ def tap():
     rarely."""
     seq, jar_id = jar_ident.reader.tapped()
     quiet = scale_live.hub.live().link == scale_live.OFFLINE and not jar_ident.reader.all()
-    return JSONResponse({"seq": seq, "jar_id": jar_id, "feed": station.tag_starts, "quiet": quiet})
+    waiting = station.waiting()
+    return JSONResponse({
+        "seq": seq, "jar_id": jar_id, "feed": station.tag_starts, "quiet": quiet,
+        "note": waiting["text"] if waiting else None,
+    })
 
 
 @router.get("/station/stream")

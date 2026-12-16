@@ -57,21 +57,21 @@ BIG_LABELS: dict[str, str] = {
 
 NOTES: dict[str, str] = {
     "zeroing": "Zeroing the scale…",
-    "clear_it": "Something is still on it.",
+    "clear_it": "Something is still on it. If it is the jar, press the scale twice.",
     "wrong": "That is {got}. {jar} takes {want}.",
     "wrong_jar": "Wrong jar. That is {got}. This feed is for {jar}.",
     "unverified": "Not every ingredient was checked by its tag.",
-    "heavy_jar": "{jar} weighs about {usual} empty. Is this one empty?",
+    "heavy_jar": "{jar} weighs about {usual} empty. Is this one empty? Press the scale twice if it is.",
     "too_light": "That is lighter than {jar} weighs empty. Is it the right jar?",
     "settling": "Hold still a moment…",
     "short": "Under by {by}. Scrape some back off the spatula, or carry on with what is there.",
     "over": "Over by {by}.",
-    "far_over": "Over by {by}. If that is a hand on the scale, take it off. If it went in, carry on.",
+    "far_over": "Over by {by}. If that is a hand on the scale, take it off. If it went in, press the scale twice to carry on.",
     "swap": "Take {jar} off the scale, then put the clean, empty jar on.",
     "on": "On target.",
     "lifted": "Jar lifted. Put it back to carry on.",
     "ask_off": "Now put the empty jar on the scale. Or put {jar} back.",
-    "ask_unknown": "That does not weigh like an empty jar. If it is one, choose a clean jar below.",
+    "ask_unknown": "That does not weigh like an empty jar. If it is one, press the scale twice.",
     "offer": "The water went over. Scale the flour to keep the ratio?",
     "wide_flour": "flour {n} of {of}",
 }
@@ -165,4 +165,19 @@ SAY_UNITS: dict[str, tuple[str, str]] = {
     "kg": ("kilogram", "kilograms"),
     "oz": ("ounce", "ounces"),
     "lb": ("pound", "pounds"),
+}
+
+
+#: What is said when a jar is known (its tag read, or its weight) and its
+#: feed has not started: docs/feed-flow.md, table C. Never silence.
+WAITING: dict[str, str] = {
+    "put_on": "{jar}: put it on the scale.",
+    "steady": "{jar}: waiting for the scale to settle.",
+    "asleep": "{jar}'s tag is read. Press the scale's button to wake it.",
+    "zero": "{jar}'s tag is read, but the scale reads zero. If the jar is on it, the scale was "
+            "switched on under it: lift the jar off and put it back.",
+    "too_light": "That is lighter than {jar}'s jar weighs empty. Is it the right jar?",
+    "no_empty": "{jar} has never been weighed empty, so its tag cannot start a feed. Pick it below.",
+    "not_fed": "{jar} is not a jar that is being fed.",
+    "no_tag": "No tag was read for what is on the scale. Pick the jar.",
 }

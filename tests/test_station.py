@@ -297,7 +297,7 @@ class TestClearingTheScale:
         session = rig.session()
         rig.run(8.0)
         assert session.step is Step.CLEAR and rig.tares == 0
-        assert session.view(grams)["note"] == "Something is still on it."
+        assert session.view(grams)["note"] == "Something is still on it. If it is the jar, press the scale twice."
         rig.scale.lift()
         rig.until(session, Step.JAR_ON)
 
@@ -1193,8 +1193,9 @@ class TestWhichWayByWeight:
             (EMPTY - 6.0, station.CLEAN),      # the scale or the jar a little off
             (EMPTY + 8.5, station.SAME),       # starter in it
             (EMPTY + 250.0, station.SAME),
-            (EMPTY - 15.0, station.CLEAN),
-            (EMPTY - 15.5, None),              # lighter than the jar itself: not it
+            (EMPTY - 26.0, station.CLEAN),     # weighed with its lid, on without it
+            (EMPTY - 40.0, station.CLEAN),
+            (EMPTY - 40.5, None),              # lighter than the jar itself: not it
         ],
     )
     def test_against_the_jars_empty_weight(self, g, way):

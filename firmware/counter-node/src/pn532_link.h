@@ -28,5 +28,6 @@ bool send(const pn532::Bytes& frame);
 // A whole frame, if one is waiting: copied to `out` (at most `want` bytes),
 // its length returned; 0 when none is waiting yet.
 size_t take(uint8_t* out, size_t want);
+extern int last_error;  // what the last send came back with (I2C only): 0 sent, 2 no answer at the address, 5 timed out
 
 }  // namespace pn532link

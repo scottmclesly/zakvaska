@@ -32,9 +32,11 @@ inline void test_command_frames() {
 }
 
 inline void test_reader_health_frames() {
-    bytes_equal({0x00, 0x00, 0xFF, 0x04, 0xFC, 0xD4, 0x06, 0x63, 0x02, 0xC1, 0x00},
+    // TxControl is 0x6304. 0x6302 is TxMode: 0.6.2 read that and called a
+    // healthy reader deaf once a minute.
+    TEST_ASSERT_EQUAL_HEX16(0x6304, pn532::CIU_TX_CONTROL);
+    bytes_equal({0x00, 0x00, 0xFF, 0x04, 0xFC, 0xD4, 0x06, 0x63, 0x04, 0xBF, 0x00},
                 pn532::read_register(pn532::CIU_TX_CONTROL));
-    bytes_equal({0x00, 0x00, 0xFF, 0x03, 0xFD, 0xD4, 0x16, 0xB0, 0x66, 0x00}, pn532::power_down());
     uint8_t v = 0;
     TEST_ASSERT_TRUE(pn532::register_value({0x07, 0x83}, v));
     TEST_ASSERT_EQUAL_HEX8(0x83, v);
@@ -42,8 +44,19 @@ inline void test_reader_health_frames() {
     TEST_ASSERT_FALSE(pn532::register_value({0x07}, v));
 }
 
+// Row A1/A2: a reader one reply out of step answered every poll with the
+// reply to the command before it, which read as "no tag" for ever.
+inline void test_a_reply_to_another_command_is_not_an_answer() {
+    TEST_ASSERT_TRUE(pn532::reply_is({0x4B, 0x00}, pn532::CMD_IN_LIST_PASSIVE_TARGET));
+    TEST_ASSERT_FALSE(pn532::reply_is({0x33}, pn532::CMD_IN_LIST_PASSIVE_TARGET));
+    TEST_ASSERT_TRUE(pn532::reply_is({0x33}, pn532::CMD_RF_CONFIGURATION));
+    TEST_ASSERT_TRUE(pn532::reply_is({0x15}, pn532::CMD_SAM_CONFIGURATION));
+    TEST_ASSERT_FALSE(pn532::reply_is({0x03, 0x32, 0x01, 0x06, 0x07}, pn532::CMD_SAM_CONFIGURATION));
+    TEST_ASSERT_FALSE(pn532::reply_is({}, pn532::CMD_IN_RELEASE));
+}
+
 inline void test_every_frame_checks_itself() {
-    for (const Bytes& f : {pn532::get_firmware_version(), pn532::sam_configuration(), pn532::power_down(),
+    for (const Bytes& f : {pn532::get_firmware_version(), pn532::sam_configuration(),
                            pn532::read_register(pn532::CIU_TX_CONTROL),
                            pn532::passive_activation_retries(1), pn532::in_list_passive_target(),
                            pn532::rf_field(true), pn532::rf_field(false), pn532::in_release(1)}) {
@@ -290,6 +303,7 @@ inline void run_all() {
     RUN_TEST(test_a_misread_does_not_use_up_a_place);
     RUN_TEST(test_command_frames);
     RUN_TEST(test_reader_health_frames);
+    RUN_TEST(test_a_reply_to_another_command_is_not_an_answer);
     RUN_TEST(test_every_frame_checks_itself);
     RUN_TEST(test_ack);
     RUN_TEST(test_firmware_version_reply);

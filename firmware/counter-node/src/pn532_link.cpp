@@ -66,10 +66,13 @@ void wake() { bus::recover(); }  // a stuck bus is why a reader stops answering
 
 void reset() { bus::reset(); }
 
+int last_error = 0;
+
 bool send(const pn532::Bytes& frame) {
     Wire.beginTransmission(pn532::I2C_ADDRESS);
     Wire.write(frame.data(), frame.size());
-    return Wire.endTransmission() == 0;
+    last_error = Wire.endTransmission();
+    return last_error == 0;
 }
 
 size_t take(uint8_t* out, size_t want) {

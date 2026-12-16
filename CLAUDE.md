@@ -239,6 +239,24 @@ Three things to hold to:
   it on (`Hub.tared`), and a feed under way carries what the scale read the
   moment before (`Session.on_tare`), except the clear step's own.
 
+**The feed flow is one table** (`docs/feed-flow.md`, 1.23.2): the node's
+reader, the scale link, the idle app and the feed, row by row, with the exact
+figures. Change the table and the code together; `tests/test_feed_flow.py`
+and `test_reader_watch.h` walk its rows. Things to hold to:
+- **A jar that is known is never met with silence.** `station.start_by_tag`
+  either starts the feed or leaves a reason for `station.waiting()`, which
+  every page shows (`/api/station/tap` `note`, `.scale-note`). A jar stays
+  armed while its tag is on the reader and `TAG_START_S` after
+  (`TagReader.armed`). No tag after `NO_TAG_S`: the one jar that weighs
+  this (`_jar_by_weight`) starts, asked, `identified_by: weight`; never a
+  guess between two.
+- **The PN532 is never powered down by firmware** (0.6.3 did, and hung it).
+  `pn532::ReaderWatch` sets it up again each minute with no tag and when a
+  weight lands with no tag; `cures` counts the times that was needed, and
+  `node_lines._log_reader` warns on it. A PN532 that stops answering on I2C
+  can only be brought back by cutting its power: software cannot.
+- TxControl is CIU register 0x6304. 0x6302 is TxMode.
+
 **Ingredients and their tags.** A tag is a jar's (`Jar.nfc_uid`: which
 starter) or an ingredient's (`Ingredient.nfc_uid`: what is in a container),
 never both; `jar_ident.assign*` moves it. The reader can hold two at once and
