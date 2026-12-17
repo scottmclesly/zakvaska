@@ -7,6 +7,15 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.23.3] - 2026-12-16
+
+Marking the rise says what it wants.
+
+### Fixed
+- Save on Mark the rise was switched off until the jar picture had been
+  clicked, and gave no sign why. It now always presses: with no line yet it
+  points at the picture and says to click the top of the starter first.
+
 ## [1.23.2] - 2026-12-16
 
 A jar on the scale is always answered. Counter node firmware 0.6.4.

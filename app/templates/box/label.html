@@ -50,13 +50,14 @@
     <input type="hidden" name="skip" value="{{ skip }}">
     <input type="hidden" name="level" id="label-level"
       value="{% if existing and existing.level is not none %}{{ existing.level }}{% endif %}">
-    <button class="btn" type="submit" id="label-save"{% if not (existing and existing.level is not none) %} disabled{% endif %}>Save <span class="muted small">Enter</span></button>
+    <button class="btn" type="submit" id="label-save">Save <span class="muted small">Enter</span></button>
     {%- if reading %}
     <button class="btn btn-secondary" type="submit" id="label-rule" data-level="{{ reading.level }}">The dashed line is right <span class="muted small">R</span></button>
     {%- endif %}
     <button class="btn btn-secondary" type="submit" name="unreadable" value="1" id="label-cant">Can't tell <span class="muted small">X</span></button>
     <a class="btn btn-secondary" id="label-skip" href="/box/label?{% if only %}only={{ only }}&{% endif %}skip={{ skip_next }}">Skip <span class="muted small">S</span></a>
   </form>
+  <p class="muted" id="label-first" role="status" hidden>Click the jar picture on the left first, at the top of the starter; Save keeps that line.</p>
   {%- if p.jars | length > 1 %}
   <p class="muted small">Only one jar:
     {%- for j in p.jars %} <a href="/box/label?only={{ j.jar.id }}">{{ j.jar.name }}</a>{% endfor %}

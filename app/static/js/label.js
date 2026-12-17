@@ -10,14 +10,25 @@
   var save = document.getElementById("label-save");
   var rule = document.getElementById("label-rule");
   var form = document.getElementById("label-form");
+  var first = document.getElementById("label-first");
 
   function put(value) {
     value = Math.min(Math.max(value, 0), 1);
     level.value = value.toFixed(4);
     mine.hidden = false;
     mine.style.bottom = value * 100 + "%";
-    save.disabled = false;
+    if (first) first.hidden = true;
   }
+  // Save with no line yet does nothing but say what to do: a switched-off
+  // button gave no sign of why it would not press.
+  form.addEventListener("submit", function (event) {
+    if (event.submitter === save && !level.value) {
+      event.preventDefault();
+      if (first) first.hidden = false;
+      crop.classList.add("label-ask");
+      setTimeout(function () { crop.classList.remove("label-ask"); }, 1200);
+    }
+  });
   crop.addEventListener("pointerdown", function (event) {
     var r = crop.getBoundingClientRect();
     put(1 - (event.clientY - r.top) / r.height);
@@ -29,7 +40,7 @@
   document.addEventListener("keydown", function (event) {
     if (event.target.closest && event.target.closest("input, textarea, select")) return;
     var key = event.key.toLowerCase();
-    if (key === "enter" && !save.disabled) { event.preventDefault(); form.requestSubmit(save); }
+    if (key === "enter") { event.preventDefault(); form.requestSubmit(save); }
     else if (key === "r" && rule) { event.preventDefault(); rule.click(); }
     else if (key === "x") { event.preventDefault(); document.getElementById("label-cant").click(); }
     else if (key === "s") { event.preventDefault(); document.getElementById("label-skip").click(); }

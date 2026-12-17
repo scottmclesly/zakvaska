@@ -516,4 +516,5 @@
 .label-whole { flex: 1 1 18rem; max-width: 32rem; }
 .label-line { position: absolute; left: 0; right: 0; height: 0; pointer-events: none; }
 .label-rule { border-top: 2px dashed var(--accent); }
+.label-ask { outline: 3px solid var(--accent); outline-offset: 2px; }
 .label-mine { border-top: 3px solid var(--ok); box-shadow: 0 0 0 1px var(--paper); }
