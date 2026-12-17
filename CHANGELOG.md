@@ -7,6 +7,26 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.23.4] - 2026-12-17
+
+The tag reader is left alone while it waits. Counter node firmware 0.6.5.
+
+### Fixed
+
+- **The reader froze within the hour of each power-up.** Since 0.6.4 the
+  node set the PN532 up again once a minute while no tag was on it. After
+  each power-up it froze 1 hour, 3 minutes and 22 minutes later. Each time
+  it held the I2C clock line low, and no restart of the node could clear
+  that. 0.6.1, which never did this, went days between freezes. 0.6.5 sets
+  the reader up again only when a jar comes to rest on the scale and no tag
+  is read, which is when a deaf reader matters.
+
+### Known
+
+- A reader that has frozen this way still needs its power cut: unplug the
+  counter node for five seconds. The node restarting itself leaves the
+  reader powered, so it cannot help.
+
 ## [1.23.3] - 2026-12-16
 
 Marking the rise says what it wants.

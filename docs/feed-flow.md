@@ -48,7 +48,7 @@ the row's number; the node's rows are in
 | A2 | SETUP | reader does not answer | 5 failures in a row (no ACK in 100 ms, no reply in 400 ms, a damaged reply, a reply to another command) | LOST | `nfc absent`, with the bus error and both line levels |
 | A3 | POLLING | poll finds a tag | the same UID on 2 rounds running (a round: field off 10 ms, on 10 ms, one poll; a second poll after halting the first tag) | POLLING, tag present | `tag <uid>` |
 | A4 | POLLING, tag present | poll finds nothing | that UID not found for 1.5 s | POLLING | `tag_gone <uid>` |
-| A5 | POLLING, no tag | a minute has passed | 60 s since the reader was last set up, no tag present, no sticker being written | SETUP | nothing said; the reader is set up afresh, so one that has stopped hearing is put right inside a minute |
+| A5 | POLLING, no tag | time passes | never: nothing happens on a timer (0.6.4 set the reader up again every 60 s, and it froze holding SCL low 3 to 60 minutes after each power-up; 0.6.5 does not) | POLLING | nothing |
 | A6 | POLLING, no tag | something is put on the scale | the scale reads 100 g or more at rest, having read under 20 g since the last time, and no tag is present 1.5 s later | SETUP | nothing said; counted as a `nudge`. If a tag is then read within 5 s the node counts a `cure` and the app logs a warning: the reader had stopped hearing |
 | A7 | POLLING | reader stops answering | 5 failures in a row, as A2 | LOST | every present tag `tag_gone`, then `nfc absent` |
 | A8 | POLLING | rounds stop | no round finished for 30 s | SETUP | counted as `stalled` |
@@ -56,7 +56,10 @@ the row's number; the node's rows are in
 | A10 | LOST | still lost | the reader answered earlier this boot and 3 tries in a row have failed; no update or sticker under way | LOST | `nfc restarting`, then the node restarts, once a boot |
 
 Never in any state: the reader is not put to sleep on a timer (0.6.2 and
-0.6.3 did; the reader stopped answering 13 minutes after the first one).
+0.6.3 did; the reader stopped answering 13 minutes after the first one),
+nor set up again on one (0.6.4 did, every minute; see A5). A reader that
+froze holding SCL low (`bus err 4 sda 1 scl 0`) is not cured by A9 or A10:
+the node's restart leaves its power on. Only cutting the power clears it.
 
 ### B. The node's link to the scale (`main.cpp`)
 

@@ -86,7 +86,7 @@ bool ReaderWatch::round(bool tag_present, uint32_t now_ms) {
         nudge_open_ = true;
         return true;
     }
-    return now_ms - set_up_at_ >= REINIT_MS;
+    return false;
 }
 
 void ReaderWatch::tag_arrived(uint32_t now_ms) {

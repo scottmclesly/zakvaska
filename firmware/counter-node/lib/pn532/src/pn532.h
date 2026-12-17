@@ -156,13 +156,14 @@ class Framer {
 Bytes hsu_wakeup();
 
 // When the reader is set up afresh though it still answers (docs/feed-flow.md,
-// rows A5 and A6). A PN532 can go on answering every command and find no
-// tag (2026-12-10, -14, -15); setting it up again is what brought it back
-// each time, so that is done once a minute with no tag on it, and at once
-// when something is put on the scale and no tag is read.
+// row A6). A PN532 can go on answering every command and find no tag
+// (2026-12-10, -14, -15); setting it up again is what brought it back each
+// time, so that is done at once when something is put on the scale and no
+// tag is read. Not on a timer: 0.6.4 did it once a minute, and the reader
+// froze holding the clock line low 3 to 60 minutes after each power-up,
+// where 0.6.1, which never did, went days (2026-12-17).
 class ReaderWatch {
   public:
-    static constexpr uint32_t REINIT_MS = 60000;      // set up again this often with no tag
     static constexpr uint32_t NUDGE_AFTER_MS = 1500;  // on the scale this long and no tag: now
     static constexpr uint32_t CURE_MS = 5000;         // a tag read this soon after a nudge was a cure
     static constexpr int32_t ON_DG = 1000;            // 100 g at rest is something put on

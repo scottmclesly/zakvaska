@@ -9,9 +9,9 @@
 #endif
 
 #if ZK_BAD_IMAGE
-#define FW_VERSION "0.6.4-bad"
+#define FW_VERSION "0.6.5-bad"
 #else
-#define FW_VERSION "0.6.4"
+#define FW_VERSION "0.6.5"
 #endif
 
 // The USB receive buffer. It is filled from an interrupt and drops what it

@@ -11,22 +11,21 @@ namespace reader_watch_tests {
 
 using pn532::ReaderWatch;
 
-// A5: a minute with no tag on it, and the reader is set up afresh.
-inline void test_A5_set_up_again_each_minute_with_no_tag() {
+// A5: never on a timer. 0.6.4 set the reader up again once a minute, and
+// it froze within the hour; an idle reader is left alone, however long.
+inline void test_A5_not_set_up_again_on_a_timer() {
     ReaderWatch w;
     w.set_up(1000);
-    TEST_ASSERT_FALSE(w.round(false, 1000 + ReaderWatch::REINIT_MS - 1));
-    TEST_ASSERT_TRUE(w.round(false, 1000 + ReaderWatch::REINIT_MS));
-    w.set_up(70000);
-    TEST_ASSERT_FALSE(w.round(false, 70250));
+    TEST_ASSERT_FALSE(w.round(false, 1000 + 60000));
+    TEST_ASSERT_FALSE(w.round(false, 1000 + 24u * 3600 * 1000));
     TEST_ASSERT_EQUAL_UINT32(0, w.nudges);
 }
 
-// A5: never with a tag on it, however long it sits there.
+// A5: nor with a tag on it, however long it sits there.
 inline void test_A5_not_while_a_tag_is_on_it() {
     ReaderWatch w;
     w.set_up(0);
-    TEST_ASSERT_FALSE(w.round(true, 10 * ReaderWatch::REINIT_MS));
+    TEST_ASSERT_FALSE(w.round(true, 600000));
 }
 
 // A6: something put on the scale and no tag read: set up at once, once.
@@ -97,7 +96,7 @@ inline void test_A6_a_late_tag_is_not_a_cure() {
 }
 
 inline void run_all() {
-    RUN_TEST(test_A5_set_up_again_each_minute_with_no_tag);
+    RUN_TEST(test_A5_not_set_up_again_on_a_timer);
     RUN_TEST(test_A5_not_while_a_tag_is_on_it);
     RUN_TEST(test_A6_a_jar_on_the_scale_and_no_tag);
     RUN_TEST(test_A6_not_when_the_tag_was_read);

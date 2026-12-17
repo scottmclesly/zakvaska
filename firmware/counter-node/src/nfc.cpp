@@ -42,8 +42,8 @@ uint32_t restart_at = 0;
 // answering every command and find no tag: on 2026-12-15 it polled for ten
 // minutes with a fob on it and read it twenty seconds after the node was
 // restarted and set it up again. So it is set up afresh whenever
-// `watch` says (once a minute with no tag, and at once when something is
-// put on the scale and no tag is read), every reply is checked to be the
+// `watch` says (at once when something is put on the scale and no tag is
+// read; not on a timer, which 0.6.4 did and which froze it within the hour), every reply is checked to be the
 // answer to its own command, and what it did is counted and said, so the
 // app's log can show the next time it happens. It is never put to sleep:
 // 0.6.3 did that every three hours, and the reader stopped answering for
@@ -215,8 +215,8 @@ void end_round(uint32_t now) {
     last_round_at = now;
     next_at = now + NFC_POLL_MS;
     step = Step::FieldOff;
-    // Rows A5 and A6: set up afresh once a minute with no tag on it, and at
-    // once when something went on the scale and no tag was read.
+    // Row A6: set up afresh at once when something went on the scale and
+    // no tag was read. Row A5: never on a timer.
     if (!job.active) {
         const uint32_t nudges = watch.nudges;
         if (watch.round(!nothing_here(), now)) {
