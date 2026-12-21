@@ -110,6 +110,9 @@ def _no_model_providers(monkeypatch):
     monkeypatch.setattr(providers, "http_post", unreachable)
     monkeypatch.setattr(chat, "spawn", inline)
     monkeypatch.setattr(nudges, "spawn", inline_line)
+    from app.services import box
+
+    monkeypatch.setattr(box, "spawn", lambda target: target())  # checking frames again, in line
     nudges.forget()
     yield
 

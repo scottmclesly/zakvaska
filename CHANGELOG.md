@@ -7,6 +7,33 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.24.0] - 2026-12-21
+
+The box follows its jars, says when it does not look normal, and reads the
+starter, not the residue above it.
+
+### Added
+- The jar boxes follow the jars. Each photograph is matched to the one the
+  boxes were drawn on: a camera nudged on its tape, or a jar put back a
+  little off after a feed, moves the boxes with it.
+- A photograph where the box does not look normal is left out: the light
+  off, a view the boxes no longer match (the camera re-aimed, the jars set
+  out differently), or something else in the box (a proofing basket). It
+  gets no reading and is not offered on Mark the rise. The Box page says
+  why, with "This photo is normal" and "The box is like this now"; the
+  baker can leave any photo out too ("Something else is in the box", or N
+  on Mark the rise). The export keeps marked ones, with why in `box_state`.
+- "Check the photos again" on the training set goes through the kept
+  photographs against the boxes as drawn now. A marked photograph keeps the
+  box its mark was given in.
+
+### Changed
+- The rise reader takes "starter" to be what the jar's floor looks like,
+  dark and even, so residue on the glass with light between it is not the
+  level, and a wide label sitting on the starter stops it at its lower edge.
+  Set on the box's first week against the baker's marks: within a tenth of
+  the jar of the marks he placed himself on 72-94% per jar, from 11-68%.
+
 ## [1.23.4] - 2026-12-17
 
 The tag reader is left alone while it waits. Counter node firmware 0.6.5.

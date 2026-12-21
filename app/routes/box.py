@@ -19,7 +19,7 @@ from starlette.background import BackgroundTask
 from app.models import BoxFrame, Probe
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
-from app.services import box, box_live, rise_dataset
+from app.services import box, box_live, box_track, rise_dataset
 from app.services import jars as jar_service
 from app.templates_env import render
 
@@ -145,6 +145,11 @@ def box_page(request: Request, ctx: Ctx, error: str = ""):
             "probes": _probe_rows(ctx),
             "heater": _heater_panel(ctx),
             "training": rise_dataset.progress(ctx.session),
+            "boxes": (rise_dataset.frame_rois(frame) if frame is not None else {}) or {
+                r.jar_id: (r.x, r.y, r.w, r.h) for r in rois.values()
+            },
+            "reasons": box_track.REASONS,
+            "recheck": box.recheck_state,
             "error": error,
         },
     )
@@ -254,6 +259,35 @@ def _skips(raw: str) -> set[tuple[int, int]]:
         if frame.isdigit() and jar.isdigit():
             out.add((int(frame), int(jar)))
     return out
+
+
+@router.post("/box/frame/{frame_id}/unusual")
+def frame_unusual(
+    ctx: Ctx, frame_id: int, on: Annotated[str | None, Form()] = None, back: Annotated[str, Form()] = "/box",
+):
+    """The baker says this photograph was, or was not, the box as normal."""
+    frame = ctx.session.get(BoxFrame, frame_id)
+    if frame is None:
+        raise HTTPException(status_code=404, detail="No such frame")
+    box.set_unusual(ctx.session, frame, f.checkbox(on))
+    return _see_other(back if back.startswith("/box") else "/box")
+
+
+@router.post("/box/as-drawn")
+def frame_as_drawn(ctx: Ctx):
+    """"The box is like this now": the newest photograph's boxes become the
+    drawn ones, and it what later photographs are matched to."""
+    frame = box.latest_frame(ctx.session)
+    if frame is not None:
+        box.take_as_drawn(ctx.session, frame, ctx.now)
+    return _see_other("/box")
+
+
+@router.post("/box/recheck")
+def frame_recheck():
+    """Check the kept photographs again against the boxes as drawn now."""
+    box.start_recheck()
+    return _see_other("/box#training")
 
 
 @router.post("/box/dataset/collect")

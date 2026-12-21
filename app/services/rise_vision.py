@@ -14,24 +14,26 @@ later touches nothing else.
 What makes a real jar harder than a silhouette, and what is done about each:
 
 - **Smeared walls.** Starter clings to the glass above the level and reads as
-  dark patches at the sides. Only the middle of the jar is looked at, and a
-  row counts as starter when most of it is dark, not some of it.
-- **Condensation.** Droplets and haze above the level dim the glass and
-  speckle it. The strip is smoothed first, and "dark" is decided by where
-  the picture's own two populations split (Otsu), not by a fixed number.
-- **The black feeding band.** A rubber band on the outside marks the level
-  at the last feed. Above the starter it is a separate dark stripe and is
-  reported, not mistaken for starter. Sitting right on top of the starter it
-  merges with the column; it is told apart by being blacker and flatter
-  than starter, and the level is taken as its lower edge.
-- **Bubbles.** A hole against the glass is a bright speck inside the column.
-  A few bright rows do not end the column.
+  dark patches at the sides. Only the middle of the jar is looked at.
+- **Residue.** Starter left on the glass above the level is dark blobs with
+  light between them. "Starter" is what the floor looks like, dark *and*
+  even; a row with much bright glass in it is not starter, so the column
+  stops under the bright gap and never climbs the residue.
+- **Condensation and a dim pad.** The greys are the jar's own: the floor's
+  for starter, the brightest tenth for glass. No fixed number, no Otsu split
+  (a black label in the box made Otsu split label from everything else).
+- **Bands and labels.** A rubber band, or the wide label round the jar, is
+  blacker than starter. Starter again just above it means the starter has
+  risen past it. Otherwise it hides the top: a thin band's middle is taken
+  as the level (it was put there at the feed), a wide label's lower edge.
+- **Bubbles.** A few rows that are not starter do not end the column.
 - **The light being off.** A frame with no bright glass in it says nothing,
   and nothing is what is returned.
 
-All of this was built against drawn jars (`tests/synth_jars.py`), because
-the camera was not mounted yet. The numbers below are first guesses to be
-tuned on real frames.
+First built against drawn jars (`tests/synth_jars.py`), then set on the
+box's first week of real photographs against the baker's marks
+(`services/rise_dataset.py`), 2026-12-21: within a tenth of the jar of the
+marks the baker placed himself on 72-94% per jar, from 11-68% before.
 """
 
 from __future__ import annotations
@@ -45,18 +47,25 @@ from PIL import Image, ImageFilter
 STRIP_W, STRIP_H = 48, 240
 #: How much of the jar's width is ignored at each side: walls and smears.
 SIDE_INSET = 0.18
-#: A row is starter when at least this share of it is dark.
-ROW_DARK = 0.6
-#: This many bright rows in a row end the column; fewer are bubbles.
-GAP_ROWS = 4
-#: The brightest row must reach this, or the light is off.
-MIN_LIGHT = 90
-#: The dark and the bright must differ by this share of full scale.
-MIN_SEPARATION = 0.15
+#: The starter at the floor is the bottom this share of the box.
+FLOOR = 0.05
+#: A row is starter when its middle grey is within this share of the way
+#: from the floor's grey to the glass's...
+STARTER_DARK = 0.35
+#: ...and under this share of it is as bright as the glass. Residue clinging
+#: above the starter is dark blobs with light between them, and fails this.
+GLASS = 0.7
+STARTER_BRIGHT = 0.5
+#: This many rows that are not starter end the column; fewer are bubbles.
+GAP_ROWS = 3
+#: A row this much blacker than the floor's starter is a band or a label on
+#: the outside of the glass. Sitting on the column, its lower edge is the top.
+BAND_DARKER = 15
+#: The glass must be this much brighter than the floor, or the jar says
+#: nothing about its level.
+MIN_SEPARATION = 25
 #: A band is between this thin and this thick, as shares of the jar's height.
 BAND_MIN, BAND_MAX = 0.008, 0.08
-#: A band is at least this much blacker than the starter under it (0..255).
-BAND_DARKER = 14
 
 
 @dataclass(frozen=True)
@@ -69,42 +78,13 @@ class Level:
     band: float | None = None
 
 
-def _otsu(pixels: list[int]) -> tuple[int, float, float]:
-    """Where two populations of grey split best: (threshold, mean of the
-    dark side, mean of the bright side)."""
-    histogram = [0] * 256
-    for value in pixels:
-        histogram[value] += 1
-    total = len(pixels)
-    sum_all = sum(i * n for i, n in enumerate(histogram))
-    best, best_between = 127, -1.0
-    weight_dark = sum_dark = 0
-    for t in range(256):
-        weight_dark += histogram[t]
-        if weight_dark == 0:
-            continue
-        weight_bright = total - weight_dark
-        if weight_bright == 0:
-            break
-        sum_dark += t * histogram[t]
-        mean_dark = sum_dark / weight_dark
-        mean_bright = (sum_all - sum_dark) / weight_bright
-        between = weight_dark * weight_bright * (mean_dark - mean_bright) ** 2
-        if between > best_between:
-            best, best_between = t, between
-    dark = [v for v in pixels if v <= best]
-    bright = [v for v in pixels if v > best]
-    mean = lambda values: sum(values) / len(values) if values else 0.0  # noqa: E731
-    return best, mean(dark), mean(bright)
-
-
 def frame_is_lit(image: Image.Image) -> bool:
     """Whether the light pad is on: somewhere in the frame is bright."""
     small = image.convert("L").resize((32, 24), Image.Resampling.BOX)
     return max(small.tobytes()) >= 150
 
 
-def _strip(image: Image.Image, roi: tuple[float, float, float, float]) -> list[list[int]]:
+def _strip(image: Image.Image, roi: tuple[float, float, float, float]) -> list[bytes]:
     """The middle of the jar, grey, small and smoothed: rows top to bottom."""
     x, y, w, h = roi
     width, height = image.size
@@ -126,86 +106,90 @@ def _strip(image: Image.Image, roi: tuple[float, float, float, float]) -> list[l
 def read_level(image: Image.Image, roi: tuple[float, float, float, float]) -> Level | None:
     """The starter's level in the jar inside `roi` (x, y, w, h as fractions of
     the frame, the box being the inside of the jar). None when the frame
-    cannot say: the light is off, the box is off the picture, or there is no
-    dark-and-bright to tell apart."""
+    cannot say: the light is off or the box is off the picture.
+
+    Up from the floor: the starter is what the floor looks like, dark and
+    even. The column ends at the first run of rows that are not (glass, or
+    residue with light through it), or at a band blacker than the starter."""
     rows = _strip(image, roi)
-    if not rows:
+    if not rows or not frame_is_lit(image):
         return None
-    row_mean = [sum(row) / STRIP_W for row in rows]
-    if max(row_mean) < MIN_LIGHT:
-        # No bright glass in this jar. Either it is full to the rim, or the
-        # light is off; the rest of the frame says which.
-        return Level(1.0, 0.3) if frame_is_lit(image) else None
-    threshold, mean_dark, mean_bright = _otsu([v for row in rows for v in row])
-    separation = (mean_bright - mean_dark) / 255
+    n = len(rows)
+    middle = [sorted(row)[len(row) // 2] for row in rows]
+    floor = sorted(v for row in rows[int(n * (1 - FLOOR)):] for v in row)
+    starter_grey = floor[len(floor) // 2]
+    # The glass is the brightest tenth of the strip; in a jar nearly full,
+    # where a tenth is more than there is, the brightest row.
+    every = sorted(v for row in rows for v in row)
+    glass = every[int(len(every) * 0.9)]
+    if glass - starter_grey < MIN_SEPARATION:
+        glass = max(middle)
+    separation = glass - starter_grey
     if separation < MIN_SEPARATION:
-        # One population: an empty lit jar, or one so full it is all starter.
-        full = row_mean[STRIP_H // 2] < MIN_LIGHT
-        return Level(1.0 if full else 0.0, 0.3)
+        # One look all the way up: an empty lit jar, or starter to the rim.
+        return Level(0.0 if starter_grey > 150 else 1.0, 0.1)
+    dark_cut = starter_grey + STARTER_DARK * separation
+    bright_cut = starter_grey + GLASS * separation
+    bright = [sum(1 for v in row if v > bright_cut) / len(row) for row in rows]
+    band = [m < starter_grey - BAND_DARKER for m in middle]
+    starter = [middle[r] <= dark_cut and bright[r] < STARTER_BRIGHT for r in range(n)]
 
-    dark = [sum(1 for v in row if v <= threshold) / STRIP_W for row in rows]
-    is_starter = [share >= ROW_DARK for share in dark]
-
-    # Up from the floor: the column is the dark run that starts at the bottom.
     top = None
     gap = 0
-    for r in range(STRIP_H - 1, -1, -1):
-        if is_starter[r]:
+    capped = 0  # rows of the band that caps the column, if one does
+    r = n - 1
+    while r >= 0:
+        if band[r] and top is not None and r < n - 5:
+            # A band or label across the starter. Starter again just above it
+            # means the starter has risen past it; glass means it hides the top.
+            end = r
+            while end >= 0 and band[end]:
+                end -= 1
+            above = starter[max(end - 3, 0):end + 1]
+            if above and sum(above) >= 0.75 * len(above):
+                top, gap, r = end, 0, end
+                continue
+            capped = r - end
+            if capped <= n * BAND_MAX:
+                # A thin band put at the level after a feed: the edge is
+                # somewhere behind it, and its middle is the reading with no
+                # step in it as the starter climbs out over the band.
+                top = round(end + capped / 2)
+            break
+        if starter[r] or (band[r] and top is None):
             top, gap = r, 0
         else:
             gap += 1
             if gap > GAP_ROWS:
                 break
-            if top is None and r < STRIP_H - 1 - 3 * GAP_ROWS:
+            if top is None and r < n - 1 - 3 * GAP_ROWS:
                 break  # nothing dark on the floor: the jar is empty
+        r -= 1
     if top is None:
-        return Level(0.0, min(1.0, separation * 1.3), _band_above(is_starter, STRIP_H))
-
-    band = None
-    edge = None
-    # A band sitting on the starter: the top of the column is blacker and
-    # flatter than the body under it.
-    body = row_mean[min(top + round(STRIP_H * BAND_MAX) + 2, STRIP_H - 1):]
-    body_mean = sum(body) / len(body) if body else mean_dark
-    # The very top row or two are the blurred edge, neither one thing nor
-    # the other: the band, if there is one, starts just under them.
-    start = next(
-        (r for r in range(top, min(top + 3, STRIP_H)) if row_mean[r] < body_mean - BAND_DARKER),
-        None,
-    )
-    cap = 0
-    while start is not None and start + cap < STRIP_H and row_mean[start + cap] < body_mean - BAND_DARKER:
-        cap += 1
-    if start is not None and STRIP_H * BAND_MIN <= cap <= STRIP_H * BAND_MAX and start + cap < STRIP_H - 2:
-        band = round(1 - (start + cap / 2) / STRIP_H, 4)
-        top = start + cap
-        # The band is put where the starter's top is, so a band capping the
-        # column hides the edge somewhere inside itself: its middle is the
-        # best reading, and the one with no step in it when the starter
-        # climbs out over the band.
-        edge = start + cap / 2
-    else:
-        band = _band_above(is_starter, top)
-
-    # How clean the edge is: all dark just under it, all bright just over.
-    under = dark[top:top + 6]
-    over = dark[max(top - 6 - (cap if band is not None and cap else 0), 0):max(top - (cap or 0), 1)]
-    sharp = (sum(under) / len(under)) - (sum(over) / len(over) if over else 0.0)
-    confidence = max(0.0, min(1.0, separation * 1.3)) * max(0.0, min(1.0, sharp))
-    return Level(round(1 - (top if edge is None else edge) / STRIP_H, 4), round(confidence, 3), band)
+        return Level(0.0, round(min(1.0, separation / 120), 3), _band_above(band, n))
+    band_at = round(1 - top / n, 4) if 0 < capped <= n * BAND_MAX else (None if capped else _band_above(band, top))
+    # How clean the edge is: starter just under it, none just over.
+    under = starter[top:top + 6]
+    over = starter[max(top - 6, 0):top]
+    sharp = sum(under) / len(under) - (sum(over) / len(over) if over else 0.0)
+    if capped:
+        sharp = max(sharp, 0.8)
+    confidence = max(0.0, min(1.0, separation / 120)) * max(0.0, min(1.0, sharp))
+    return Level(round(1 - top / n, 4), round(confidence, 3), band_at)
 
 
-def _band_above(is_starter: list[bool], top: int) -> float | None:
-    """A thin dark stripe above the column, apart from it: the feeding band."""
-    r = top - GAP_ROWS - 1
+def _band_above(band: list[bool], top: int) -> float | None:
+    """A thin black stripe above the column, apart from it: the feeding band."""
+    n = len(band)
+    r = top - 1
     while r >= 0:
-        if is_starter[r]:
+        if band[r]:
             end = r
-            while r >= 0 and is_starter[r]:
+            while r >= 0 and band[r]:
                 r -= 1
             thickness = end - r
-            if STRIP_H * BAND_MIN <= thickness <= STRIP_H * BAND_MAX:
-                return round(1 - (end - thickness / 2 + 0.5) / STRIP_H, 4)
+            if n * BAND_MIN <= thickness <= n * BAND_MAX:
+                return round(1 - (end - thickness / 2 + 0.5) / n, 4)
         r -= 1
     return None
 

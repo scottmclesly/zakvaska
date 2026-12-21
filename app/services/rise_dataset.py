@@ -100,15 +100,22 @@ def _rois_json(rois: list[JarRoi]) -> str | None:
     return json.dumps({str(r.jar_id): [r.x, r.y, r.w, r.h] for r in rois}, sort_keys=True)
 
 
-def stamp_frame(session: Session, frame: BoxFrame) -> None:
-    """A new frame: remember the boxes, and keep it whole while collecting."""
-    frame.rois_json = _rois_json(list(box.rois(session).values()))
+def rois_json_of(boxes: dict[int, tuple[float, float, float, float]]) -> str | None:
+    if not boxes:
+        return None
+    return json.dumps({str(k): list(v) for k, v in boxes.items()}, sort_keys=True)
+
+
+def stamp_frame(session: Session, frame: BoxFrame, boxes=None) -> None:
+    """A new frame: remember the boxes it was read with, and keep it whole
+    while collecting."""
+    frame.rois_json = rois_json_of(boxes) if boxes is not None else _rois_json(list(box.rois(session).values()))
     frame.kept = collecting(session)
 
 
-def restamp(session: Session, frame: BoxFrame) -> None:
+def restamp(session: Session, frame: BoxFrame, boxes=None) -> None:
     """The newest frame was read again with boxes just drawn: record those."""
-    frame.rois_json = _rois_json(list(box.rois(session).values()))
+    frame.rois_json = rois_json_of(boxes) if boxes is not None else _rois_json(list(box.rois(session).values()))
 
 
 def frame_rois(frame: BoxFrame) -> dict[int, tuple[float, float, float, float]]:
@@ -199,12 +206,22 @@ def _feed_before(feeds: list[datetime], at: datetime) -> datetime | None:
     return before
 
 
-def items(session: Session) -> list[Item]:
-    """Every jar in every kept frame, oldest first."""
+def items(session: Session, *, unusual: bool = False) -> list[Item]:
+    """Every jar in every kept frame, oldest first. A frame where the box did
+    not look normal (`BoxFrame.unusual`) is left out unless `unusual`, or
+    unless it was marked before it was found so: the crop and the mark on it
+    still agree, and a mark is the baker's work. One the baker left out
+    himself stays out."""
     live = {j.id for j in session.scalars(select(Jar).where(Jar.archived.is_(False)))}
     feeds = _feeds(session)
+    marked = {f for (f,) in session.execute(select(RiseLabel.frame_id))}
     out = []
-    for frame in session.scalars(select(BoxFrame).where(BoxFrame.kept.is_(True)).order_by(BoxFrame.taken_at)):
+    query = select(BoxFrame).where(BoxFrame.kept.is_(True)).order_by(BoxFrame.taken_at)
+    for frame in session.scalars(query):
+        if not unusual and frame.unusual is not None and (
+            frame.id not in marked or frame.unusual == "baker"
+        ):
+            continue
         for jar_id, roi in sorted(frame_rois(frame).items()):
             if jar_id in live:
                 out.append(Item(frame, jar_id, _feed_before(feeds.get(jar_id, []), frame.taken_at), roi))
@@ -296,6 +313,8 @@ class Progress:
     since: datetime | None
     jars: list[JarProgress] = field(default_factory=list)
     target_rises: int = TARGET_RISES
+    #: Kept photographs left out because the box did not look normal, by why.
+    left_out: dict[str, int] = field(default_factory=dict)
 
     @property
     def labelled(self) -> int:
@@ -337,9 +356,16 @@ def progress(session: Session) -> Progress:
             per[jar_id].rises += 1
     since = session.scalar(select(BoxFrame.taken_at).where(BoxFrame.kept.is_(True)).order_by(BoxFrame.taken_at).limit(1))
     kept = len({i.frame.id for i in every})
+    left_out: dict[str, int] = {}
+    in_set = {i.frame.id for i in every}
+    for frame_id, reason in session.execute(
+        select(BoxFrame.id, BoxFrame.unusual).where(BoxFrame.kept.is_(True), BoxFrame.unusual.is_not(None))
+    ):
+        if frame_id not in in_set:
+            left_out[reason] = left_out.get(reason, 0) + 1
     return Progress(
         collecting=collecting(session), kept_frames=kept, since=since,
-        jars=sorted(per.values(), key=lambda p: p.jar.name),
+        jars=sorted(per.values(), key=lambda p: p.jar.name), left_out=left_out,
     )
 
 
@@ -372,7 +398,7 @@ def crop_jpeg(frame: BoxFrame, roi: tuple[float, float, float, float]) -> bytes:
 COLUMNS = [
     "frame_id", "file", "crop", "taken_at_utc", "jar_id", "jar_name", "roi_x", "roi_y", "roi_w", "roi_h",
     "label_level", "label_unreadable", "label_source", "rule_level", "rule_confidence", "rule_band",
-    "fed_at_utc", "minutes_since_feed",
+    "fed_at_utc", "minutes_since_feed", "box_state",
 ]
 
 README = """Zakvaska rise training set
@@ -392,6 +418,9 @@ labels.csv
                     what Zakvaska's own reader (rise_vision.py) said
   roi_x..roi_h      the jar's box as fractions of the frame, origin top left
   minutes_since_feed  from that jar's feed before the frame
+  box_state         empty when the box looked normal; else why it did not
+                    (dark, moved, busy, baker). Those rows are labelled ones
+                    only, kept so no label is lost; leave them out to train.
 
 Times are UTC. A crop's level is (480 - y) / 480 for a pixel row y.
 """
@@ -406,7 +435,10 @@ def export_zip(session: Session, now: datetime, *, unlabelled: bool = False) -> 
         (r.frame_id, r.jar_id): r
         for r in session.scalars(select(RiseReading).where(RiseReading.frame_id.is_not(None)))
     }
-    chosen = [i for i in items(session) if unlabelled or (i.frame.id, i.jar_id) in labels]
+    chosen = [
+        i for i in items(session, unusual=True)
+        if (i.frame.unusual is None and unlabelled) or (i.frame.id, i.jar_id) in labels
+    ]
     handle = tempfile.NamedTemporaryFile(prefix="zakvaska-rise-set-", suffix=".zip", delete=False)
     handle.close()
     path = Path(handle.name)
@@ -443,6 +475,7 @@ def export_zip(session: Session, now: datetime, *, unlabelled: bool = False) -> 
                 "" if reading is None or reading.band is None else reading.band,
                 "" if item.fed_at is None else item.fed_at.isoformat(),
                 "" if since is None else round(since.total_seconds() / 60, 1),
+                frame.unusual or "",
             ])
         archive.writestr("labels.csv", rows.getvalue())
         feeds = io.StringIO()

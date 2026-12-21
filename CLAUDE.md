@@ -356,6 +356,16 @@ back; there are no commands for it. Things to hold to:
   (`rois_json`), and a `RiseLabel` is the true level of one jar in one
   frame (null: can't tell). The export is a zip of frames, crops and
   `labels.csv`. Nothing here deletes a frame or a label.
+- **The boxes follow the jars, and a box not as normal is left out**
+  (`services/box_track.py`, 1.24.0). A frame is matched, at a quarter size,
+  to the one the boxes were drawn on (`JarRoi.frame_id`): the camera's
+  shift, then each jar's nudge by the ring round its box (its inside is the
+  starter, which changes). `BoxFrame.unusual` says why a frame is not
+  normal (`dark`, `moved`, `busy`, `baker`) and `unusual_by` who said so; a
+  baker's word is never overruled. Such a frame gets no reading and is not
+  in the queue, but a frame marked before it was found so stays in the set:
+  its crop and mark agree. `rois_json` is the boxes the frame was read with
+  (followed ones now) and a recheck never changes it on a marked frame.
 - The chart on a jar's page is `services/box_chart.py` + inline SVG
   (`partials/box_chart.html`); its styles are in `app.css` because the jar
   page does not load `station.css`.

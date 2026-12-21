@@ -102,6 +102,15 @@ class BoxFrame(Base):
     # Where every jar's box was when it was taken, as JSON {jar_id: [x, y, w, h]},
     # so a box redrawn later does not change what an old frame shows.
     rois_json: Mapped[str | None] = mapped_column(Text)
+    # Null when the box looked normal; else why not (services/box_track.py:
+    # dark, moved, busy, baker). Such a frame is read for nothing and is not
+    # in the training set's queue.
+    unusual: Mapped[str | None] = mapped_column(String(16))
+    # Who said so: "auto" or "baker". "baker" with no reason is the baker
+    # saying a frame the app left out was normal after all.
+    unusual_by: Mapped[str | None] = mapped_column(String(16))
+    # How the jars were found: {"camera": [dx, dy], "score": .., "busy": ..}.
+    track_json: Mapped[str | None] = mapped_column(Text)
 
 
 class JarRoi(Base):
@@ -116,6 +125,9 @@ class JarRoi(Base):
     w: Mapped[float] = mapped_column(Float, nullable=False)
     h: Mapped[float] = mapped_column(Float, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    # The photograph the box was drawn on: what later ones are matched to
+    # (services/box_track.py). A plain integer, like every pointer at a frame.
+    frame_id: Mapped[int | None] = mapped_column(Integer)
 
 
 class RiseReading(Base):

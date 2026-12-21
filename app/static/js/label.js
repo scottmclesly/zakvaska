@@ -1,6 +1,7 @@
 // Marking the rise: a click on the jar's picture puts the line there and
 // writes the level (0 the floor, 1 the top of the box) into the form.
-// Keys: Enter saves, R takes the reader's line, X can't tell, S skips.
+// Keys: Enter saves, R takes the reader's line, X can't tell, S skips,
+// N leaves the photo out as not the box as normal.
 (function () {
   "use strict";
   var crop = document.getElementById("label-crop");
@@ -44,5 +45,6 @@
     else if (key === "r" && rule) { event.preventDefault(); rule.click(); }
     else if (key === "x") { event.preventDefault(); document.getElementById("label-cant").click(); }
     else if (key === "s") { event.preventDefault(); document.getElementById("label-skip").click(); }
+    else if (key === "n") { event.preventDefault(); document.getElementById("label-out").click(); }
   });
 })();

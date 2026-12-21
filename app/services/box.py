@@ -20,14 +20,19 @@ How much is kept:
   Frames are not part of an export, for the same reason.
 
 A jar's level only means something once the jar has a box drawn round it on
-the frame (`JarRoi`, from the `/box` page).
+the frame (`JarRoi`, from the `/box` page). After that each new frame is
+matched to the one the boxes were drawn on (`services/box_track.py`): the
+boxes follow a nudged camera and a jar put back a little off, and a frame
+where the box does not look normal (`BoxFrame.unusual`) is read for nothing.
 """
 
 from __future__ import annotations
 
 import io
+import json
 import math
 import re
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -39,7 +44,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import BoxFrame, BoxReading, Feeding, Jar, JarRoi, Probe, ProbeReading, RiseReading
-from app.services import rise_vision
+from app.services import box_track, rise_vision
 from app.services.box_live import live
 
 #: One reading in this long is written down; the rest are only held live.
@@ -218,26 +223,203 @@ def store_frame(
     )
     from app.services import rise_dataset  # it reads this module
 
-    rise_dataset.stamp_frame(session, frame)
+    seen = _look(session, image, before=now)
+    rise_dataset.stamp_frame(session, frame, seen.boxes)
+    _mark(frame, seen)
     session.add(frame)
     session.flush()
-    readings = _read_jars(session, frame, image)
+    readings = [] if frame.unusual else _read_jars(session, frame, image, seen.boxes)
     session.commit()
     prune_frames(session, now)
     return frame, readings
 
 
-def _read_jars(session: Session, frame: BoxFrame, image: Image.Image) -> list[RiseReading]:
+# --- following the jars ----------------------------------------------------------
+
+#: Matching images of the frames boxes were drawn on, by file and time. Small.
+_REFERENCES: dict[str, Image.Image] = {}
+
+
+def _reference(session: Session, frame_id: int | None) -> Image.Image | None:
+    if frame_id is None:
+        return None
+    frame = session.get(BoxFrame, frame_id)
+    if frame is None:
+        return None
+    try:
+        path = frame_file(frame)
+    except BoxError:
+        return None
+    try:
+        key = f"{path}:{frame.id}:{path.stat().st_mtime_ns}"
+    except OSError:
+        return None
+    if key not in _REFERENCES:
+        try:
+            with Image.open(path) as picture:
+                if len(_REFERENCES) > 8:
+                    _REFERENCES.clear()
+                _REFERENCES[key] = box_track.small(picture)
+        except OSError:
+            return None
+    return _REFERENCES.get(key)
+
+
+def drawn_boxes(session: Session) -> tuple[dict[int, tuple[float, float, float, float]], int | None]:
+    """The live jars' boxes as drawn, and the frame most of them were drawn on."""
+    live_jars = {j.id for j in session.scalars(select(Jar).where(Jar.archived.is_(False)))}
+    drawn = {r.jar_id: (r.x, r.y, r.w, r.h) for r in rois(session).values() if r.jar_id in live_jars}
+    on = [r.frame_id for r in rois(session).values() if r.jar_id in live_jars and r.frame_id is not None]
+    return drawn, (max(set(on), key=on.count) if on else None)
+
+
+def _last_camera(session: Session, before: datetime) -> tuple[float, float]:
+    frame = session.scalars(
+        select(BoxFrame).where(BoxFrame.taken_at < before, BoxFrame.track_json.is_not(None))
+        .order_by(BoxFrame.taken_at.desc()).limit(1)
+    ).first()
+    try:
+        camera = json.loads(frame.track_json)["camera"] if frame else None
+        return (float(camera[0]), float(camera[1])) if camera else (0.0, 0.0)
+    except (ValueError, TypeError, KeyError, IndexError):
+        return (0.0, 0.0)
+
+
+def _look(session: Session, image: Image.Image, before: datetime) -> box_track.Look:
+    drawn, on = drawn_boxes(session)
+    return box_track.look(image, drawn, _reference(session, on), _last_camera(session, before))
+
+
+def _mark(frame: BoxFrame, seen: box_track.Look) -> None:
+    if frame.unusual_by == "baker":
+        return  # the baker has said; the app does not say otherwise
+    frame.unusual = seen.unusual
+    frame.unusual_by = "auto" if seen.unusual else None
+    frame.track_json = json.dumps(seen.track())
+
+
+def set_unusual(session: Session, frame: BoxFrame, unusual: bool) -> None:
+    """The baker says this frame was, or was not, the box as normal."""
+    frame.unusual = box_track.BAKER if unusual else None
+    frame.unusual_by = "baker"
+    session.execute(delete(RiseReading).where(RiseReading.frame_id == frame.id))
+    if not unusual:
+        from app.services import rise_dataset  # it reads this module
+
+        try:
+            image = Image.open(frame_file(frame))
+            image.load()
+            _read_jars(session, frame, image, rise_dataset.frame_rois(frame))
+        except (OSError, BoxError):
+            pass
+    session.commit()
+
+
+def take_as_drawn(session: Session, frame: BoxFrame, now: datetime) -> int:
+    """"The box is like this now": the boxes as this frame found them become
+    the drawn ones, and this frame what later ones are matched to."""
+    from app.services import rise_dataset  # it reads this module
+
+    boxes = rise_dataset.frame_rois(frame)
+    current = rois(session)
+    for jar_id, (x, y, w, h) in boxes.items():
+        roi = current.get(jar_id)
+        if roi is not None:
+            roi.x, roi.y, roi.w, roi.h, roi.updated_at, roi.frame_id = x, y, w, h, now, frame.id
+    frame.unusual = None
+    frame.unusual_by = None
+    session.commit()
+    reread_latest(session)
+    return len(boxes)
+
+
+# --- checking old frames again --------------------------------------------------------
+
+_recheck_lock = threading.Lock()
+recheck_state: dict[str, Any] = {"running": False, "done": 0, "total": 0, "left_out": 0}
+
+
+def recheck(session: Session, since: datetime | None = None) -> dict[str, int]:
+    """Go through the kept frames taken since the boxes were drawn and say
+    again which were normal, reading the normal ones again. A frame the
+    baker has spoken for, and the boxes of a labelled frame, are left as
+    they are: a label is a level in the box it was given in."""
+    from app.models import RiseLabel
+    from app.services import rise_dataset  # it reads this module
+
+    drawn, on = drawn_boxes(session)
+    reference = _reference(session, on)
+    start = since
+    if start is None and on is not None:
+        ref_frame = session.get(BoxFrame, on)
+        start = ref_frame.taken_at if ref_frame else None
+    query = select(BoxFrame).where(BoxFrame.kept.is_(True)).order_by(BoxFrame.taken_at)
+    if start is not None:
+        query = query.where(BoxFrame.taken_at >= start)
+    frames = list(session.scalars(query))
+    labelled = {f for (f,) in session.execute(select(RiseLabel.frame_id))}
+    recheck_state.update(done=0, total=len(frames), left_out=0)
+    camera = (0.0, 0.0)
+    for frame in frames:
+        try:
+            with Image.open(frame_file(frame)) as picture:
+                picture.load()
+                seen = box_track.look(picture, drawn, reference, camera)
+                if seen.unusual != box_track.DARK and seen.score is not None and seen.score <= box_track.CAMERA_OK:
+                    camera = seen.camera
+                if frame.id not in labelled:
+                    frame.rois_json = rise_dataset.rois_json_of(seen.boxes)
+                _mark(frame, seen)
+                session.execute(delete(RiseReading).where(RiseReading.frame_id == frame.id))
+                if not frame.unusual:
+                    _read_jars(session, frame, picture, rise_dataset.frame_rois(frame))
+        except (OSError, BoxError):
+            pass
+        recheck_state["done"] += 1
+        recheck_state["left_out"] += bool(frame.unusual)
+        if recheck_state["done"] % 50 == 0:
+            session.commit()
+    session.commit()
+    return {"frames": len(frames), "left_out": recheck_state["left_out"]}
+
+
+def _recheck_thread() -> None:
+    from app.db import get_sessionmaker
+
+    try:
+        with get_sessionmaker()() as session:
+            recheck(session)
+    finally:
+        recheck_state["running"] = False
+        _recheck_lock.release()
+
+
+def spawn(target) -> None:
+    threading.Thread(target=target, name="box-recheck", daemon=True).start()
+
+
+def start_recheck() -> bool:
+    """Check the kept frames again in the background. False if already at it."""
+    if not _recheck_lock.acquire(blocking=False):
+        return False
+    recheck_state.update(running=True, done=0, total=0, left_out=0)
+    spawn(_recheck_thread)
+    return True
+
+
+def _read_jars(
+    session: Session, frame: BoxFrame, image: Image.Image, boxes: dict[int, tuple[float, float, float, float]],
+) -> list[RiseReading]:
     readings = []
     live_jars = {j.id for j in session.scalars(select(Jar).where(Jar.archived.is_(False)))}
-    for roi in session.scalars(select(JarRoi)):
-        if roi.jar_id not in live_jars:
+    for jar_id, roi in boxes.items():
+        if jar_id not in live_jars:
             continue
-        level = rise_vision.read_level(image, (roi.x, roi.y, roi.w, roi.h))
+        level = rise_vision.read_level(image, roi)
         if level is None:
             continue
         reading = RiseReading(
-            jar_id=roi.jar_id, frame_id=frame.id, taken_at=frame.taken_at,
+            jar_id=jar_id, frame_id=frame.id, taken_at=frame.taken_at,
             level=level.level, confidence=level.confidence, band=level.band,
         )
         session.add(reading)
@@ -259,8 +441,11 @@ def reread_latest(session: Session) -> list[RiseReading]:
     session.execute(delete(RiseReading).where(RiseReading.frame_id == frame.id))
     from app.services import rise_dataset  # it reads this module
 
-    rise_dataset.restamp(session, frame)  # read with the new boxes, so it records them
-    readings = _read_jars(session, frame, image)
+    seen = _look(session, image, before=frame.taken_at)
+    rise_dataset.restamp(session, frame, seen.boxes)  # read with the new boxes, so it records them
+    frame.unusual_by = None  # the boxes were just drawn on it: it is the normal
+    _mark(frame, seen)
+    readings = [] if frame.unusual else _read_jars(session, frame, image, seen.boxes)
     session.commit()
     return readings
 
@@ -311,11 +496,23 @@ def set_roi(session: Session, jar: Jar, x: float, y: float, w: float, h: float, 
     if not (0 <= x < 1 and 0 <= y < 1 and w >= 0.02 and h >= 0.05 and x + w <= 1.0001 and y + h <= 1.0001):
         raise BoxError("Draw the box inside the picture, round the inside of the jar.")
     roi = rois(session).get(jar.id)
+    latest = latest_frame(session)
+    on = latest.id if latest is not None else None  # the page draws on the newest frame
     if roi is None:
-        roi = JarRoi(jar_id=jar.id, x=x, y=y, w=w, h=h, updated_at=now)
+        roi = JarRoi(jar_id=jar.id, x=x, y=y, w=w, h=h, updated_at=now, frame_id=on)
         session.add(roi)
     else:
-        roi.x, roi.y, roi.w, roi.h, roi.updated_at = x, y, w, h, now
+        roi.x, roi.y, roi.w, roi.h, roi.updated_at, roi.frame_id = x, y, w, h, now, on
+    if latest is not None:
+        # Every jar's box is now as it stands on this frame: what it showed is
+        # what later frames are matched to.
+        from app.services import rise_dataset  # it reads this module
+
+        boxes = rise_dataset.frame_rois(latest)
+        for other in rois(session).values():
+            if other.jar_id != jar.id and other.frame_id != on:
+                other.x, other.y, other.w, other.h = boxes.get(other.jar_id, (other.x, other.y, other.w, other.h))
+                other.frame_id = on
     session.commit()
     reread_latest(session)
     return roi

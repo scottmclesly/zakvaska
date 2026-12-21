@@ -518,3 +518,7 @@
 .label-rule { border-top: 2px dashed var(--accent); }
 .label-ask { outline: 3px solid var(--accent); outline-offset: 2px; }
 .label-mine { border-top: 3px solid var(--ok); box-shadow: 0 0 0 1px var(--paper); }
+
+/* A box photograph left out as not normal (services/box_track.py). */
+.box-unusual { border-left: 4px solid var(--accent); padding: var(--s-2) var(--s-3); background: var(--paper); }
+.box-unusual p { margin: 0 0 var(--s-2); }

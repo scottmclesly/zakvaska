@@ -56,7 +56,25 @@
   {% if frame %}
   <p class="muted">Pick a jar, then drag a box round the <strong>inside</strong> of it on the picture: its bottom edge
     on the jar's floor, its top at the rim, its sides just inside the glass. The line across each box is where the
-    starter's top was read. Taken {{ frame.taken_at | since(now) }}.</p>
+    starter's top was read. Taken {{ frame.taken_at | since(now) }}. The boxes follow the jars by themselves when
+    the camera or a jar moves a little.</p>
+  {%- if frame.unusual %}
+  <div class="box-unusual" role="status">
+    <p><strong>Left out:</strong> {{ reasons.get(frame.unusual, frame.unusual) }}, so this photograph gets no reading
+      and is not in the training set.
+      {%- if frame.unusual == "moved" %} If the jars were set out differently, draw their boxes again on this photo.
+      If the boxes below are on the jars, say so.
+      {%- elif frame.unusual == "busy" %} If that is how the box is now, say so and it becomes the normal.{% endif %}</p>
+    <div class="row-actions">
+      {%- if frame.unusual in ("moved", "busy") %}
+      <form method="post" action="/box/as-drawn"><button class="btn" type="submit">The box is like this now</button></form>
+      {%- endif %}
+      {%- if frame.unusual != "dark" %}
+      <form method="post" action="/box/frame/{{ frame.id }}/unusual"><button class="btn btn-secondary" type="submit">This photo is normal</button></form>
+      {%- endif %}
+    </div>
+  </div>
+  {%- endif %}
   <div class="box-jars">
     {%- for jar in jars %}
     <label class="box-jar-pick">
@@ -72,10 +90,10 @@
   </div>
   <div class="box-frame" id="box-frame">
     <img src="/box/frame/{{ frame.id }}.jpg" alt="The newest photograph from the box" draggable="false">
-    {%- for jar in jars if jar.id in rois %}
-    {%- set roi = rois[jar.id] %}
+    {%- for jar in jars if jar.id in boxes %}
+    {%- set roi = boxes[jar.id] %}
     <div class="box-roi" data-jar="{{ jar.id }}"
-         style="left: {{ roi.x * 100 }}%; top: {{ roi.y * 100 }}%; width: {{ roi.w * 100 }}%; height: {{ roi.h * 100 }}%;">
+         style="left: {{ roi[0] * 100 }}%; top: {{ roi[1] * 100 }}%; width: {{ roi[2] * 100 }}%; height: {{ roi[3] * 100 }}%;">
       <span class="box-roi-name">{{ jar.name }}</span>
       {%- if jar.id in levels %}
       <span class="box-roi-level" style="bottom: {{ levels[jar.id].level * 100 }}%;"></span>
@@ -94,6 +112,12 @@
       <input type="hidden" name="jar_id">
       <button class="btn btn-secondary" type="submit">Remove this jar's box</button>
     </form>
+    {%- if not frame.unusual %}
+    <form method="post" action="/box/frame/{{ frame.id }}/unusual">
+      <input type="hidden" name="on" value="1">
+      <button class="btn btn-secondary" type="submit">Something else is in the box: leave this photo out</button>
+    </form>
+    {%- endif %}
   </div>
   {% else %}
   <p class="muted">No photograph has arrived yet. When the box's camera sends one, it shows here and the jars
@@ -128,6 +152,13 @@
     {%- endfor %}
     </tbody>
   </table>
+  {%- if t.left_out %}
+  <p class="muted small">Left out as not normal: {% for reason, count in t.left_out | dictsort %}{{ count }}
+    {{ {"dark": "with the light off", "moved": "after the view moved", "busy": "with something else in the box", "baker": "you left out"}.get(reason, reason) }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+  {%- endif %}
+  {%- if recheck.running %}
+  <p class="muted small">Checking the photographs again: {{ recheck.done }} of {{ recheck.total }}. Reload to see how far.</p>
+  {%- endif %}
   <p class="muted small">A rise counts once it has marks in six different half hours after its feed. One marked rise is
     enough to tune the reader; {{ t.target_rises }} a jar to train a model.
     {%- if t.ready %} <strong>The set is big enough to train on.</strong>{% endif %}</p>
@@ -142,6 +173,9 @@
     <a class="btn" href="/box/label">Mark the rise</a>
     <a class="btn btn-secondary" href="/box/dataset.zip">Download the set</a>
     <a class="btn btn-secondary" href="/box/dataset.zip?unlabelled=1">With unmarked photos</a>
+    {%- if not recheck.running %}
+    <form method="post" action="/box/recheck"><button class="btn btn-secondary" type="submit">Check the photos again</button></form>
+    {%- endif %}
     {%- endif %}
   </div>
 </section>

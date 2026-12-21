@@ -48,6 +48,7 @@
     <input type="hidden" name="jar_id" value="{{ item.jar_id }}">
     <input type="hidden" name="only" value="{{ only or '' }}">
     <input type="hidden" name="skip" value="{{ skip }}">
+    <input type="hidden" name="back" value="/box/label{% if only %}?only={{ only }}{% endif %}">
     <input type="hidden" name="level" id="label-level"
       value="{% if existing and existing.level is not none %}{{ existing.level }}{% endif %}">
     <button class="btn" type="submit" id="label-save">Save <span class="muted small">Enter</span></button>
@@ -55,6 +56,7 @@
     <button class="btn btn-secondary" type="submit" id="label-rule" data-level="{{ reading.level }}">The dashed line is right <span class="muted small">R</span></button>
     {%- endif %}
     <button class="btn btn-secondary" type="submit" name="unreadable" value="1" id="label-cant">Can't tell <span class="muted small">X</span></button>
+    <button class="btn btn-secondary" type="submit" formaction="/box/frame/{{ item.frame.id }}/unusual" name="on" value="1" id="label-out">Not normal: leave it out <span class="muted small">N</span></button>
     <a class="btn btn-secondary" id="label-skip" href="/box/label?{% if only %}only={{ only }}&{% endif %}skip={{ skip_next }}">Skip <span class="muted small">S</span></a>
   </form>
   <p class="muted" id="label-first" role="status" hidden>Click the jar picture on the left first, at the top of the starter; Save keeps that line.</p>
