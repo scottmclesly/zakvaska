@@ -234,3 +234,59 @@ def test_the_migration_adds_in_place(tmp_path):
 
 
 _ = T0
+
+
+def banded(jars: list[Drawn], colours: list[str | None]) -> tuple[bytes, list]:
+    """A drawn frame with each jar standing on a silicone band of a colour."""
+    made = draw_frame(jars)
+    image = made.image.convert("RGB")
+    w, h = image.size
+    draw = ImageDraw.Draw(image)
+    for (x, y, bw, bh), colour in zip(made.rois, colours, strict=True):
+        if colour:
+            top = (y + bh + 0.03) * h
+            draw.rectangle([x * w, top, (x + bw) * w, top + 0.05 * h], fill=colour)
+    out = io.BytesIO()
+    image.save(out, format="JPEG", quality=85)
+    return out.getvalue(), made.rois
+
+
+class TestTheRightJarInEachBox:
+    BLUE, RED, GREY = "#2f6f9f", "#c0392b", "#8c8984"
+
+    def test_a_band_shows_its_colour(self):
+        data, rois = banded([Drawn(0.3), Drawn(0.3)], [self.BLUE, self.RED])
+        image = Image.open(io.BytesIO(data))
+        colours = {1: self.BLUE, 2: self.RED}
+        assert box_track.misplaced(image, {1: rois[0], 2: rois[1]}, colours) == {}
+        assert box_track.misplaced(image, {1: rois[1], 2: rois[0]}, colours) == {1: 2, 2: 1}
+
+    def test_grey_and_no_colour_say_nothing(self):
+        assert box_track.colour_hue(self.GREY) is None and box_track.colour_hue(None) is None
+        data, rois = banded([Drawn(0.3), Drawn(0.3)], [self.GREY, None])
+        image = Image.open(io.BytesIO(data))
+        assert box_track.misplaced(image, {1: rois[1], 2: rois[0]}, {1: self.GREY, 2: None}) == {}
+
+    def test_a_coloured_jar_in_the_grey_jars_place(self):
+        data, rois = banded([Drawn(0.3), Drawn(0.3)], [self.RED, self.GREY])
+        image = Image.open(io.BytesIO(data))
+        assert box_track.misplaced(image, {1: rois[1], 2: rois[0]}, {1: self.RED, 2: self.GREY}) == {2: 1}
+
+    def test_swapped_jars_are_left_out_and_named(self, client, session, clock):
+        from app.services import jars as jar_service
+        from app.models.enums import JarOrigin
+
+        rye = jar_service.create_jar(session, name="Rye DIY", origin=JarOrigin.HOMEMADE, cap_color=self.BLUE)
+        old = jar_service.create_jar(session, name="Old Rye", origin=JarOrigin.PURCHASED, cap_color=self.RED)
+        session.commit()
+        data, rois = banded([Drawn(0.3), Drawn(0.3)], [self.BLUE, self.RED])
+        post(client, data)
+        for each, roi in zip((rye, old), rois, strict=True):
+            mark(client, each, roi)
+        clock.tick(minutes=5)
+        data, _ = banded([Drawn(0.3), Drawn(0.3)], [self.RED, self.BLUE])
+        answer = post(client, data)
+        frame = latest(session)
+        assert frame.unusual == box_track.MISPLACED and answer.json()["jars"] == []
+        page = client.get("/box").text
+        assert "Old Rye is where Rye DIY&#39;s box is" in page or "Old Rye is where Rye DIY's box is" in page

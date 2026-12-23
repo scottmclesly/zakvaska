@@ -64,6 +64,8 @@
       and is not in the training set.
       {%- if frame.unusual == "moved" %} If the jars were set out differently, draw their boxes again on this photo.
       If the boxes below are on the jars, say so.
+      {%- elif frame.unusual == "misplaced" %} {% for seen, place in misplaced %}{{ seen }} is where {{ place }}'s box is{% if not loop.last %}, and {% endif %}{% endfor %}, going by their colours.
+      Put the jars back in their own places, or draw their boxes again.
       {%- elif frame.unusual == "busy" %} If that is how the box is now, say so and it becomes the normal.{% endif %}</p>
     <div class="row-actions">
       {%- if frame.unusual in ("moved", "busy") %}

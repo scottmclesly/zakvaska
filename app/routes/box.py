@@ -9,6 +9,8 @@ box is drawn on it; `/box/calibrate` is the ice bath for the probes;
 
 from __future__ import annotations
 
+import json
+
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
@@ -149,10 +151,23 @@ def box_page(request: Request, ctx: Ctx, error: str = ""):
                 r.jar_id: (r.x, r.y, r.w, r.h) for r in rois.values()
             },
             "reasons": box_track.REASONS,
+            "misplaced": _misplaced(frame, jars),
             "recheck": box.recheck_state,
             "error": error,
         },
     )
+
+
+def _misplaced(frame: BoxFrame | None, jars) -> list[tuple[str, str]]:
+    """(the jar seen, whose place it is in) for a frame found "misplaced"."""
+    if frame is None or frame.unusual != box_track.MISPLACED or not frame.track_json:
+        return []
+    names = {jar.id: jar.name for jar in jars}
+    try:
+        found = json.loads(frame.track_json).get("misplaced") or {}
+    except ValueError:
+        return []
+    return [(names.get(int(seen), "a jar"), names.get(int(place), "a jar")) for place, seen in found.items()]
 
 
 @router.get("/box/frame/{frame_id}.jpg")

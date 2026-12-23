@@ -366,6 +366,9 @@ back; there are no commands for it. Things to hold to:
   in the queue, but a frame marked before it was found so stays in the set:
   its crop and mark agree. `rois_json` is the boxes the frame was read with
   (followed ones now) and a recheck never changes it on a marked frame.
+  A jar with a colour (`Jar.cap_color`) is looked for in the band under
+  its box (`box_track.misplaced`, 1.25.0): its colour under another jar's
+  box and not under its own is "misplaced". Grey says nothing.
 - The chart on a jar's page is `services/box_chart.py` + inline SVG
   (`partials/box_chart.html`); its styles are in `app.css` because the jar
   page does not load `station.css`.

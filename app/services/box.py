@@ -287,7 +287,8 @@ def _last_camera(session: Session, before: datetime) -> tuple[float, float]:
 
 def _look(session: Session, image: Image.Image, before: datetime) -> box_track.Look:
     drawn, on = drawn_boxes(session)
-    return box_track.look(image, drawn, _reference(session, on), _last_camera(session, before))
+    colours = {jar.id: jar.cap_color for jar in session.scalars(select(Jar).where(Jar.id.in_(list(drawn))))}
+    return box_track.look(image, drawn, _reference(session, on), _last_camera(session, before), colours)
 
 
 def _mark(frame: BoxFrame, seen: box_track.Look) -> None:

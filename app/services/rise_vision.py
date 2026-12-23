@@ -45,6 +45,10 @@ from PIL import Image, ImageFilter
 #: The strip is shrunk to this before anything is measured. Tall enough that
 #: one row is under half a percent of the jar.
 STRIP_W, STRIP_H = 48, 240
+#: A starter row lets through little more light than the jar's floor does:
+#: at most this share of its pixels more, so a clear gap under residue or a
+#: ribbon ends the column even where the backlight is dim (Rye DIY, 22 Dec).
+BRIGHT_LIFT = 0.25
 #: How much of the jar's width is ignored at each side: walls and smears.
 SIDE_INSET = 0.18
 #: The starter at the floor is the bottom this share of the box.
@@ -132,7 +136,9 @@ def read_level(image: Image.Image, roi: tuple[float, float, float, float]) -> Le
     bright_cut = starter_grey + GLASS * separation
     bright = [sum(1 for v in row if v > bright_cut) / len(row) for row in rows]
     band = [m < starter_grey - BAND_DARKER for m in middle]
-    starter = [middle[r] <= dark_cut and bright[r] < STARTER_BRIGHT for r in range(n)]
+    floor_bright = bright[int(n * (1 - FLOOR)):]
+    limit = min(STARTER_BRIGHT, sum(floor_bright) / max(1, len(floor_bright)) + BRIGHT_LIFT)
+    starter = [middle[r] <= dark_cut and bright[r] < limit for r in range(n)]
 
     top = None
     gap = 0

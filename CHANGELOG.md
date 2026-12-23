@@ -7,6 +7,26 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.25.0] - 2026-12-23
+
+The box knows its jars by their colour, and stops at the gap under a ribbon.
+
+### Added
+- Each jar's colour (its silicone band, set on the jar's page) is looked for
+  just under its box. When the jars have been put back in each other's
+  places, the photograph is left out as "misplaced", so no reading goes to
+  the wrong jar, and the Box page says which jar is where. Set on the box's
+  photographs from 13 to 23 Dec: none of 236 normal ones flagged, all 151
+  with the red and blue jars swapped flagged. A grey band cannot be told
+  from the shelf, so a grey jar is checked only by a coloured one in its
+  place.
+
+### Changed
+- The rise reader ends the column at a clear gap even where the backlight is
+  dim: a row counts as starter only if it lets through little more light
+  than the jar's floor. On the last good day of photographs Rye DIY read
+  full 117 times, at the ribbon above the gap; now none.
+
 ## [1.24.0] - 2026-12-21
 
 The box follows its jars, says when it does not look normal, and reads the

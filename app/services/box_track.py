@@ -16,6 +16,11 @@ feed and go back a little off. This follows both, and says when it cannot:
   matches but has a lot of new things round the jars is "busy": a proofing
   basket, a hand, another jar. Photographs that are not normal are read for
   nothing and kept out of the training set; the baker can say otherwise.
+- **The right jar in each box** (`misplaced`). A jar given a colour (its
+  silicone band, `Jar.cap_color`) is looked for in the band of picture just
+  under its box. When a jar's colour is under another jar's box and not
+  under its own, the jars were put back in each other's places: "misplaced",
+  so no reading goes to the wrong jar. A grey band says nothing either way.
 
 Pillow only, at a quarter of the photograph's size: one photograph takes a
 few tens of milliseconds. The thresholds were set on the box's first week of
@@ -25,6 +30,7 @@ camera had been re-aimed); they are first settings, like the reader's.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps, ImageStat
@@ -50,9 +56,20 @@ CELL, CELL_CHANGED = 10, 45.0
 #: The box is busy when this share of the cells round the jars has changed.
 BUSY = 0.12
 
-DARK, MOVED, BUSY_REASON, BAKER = "dark", "moved", "busy", "baker"
+#: A jar's band is looked for this far under its box, as a share of the frame.
+BASE_REACH = 0.17
+#: A band shows a colour this strong at least (chroma over brightness), and a
+#: hue within BASE_HUE degrees of the jar's. Set on the box's photographs from
+#: 13 to 23 Dec 2026: 236 normal ones, none flagged; 151 with the red and blue
+#: jars swapped, all flagged.
+BASE_STRONG, BASE_HUE = 0.12, 40.0
+#: A jar's own colour counts as a colour from this strength (grey does not).
+COLOUR_STRONG = 0.3
+
+DARK, MOVED, BUSY_REASON, BAKER, MISPLACED = "dark", "moved", "busy", "baker", "misplaced"
 REASONS = {
     DARK: "the light was off",
+    MISPLACED: "a jar is in another jar's place",
     MOVED: "the view no longer matches the jar boxes",
     BUSY_REASON: "something else was in the box",
     BAKER: "you said it was not normal",
@@ -167,11 +184,83 @@ class Look:
     camera: tuple[float, float] = (0.0, 0.0)
     score: float | None = None
     busy: float | None = None
+    #: box's jar -> the jar whose colour is under it instead
+    misplaced: dict[int, int] = field(default_factory=dict)
 
     def track(self) -> dict:
-        return {"camera": [round(self.camera[0], 4), round(self.camera[1], 4)],
-                "score": None if self.score is None else round(self.score, 1),
-                "busy": None if self.busy is None else round(self.busy, 3)}
+        out = {"camera": [round(self.camera[0], 4), round(self.camera[1], 4)],
+               "score": None if self.score is None else round(self.score, 1),
+               "busy": None if self.busy is None else round(self.busy, 3)}
+        if self.misplaced:
+            out["misplaced"] = {str(k): v for k, v in sorted(self.misplaced.items())}
+        return out
+
+
+def _chroma(rgb: tuple[float, ...]) -> tuple[float, float]:
+    r, g, b = rgb[:3]
+    return ((2 * r - g - b) / 2, math.sqrt(3) / 2 * (g - b))
+
+
+def _hue_apart(a: float, b: float) -> float:
+    return abs((a - b + 180) % 360 - 180)
+
+
+def colour_hue(colour: str | None) -> float | None:
+    """The hue of a jar's colour ("#rrggbb"), or None for none or a grey."""
+    if not colour or len(colour) != 7:
+        return None
+    try:
+        rgb = tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
+    except ValueError:
+        return None
+    a, b = _chroma(rgb)
+    if math.hypot(a, b) / max(1.0, sum(rgb) / 3) < COLOUR_STRONG:
+        return None
+    return math.degrees(math.atan2(b, a)) % 360
+
+
+def base_colour(image: Image.Image, roi: Roi) -> tuple[float, float]:
+    """The strongest colour in the band under a jar's box, as (strength,
+    hue), against the cast of the bottom of the picture: the camera sees
+    everything a little warm."""
+    rgb = image.convert("RGB")
+    w_px, h_px = rgb.size
+    cast = _chroma(ImageStat.Stat(rgb.crop((0, int(0.55 * h_px), w_px, int(0.9 * h_px)))).mean)
+    x, y, w, h = roi
+    left, right = int((x + w * 0.15) * w_px), int((x + w * 0.85) * w_px)
+    best = (0.0, 0.0)
+    step = 0.005
+    for k in range(int(BASE_REACH / step)):
+        top = int((y + h + k * step) * h_px)
+        if top + 3 > h_px or right <= left:
+            break
+        mean = ImageStat.Stat(rgb.crop((left, top, right, top + 3))).mean
+        a, b = _chroma(mean)
+        a, b = a - cast[0], b - cast[1]
+        strength = math.hypot(a, b) / max(1.0, sum(mean) / 3)
+        if strength > best[0]:
+            best = (strength, math.degrees(math.atan2(b, a)) % 360)
+    return best
+
+
+def misplaced(image: Image.Image, boxes: dict[int, Roi], colours: dict[int, str | None]) -> dict[int, int]:
+    """Which boxes hold another jar: box's jar -> the jar whose colour is
+    under it, when that jar's colour is not under its own box."""
+    hues = {j: h for j, c in colours.items() if (h := colour_hue(c)) is not None}
+    if not hues or len(boxes) < 2:
+        return {}
+    shows = {}
+    for jar_id, roi in boxes.items():
+        strength, hue = base_colour(image, roi)
+        shows[jar_id] = {o for o, h in hues.items() if strength >= BASE_STRONG and _hue_apart(hue, h) <= BASE_HUE}
+    found = {}
+    for other in hues:
+        if other in shows.get(other, set()):
+            continue
+        for jar_id in boxes:
+            if jar_id != other and other in shows[jar_id] and jar_id not in found:
+                found[jar_id] = other
+    return found
 
 
 def look(
@@ -179,30 +268,36 @@ def look(
     drawn: dict[int, Roi],
     reference: Image.Image | None,
     last_camera: tuple[float, float] = (0.0, 0.0),
+    colours: dict[int, str | None] | None = None,
 ) -> Look:
     """Find the jars in `image`, whose boxes `drawn` were drawn on `reference`
     (both already through `small`, `image` not). With no reference the boxes
-    are taken as they are."""
+    are taken as they are. `colours` are the jars' own, to check each box
+    holds its jar."""
     if not rise_vision.frame_is_lit(image):
         return Look(boxes=dict(drawn), unusual=DARK)
-    if reference is None or not drawn:
-        return Look(boxes=dict(drawn))
-    cur = small(image)
-    rois = list(drawn.values())
-    cam = _camera(reference, cur, rois, last_camera)
-    if cam is None:
-        return Look(boxes=dict(drawn), unusual=MOVED)
-    shift, score = (cam[0], cam[1]), cam[2]
-    boxes = {}
-    for jar_id, roi in drawn.items():
-        moved = _moved(roi, _jar(reference, cur, roi, shift))
-        if moved is not None:
-            boxes[jar_id] = moved
-    found = Look(boxes=boxes, camera=shift, score=score)
-    if score > CAMERA_OK:
-        found.unusual = MOVED
-        return found
-    found.busy = _busy(reference, cur, rois, shift)
-    if found.busy > BUSY:
-        found.unusual = BUSY_REASON
+    found = Look(boxes=dict(drawn))
+    if reference is not None and drawn:
+        cur = small(image)
+        rois = list(drawn.values())
+        cam = _camera(reference, cur, rois, last_camera)
+        if cam is None:
+            found.unusual = MOVED
+        else:
+            shift, score = (cam[0], cam[1]), cam[2]
+            boxes = {}
+            for jar_id, roi in drawn.items():
+                moved = _moved(roi, _jar(reference, cur, roi, shift))
+                if moved is not None:
+                    boxes[jar_id] = moved
+            found = Look(boxes=boxes, camera=shift, score=score)
+            if score > CAMERA_OK:
+                found.unusual = MOVED
+            else:
+                found.busy = _busy(reference, cur, rois, shift)
+                if found.busy > BUSY:
+                    found.unusual = BUSY_REASON
+    found.misplaced = misplaced(image, found.boxes, colours or {})
+    if found.misplaced:
+        found.unusual = MISPLACED
     return found
