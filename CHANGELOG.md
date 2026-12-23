@@ -7,6 +7,13 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.25.1] - 2026-12-23
+
+### Fixed
+- "Check the photos again" looks at the jars' colours too, as a new
+  photograph does, so photographs taken with jars in each other's places
+  before 1.25.0 are found "misplaced" as well.
+
 ## [1.25.0] - 2026-12-23
 
 The box knows its jars by their colour, and stops at the gap under a ribbon.

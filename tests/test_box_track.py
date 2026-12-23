@@ -290,3 +290,6 @@ class TestTheRightJarInEachBox:
         assert frame.unusual == box_track.MISPLACED and answer.json()["jars"] == []
         page = client.get("/box").text
         assert "Old Rye is where Rye DIY&#39;s box is" in page or "Old Rye is where Rye DIY's box is" in page
+        box.recheck(session)
+        session.expire_all()
+        assert latest(session).unusual == box_track.MISPLACED

@@ -287,8 +287,12 @@ def _last_camera(session: Session, before: datetime) -> tuple[float, float]:
 
 def _look(session: Session, image: Image.Image, before: datetime) -> box_track.Look:
     drawn, on = drawn_boxes(session)
-    colours = {jar.id: jar.cap_color for jar in session.scalars(select(Jar).where(Jar.id.in_(list(drawn))))}
-    return box_track.look(image, drawn, _reference(session, on), _last_camera(session, before), colours)
+    return box_track.look(image, drawn, _reference(session, on), _last_camera(session, before), _colours(session, drawn))
+
+
+def _colours(session: Session, drawn: dict) -> dict[int, str | None]:
+    """Each boxed jar's own colour, to check the right jar is in its box."""
+    return {jar.id: jar.cap_color for jar in session.scalars(select(Jar).where(Jar.id.in_(list(drawn))))}
 
 
 def _mark(frame: BoxFrame, seen: box_track.Look) -> None:
@@ -350,6 +354,7 @@ def recheck(session: Session, since: datetime | None = None) -> dict[str, int]:
 
     drawn, on = drawn_boxes(session)
     reference = _reference(session, on)
+    colours = _colours(session, drawn)
     start = since
     if start is None and on is not None:
         ref_frame = session.get(BoxFrame, on)
@@ -365,7 +370,7 @@ def recheck(session: Session, since: datetime | None = None) -> dict[str, int]:
         try:
             with Image.open(frame_file(frame)) as picture:
                 picture.load()
-                seen = box_track.look(picture, drawn, reference, camera)
+                seen = box_track.look(picture, drawn, reference, camera, colours)
                 if seen.unusual != box_track.DARK and seen.score is not None and seen.score <= box_track.CAMERA_OK:
                     camera = seen.camera
                 if frame.id not in labelled:
