@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "ndef.h"
+#include "bus.h"
 #include "ota.h"
 #include "out.h"
 #include "pins.h"
@@ -53,6 +54,7 @@ uint32_t rounds = 0, reinits = 0, stalls = 0, tx_off = 0;
 uint32_t st_polls = 0, st_found = 0, st_timeouts = 0, st_bad = 0, st_sendfail = 0, st_lost = 0;
 int last_tx = -1;  // TxControl as last read with the field on, -1 not yet
 pn532::ReaderWatch watch;
+pn532::PowerCut power;  // row A11; does nothing on a board with no switch
 pn532::PresenceSet presence;
 pn532::Tag round_tags[pn532::PresenceSet::SLOTS];  // what this round has found so far
 int round_n = 0;
@@ -76,16 +78,28 @@ void say_state(const char* state, const char* extra = "") {
 // How the reader has been: what Zakvaska logs, so the next time it goes
 // deaf the notebook can say when, after how long, and what was tried.
 void say_health(const char* state) {
-    char extra[200];
+    // With the reader lost, how the bus stands now: what the last send came
+    // back with, the two lines, whether the reader's address answers at
+    // all, and whether the tap tag beside it on the same wires does. A dead
+    // reader on a live bus and a dead bus are told apart by these.
+    char bus_now[96] = "";
+#if !PN532_UART
+    if (!ready && stage == Stage::Idle)
+        snprintf(bus_now, sizeof bus_now, ",\"err\":%d,\"sda\":%d,\"scl\":%d,\"probe\":%d,\"tap\":%d",
+                 pn532link::last_error, digitalRead(PIN_I2C_SDA), digitalRead(PIN_I2C_SCL),
+                 bus::probe(pn532::I2C_ADDRESS), bus::tap_answering());
+#endif
+    char extra[360];
     const int n = snprintf(
         extra, sizeof extra,
         ",\"up_s\":%lu,\"rounds\":%lu,\"polls\":%lu,\"found\":%lu,\"reinits\":%lu,\"nudges\":%lu,\"cures\":%lu,"
         "\"stalls\":%lu,\"lost\":%lu,\"timeouts\":%lu,\"bad\":%lu,\"sendfail\":%lu,\"tx\":%d,\"tx_off\":%lu,"
-        "\"heap\":%lu,\"rr\":%d",
+        "\"heap\":%lu,\"rr\":%d,\"cuts\":%lu%s",
         (unsigned long)(millis() / 1000), (unsigned long)rounds, (unsigned long)st_polls, (unsigned long)st_found,
         (unsigned long)reinits, (unsigned long)watch.nudges, (unsigned long)watch.cures, (unsigned long)stalls,
         (unsigned long)st_lost, (unsigned long)st_timeouts, (unsigned long)st_bad, (unsigned long)st_sendfail, last_tx,
-        (unsigned long)tx_off, (unsigned long)ESP.getFreeHeap(), (int)esp_reset_reason());
+        (unsigned long)tx_off, (unsigned long)ESP.getFreeHeap(), (int)esp_reset_reason(), (unsigned long)power.cuts,
+        bus_now);
     if (n > 0 && n < (int)sizeof extra) say_state(state, extra);
     else say_state(state);
 }
@@ -163,10 +177,10 @@ void lost(uint32_t now) {
     st_lost++;
     // Said with how the bus stood as it was lost: what the last send came
     // back with, and whether either line is held low.
-    char bus[64] = "";
+    char bus[96] = "";
 #if !PN532_UART
-    snprintf(bus, sizeof bus, ",\"err\":%d,\"sda\":%d,\"scl\":%d,\"step\":%d", pn532link::last_error,
-             digitalRead(PIN_I2C_SDA), digitalRead(PIN_I2C_SCL), (int)step);
+    snprintf(bus, sizeof bus, ",\"err\":%d,\"sda\":%d,\"scl\":%d,\"step\":%d,\"tap\":%d", pn532link::last_error,
+             digitalRead(PIN_I2C_SDA), digitalRead(PIN_I2C_SCL), (int)step, bus::tap_answering());
 #endif
     if (ready || !said_absent) say_state("absent", bus);
     ready = false;
@@ -175,6 +189,14 @@ void lost(uint32_t now) {
     step = Step::Firmware;
     next_at = now + NFC_RETRY_MS;
     pn532link::reset();  // the link started over, not only the reader woken
+#ifdef PIN_PN532_POWER
+    // Row A11: its supply is cut, every time it is lost. The one thing that
+    // has ever brought back a reader that stopped answering. Not in the
+    // middle of a sticker (there is none: the reader is lost).
+    const uint32_t back_at = power.begin(now);
+    digitalWrite(PIN_PN532_POWER, LOW);
+    if ((int32_t)(next_at - back_at) < 0) next_at = back_at;
+#endif
     // The reader answered earlier and has not since, whatever the link was
     // told: restart the node, once. A reader that was never there (or is
     // still hung after the restart) never answered this boot, so this does
@@ -407,6 +429,10 @@ void say_again(uint32_t now) {
 }  // namespace
 
 void begin() {
+#ifdef PIN_PN532_POWER
+    pinMode(PIN_PN532_POWER, OUTPUT);
+    digitalWrite(PIN_PN532_POWER, HIGH);  // on, and it stays on unless the reader is lost
+#endif
     pn532link::begin();  // on I2C the bus itself is started by src/bus.cpp
     next_at = millis() + 500;  // the reader needs a moment after power-up
 }
@@ -433,6 +459,12 @@ void sticker(const hostline::Sticker& s) {
 void loop(uint32_t now) {
     uint8_t buf[40];
     if (restart_at && (int32_t)(now - restart_at) >= 0) ESP.restart();
+#ifdef PIN_PN532_POWER
+    if (power.restored(now)) {
+        digitalWrite(PIN_PN532_POWER, HIGH);
+        pn532link::reset();  // the lines sagged with its supply: started over
+    }
+#endif
     say_again(now);
     // Row A8: ready, yet no round has finished for a long while. Whatever
     // it is waiting on is not coming: set up again.

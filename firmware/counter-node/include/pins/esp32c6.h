@@ -9,7 +9,7 @@
 //   D2 (A2)      D2 / D3           2 / 21         free
 //   I2C          SDA D4 / SCL D5   22 / 23        ST25DV64 tap tag (0x53, 0x57), alone on the bus
 //   UART         TX D6 / RX D7     16 / 17        Grove NFC (PN532) in its factory UART (HSU) mode
-//   D8 (A8)      D8 / D9           19 / 20        free
+//   D8 (A8)      D8 / D9           19 / 20        the reader's supply switch on yellow (D8), if fitted; high is on
 //   D9 (A9)      D9 / D10          20 / 18        free
 //
 // The PN532 is on UART1 at 115200 (the rate Seeed's PN532_HSU uses). It
@@ -34,6 +34,10 @@
 #endif
 #define PIN_PN532_TX 16       // D6: XIAO TX -> PN532 RX
 #define PIN_PN532_RX 17       // D7: PN532 TX -> XIAO RX
+// A switch on the reader's supply, if one is fitted: high is on. Grove port
+// D8's yellow wire. With nothing on the port the pin is driven and nothing
+// happens (docs/feed-flow.md, row A11).
+#define PIN_PN532_POWER 19    // D8
 #define PIN_BOOT 9
 #define PIN_LED_STICK 0       // D0, Grove port D0
 #define PIN_LED_RING 1        // D1, Grove port D1: Grove - RGB LED Ring (24-WS2813 Mini)

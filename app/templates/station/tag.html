@@ -13,6 +13,9 @@
   {% if on_reader is none %}
   <p class="card">There is no tag on the reader. Hold one to it and this page will show it.
     <span class="muted" data-tag-status></span></p>
+  {% if request.query_params.get("tag") in tag_errors %}
+  <p class="notice notice-error card" role="alert">{{ tag_errors[request.query_params.get("tag")] }}</p>
+  {% endif %}
   {% else %}
   <p class="card">Tag <code>{{ on_reader.uid }}</code>
     {%- if on_reader.jar_name %} is <strong>{{ on_reader.jar_name }}</strong>'s. Choosing below moves it.

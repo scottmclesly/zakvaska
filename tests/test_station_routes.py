@@ -808,8 +808,14 @@ class TestGivingAJarItsTag:
         # and the reader, which was holding "a tag nobody owns", knows at once
         assert client.get("/api/station/state").json()["tag"]["jar"] == "Old Rye"
 
-    def test_without_a_tag_on_the_reader_there_is_nothing_to_give(self, client, jar):
-        assert client.post(f"/jars/{jar.id}/station/tag").status_code == 409
+    def test_without_a_tag_on_the_reader_there_is_nothing_to_give(self, client, session, jar):
+        """Not a bare error page: back to the button, with the reason."""
+        answer = client.post(f"/jars/{jar.id}/station/tag", follow_redirects=False)
+        assert answer.status_code == 303
+        assert answer.headers["location"] == f"/jars/{jar.id}/station?tag=none#tag-error"
+        assert "No tag was on the reader" in client.get(f"/jars/{jar.id}/station?tag=none").text
+        session.expire_all()
+        assert session.get(Jar, jar.id).nfc_uid is None
 
     def test_a_tag_marks_one_jar_so_it_moves(self, client, session, jar):
         other = jar_service.create_jar(session, name="Rye DIY", origin=JarOrigin.HOMEMADE)
@@ -1323,7 +1329,8 @@ class TestAssigningTags:
     def test_with_no_tag_on_the_reader_there_is_nothing_to_give(self, client, jar, pantry):
         assert "no tag on the reader" in client.get("/station/tag").text
         answer = client.post("/station/tag", data={"kind": "jar", "target": jar.id})
-        assert answer.status_code == 409
+        # back on the page, with why: never a bare error
+        assert answer.status_code == 200 and "No tag was on the reader" in answer.text
 
     def test_a_jar_and_an_ingredient_can_be_on_the_reader_together(self, client, session, jar, pantry):
         jar.nfc_uid = TAG

@@ -7,6 +7,39 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.25.2] - 2026-12-23
+
+A tag reader that stops answering is said everywhere, and no tag button is
+left waiting without a reason (counter node firmware 0.6.6).
+
+### Fixed
+- "Give this tag to ..." no longer sits greyed under a spinning cursor. The
+  button waits for a tag on the reader; with the reader not answering none
+  could come, and the busy cursor made it look like the app hanging. A
+  button that is waiting now shows a plain not-allowed cursor, the line
+  beside it says in red that the reader is not answering and what to do,
+  and pressing a tag button with no tag there comes back to the same page
+  with the reason, never an error page.
+- A tag removed from a jar can be put back without the reader: "Put back
+  the tag it had". Removing a tag to give it again while the reader was down
+  left no way back.
+- The home page and the feeding station say at the top when the counter's
+  tag reader is not answering, and a jar on the scale is told that, not "No
+  tag was read".
+- A tag form that gets no answer in ten seconds gives its buttons back and
+  says so; a page that has lost touch with Zakvaska says so and stops
+  offering the tag it last saw.
+- The log writes an unanswering reader once an hour, not once a minute.
+
+### Changed
+- Counter node firmware 0.6.6: each report of a reader that is not
+  answering says how the bus stands (whether the reader's address answers,
+  and whether the tap tag on the same wires does), so a dead reader and a
+  dead cable can be told apart from the log. The node can cut the reader's
+  power itself when it is lost, on a board with a switch on the reader's
+  supply (the C6: Grove port D8). Without that switch a reader that has
+  stopped answering still needs the node unplugged: no software resets it.
+
 ## [1.25.1] - 2026-12-23
 
 ### Fixed

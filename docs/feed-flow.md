@@ -8,7 +8,7 @@ the feed), `app/services/jar_ident.py` (which tag is on the reader),
 the contract between them. The table at the end is the whole of it: **code
 that does something the table does not say is wrong, and so is a table row
 no test walks.** `tests/test_feed_flow.py` has one test per row, named by
-the row's number; the node's rows are in
+the row's number (C15 and table T are in `tests/test_tag_reader_down.py`); the node's rows are in
 `firmware/counter-node/test/test_native/test_reader_watch.h`.
 
 ## Who knows what
@@ -54,12 +54,20 @@ the row's number; the node's rows are in
 | A8 | POLLING | rounds stop | no round finished for 30 s | SETUP | counted as `stalled` |
 | A9 | LOST | 10 s pass | always | SETUP | the I2C controller is started over first |
 | A10 | LOST | still lost | the reader answered earlier this boot and 3 tries in a row have failed; no update or sticker under way | LOST | `nfc restarting`, then the node restarts, once a boot |
+| A11 | POLLING or SETUP | reader lost (A2, A7) | every time, on a board with a switch on the reader's supply (`PIN_PN532_POWER`; the C6: GPIO 19, Grove port D8, high is on) | LOST, supply off | the supply is cut for 2.0 s and the reader is not spoken to until 0.5 s after it is back (`pn532::PowerCut`); counted as `cuts`. With no switch fitted the pin moves and nothing else does |
+| A12 | LOST | a minute passes | always, over Wi-Fi | LOST | `nfc absent` again, with how the bus stands now: the last send's error, both lines, whether the reader's address answers (`probe`: 0 yes) and how many of the tap tag's two addresses do (`tap`). `tap` 2 with `probe` not 0 is a dead reader on a live bus; `tap` 0 is the bus or the cable |
 
 Never in any state: the reader is not put to sleep on a timer (0.6.2 and
 0.6.3 did; the reader stopped answering 13 minutes after the first one),
 nor set up again on one (0.6.4 did, every minute; see A5). A reader that
 froze holding SCL low (`bus err 4 sda 1 scl 0`) is not cured by A9 or A10:
 the node's restart leaves its power on. Only cutting the power clears it.
+Nor is a reader that simply stops acknowledging its address with both lines
+free (`bus err 4 sda 1 scl 1`, 2026-12-22: lost at 21:45, answered for three
+rounds after the first restart, then never again through 6,000 tries in
+eighteen hours). A11 is that cut, done by the node, and needs the switch;
+without one a person unplugs the node, and every page that waits for a tag
+says so (C15, T1, T2).
 
 ### B. The node's link to the scale (`main.cpp`)
 
@@ -90,9 +98,26 @@ the node's restart leaves its power on. Only cutting the power clears it.
 | C12 | ARMED | a feed is started by hand | the picker | feed | the arming is spent |
 | C13 | IDLE or ARMED | double tap | any | same | nothing: a double tap only ever answers a card |
 | C14 | IDLE | weight at rest, no tag | 100 g or more at rest for 4 s, no jar armed, once per putting-down | ASK, or IDLE | exactly one fed jar weighs this (within 10 g of its empty weight plus its last feed on the scale, no other jar within 25 g): its feed starts at ASK, written `identified_by: weight`. Otherwise: "No tag was read for what is on the scale. Pick the jar." until it is lifted off. A cancelled feed does not come back until the jar has been lifted |
+| C15 | IDLE | weight at rest, no tag, reader not answering | as C14's "otherwise", and the node's last word on its reader is `absent` | IDLE | "The tag reader is not answering, so no tag will read. Pick the jar by hand. To bring the reader back, unplug the counter node for five seconds and plug it back in." A jar that weighs like no other still starts by weight (C14) |
 
 A feed that was cancelled or saved leaves the tag on the reader spent: it
 has to be lost and read again (the jar lifted off and put back) to arm.
+
+### T. Giving, removing and putting back a jar's tag (`routes/station.give_tag`, `jar_ident`)
+
+No request about a tag ends in silence, a bare error page, or a button
+greyed for good. `tests/test_tag_reader_down.py`.
+
+| # | State | Event | Exact criteria | Next state | What the baker sees |
+| --- | --- | --- | --- | --- | --- |
+| T1 | any page | the node says `nfc absent` | a counter node heard from in the last minute whose last word on its reader is `absent` | reader down | home: "The counter's tag reader is not answering" at the top; the picker: the same, and "pick the jar by hand"; a jar's tag section: the line under "Tag" in red; any tag it held is forgotten. Cleared by `nfc ready` or a tag read |
+| T2 | tag section | "Give this tag to ..." reaches the server | no tag on the reader as the request arrives | same | back on the same page with why, above the button: the reader is not answering (`?tag=down`), or it is and nothing was held to it (`?tag=none`). Nothing changes. Never an error page |
+| T3 | tag section | "Give this tag to ..." | a tag was read, last heard of more than 12 s ago (`TAG_STALE_S`) | same | as T2 `none`: a tag nobody has heard of lately is not given |
+| T4 | tag section | "Give this tag to ..." | a tag on the reader | jar has that tag | the tag leaves whatever jar or supply had it; the reader's own line follows at once |
+| T5 | tag section | "Remove the tag" | the jar has a tag | jar has none; the tag is remembered | "Put back the tag it had (uid)" appears. With the reader down the section says a removed tag can be put back but no other can be given |
+| T6 | tag section | "Put back the tag it had" | the remembered tag is nobody's now | jar has it again | needs no reader. If the tag has since been given to something else (`?tag=taken`) or there is none (`?tag=gone`), the page says so and nothing changes |
+| T7 | tag section | a button is pressed and no answer comes | 10 s (`data-answer-within`) | same | the buttons come back and "Zakvaska did not answer, so nothing may have changed. Reload the page and try again." A button waiting for a tag shows a not-allowed cursor, never a busy one: busy is only while its own form is being sent |
+| T8 | any page with a tag button | the page's stream stops | no picture from the app for 8 s (it sends one at least every 2 s) | lost touch | "This page has lost touch with Zakvaska ..."; the button is greyed and the tag last shown is no longer offered. Comes back by itself with the stream |
 
 ### D. The feed (`station.Session`)
 

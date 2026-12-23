@@ -69,7 +69,7 @@ void event(const char* line) {
 }
 
 void eventf(const char* format, ...) {
-    char line[256];
+    char line[448];
     va_list args;
     va_start(args, format);
     const int n = vsnprintf(line, sizeof line, format, args);

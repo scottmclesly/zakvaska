@@ -57,6 +57,24 @@ if ("serviceWorker" in navigator) {
       return;
     }
     form.setAttribute(SENDING, "");
+    // A form that says how long its answer may take (data-answer-within,
+    // seconds) is not left greyed for ever if none comes: the buttons come
+    // back and the page says so. The tag forms carry it.
+    var within = parseFloat(form.getAttribute("data-answer-within") || "");
+    if (within > 0) {
+      setTimeout(function () {
+        if (!form.hasAttribute(SENDING) || !document.body.contains(form)) return;
+        release(form);
+        var late = form.parentNode.querySelector(".form-late");
+        if (!late) {
+          late = document.createElement("p");
+          late.className = "form-late";
+          late.setAttribute("role", "alert");
+          form.parentNode.appendChild(late);
+        }
+        late.textContent = "Zakvaska did not answer, so nothing may have changed. Reload the page and try again.";
+      }, within * 1000);
+    }
     setTimeout(function () {
       if (!form.hasAttribute(SENDING)) return;
       buttons(form).forEach(function (button) {

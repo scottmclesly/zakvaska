@@ -1,0 +1,42 @@
+{#- A jar's NFC tag: what it has, giving it the one on the reader, taking it
+    away, and putting back the one last taken. Included by the jar's edit
+    page (`back` = "edit") and its station settings. The tag is read by the
+    server from what the reader last said (routes/station.give_tag), so
+    there is nothing here to type. station.js fills in the line, wakes the
+    button, and says so when the reader is not answering or the page has
+    lost touch: the button is never left waiting without a reason beside it. -#}
+{%- set put_back = tag_put_back(jar) %}
+{%- set said = request.query_params.get("tag") %}
+<p>A jar with an NFC tag on it says which jar it is when it goes on the counter.
+  {% if jar.nfc_uid %}
+  This jar's tag is <code>{{ jar.nfc_uid }}</code>.
+  {% else %}
+  <strong>This jar has no tag yet.</strong>
+  {% endif %}</p>
+{% if said in tag_errors %}
+<p class="notice notice-error card" role="alert" id="tag-error">{{ tag_errors[said] }}</p>
+{% endif %}
+<p class="muted" data-tag-text data-jar="{{ jar.id }}" data-jar-name="{{ jar.name }}" role="status">Hold the jar's tag to the reader.</p>
+<div class="row-actions">
+  <form method="post" action="/jars/{{ jar.id }}/station/tag" data-answer-within="10">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+    <button class="btn" type="submit" data-tag-button disabled>Give this tag to {{ jar.name }}</button>
+  </form>
+  {% if jar.nfc_uid %}
+  <form method="post" action="/jars/{{ jar.id }}/station/tag" data-answer-within="10">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+    <input type="hidden" name="remove" value="on">
+    <button class="btn btn-secondary" type="submit">Remove the tag</button>
+  </form>
+  {% elif put_back %}
+  <form method="post" action="/jars/{{ jar.id }}/station/tag" data-answer-within="10">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+    <input type="hidden" name="restore" value="on">
+    <button class="btn btn-secondary" type="submit">Put back the tag it had ({{ put_back }})</button>
+  </form>
+  {% endif %}
+</div>
+{% if jar.nfc_uid %}
+<p class="small muted" data-reader-down hidden>The reader is not answering: a tag removed now can be put back
+  from this page, but no other tag can be given until the reader is.</p>
+{% endif %}

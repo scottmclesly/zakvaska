@@ -32,4 +32,11 @@ bool recover();  // true if the bus was held and an attempt was made
 // lines high, which recover() does not touch. Clocks and a STOP go out too.
 void reset();
 void loop(uint32_t now_ms);
+// How many of the tap tag's two addresses answered when last asked (each
+// reset() asks), or -1 on a board with no tap tag. With the reader lost
+// this is what tells a dead bus (0) from a dead reader (2).
+int tap_answering();
+// One address asked whether it is there: what Wire said (0 it answered,
+// 2 or 4 it did not, 5 the bus timed out).
+int probe(uint8_t address);
 }  // namespace bus

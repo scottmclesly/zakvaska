@@ -141,7 +141,7 @@ class TestItsTag:
 
     def test_nothing_on_the_reader(self, client, pantry):
         answer = client.post(f"/supplies/{pantry['Salt'].id}/tag", data={"action": "give"})
-        assert answer.status_code == 400 and "no tag on the reader" in answer.text
+        assert answer.status_code == 400 and "No tag was on the reader" in answer.text
 
     def test_a_free_fob_is_given_at_once(self, client, session, pantry):
         self.tap(client, FOB)

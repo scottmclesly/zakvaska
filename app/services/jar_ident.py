@@ -230,10 +230,45 @@ def assign_ingredient(session: Session, ingredient: Ingredient, uid: str) -> str
     return was if was != ingredient.name else None
 
 
+def _removed_key(jar: Jar) -> str:
+    return f"jar_tag_removed_{jar.id}"
+
+
 def unassign(session: Session, owner: Jar | Ingredient) -> None:
+    """Take the tag off `owner`. A jar's is remembered, so it can be put
+    back without the reader (`restore`): on 2026-12-23 a tag was removed
+    to give it again while the reader was not answering, and there was no
+    way back until the reader was."""
+    from app.services import settings_store
+
+    if isinstance(owner, Jar) and owner.nfc_uid:
+        settings_store.set_setting(session, _removed_key(owner), owner.nfc_uid)
     owner.nfc_uid = None
     session.flush()
     reader.relabel(session)
+
+
+def removed_tag(session: Session, jar: Jar) -> str | None:
+    """The tag last taken off `jar`, if the jar has none now and nothing
+    else has been given that tag since."""
+    from app.services import settings_store
+
+    if jar.nfc_uid or jar.id is None:
+        return None
+    uid = clean_uid(settings_store.get_setting(session, _removed_key(jar)))
+    if uid is None or _look_up(session, uid).kind is not None:
+        return None
+    return uid
+
+
+def restore(session: Session, jar: Jar) -> bool:
+    """Put back the tag last taken off `jar`. False, and nothing changed, if
+    there is none or something else has it now."""
+    uid = removed_tag(session, jar)
+    if uid is None:
+        return False
+    assign(session, jar, uid)
+    return True
 
 
 class JarIdentifier(Protocol):

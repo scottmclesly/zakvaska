@@ -60,6 +60,17 @@ def _clean_data(_schema):
 
 
 @pytest.fixture(autouse=True)
+def _no_node_left_over():
+    """No test inherits another's nodes: a reader one test left "absent"
+    would have every later page saying the reader is not answering."""
+    yield
+    from app.services import jar_ident, node_lines
+
+    node_lines.registry.reset()
+    jar_ident.reader.reset()
+
+
+@pytest.fixture(autouse=True)
 def _no_mdns_tools(monkeypatch):
     """No test starts dns-sd or avahi: the advert is a stand-in everywhere."""
     from app import lan

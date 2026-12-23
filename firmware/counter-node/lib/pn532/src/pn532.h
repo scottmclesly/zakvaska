@@ -185,6 +185,32 @@ class ReaderWatch {
     bool clear_ = true, placed_ = false, nudge_open_ = false;
 };
 
+// The reader's supply cut and put back (docs/feed-flow.md, row A11). A PN532
+// that has stopped answering its bus is reset by nothing but its power: on
+// 2026-12-22 it was lost, the node restarted for it twice, and it was still
+// lost eighteen hours and six thousand tries later. A board that has a
+// switch on the reader's supply (PIN_PN532_POWER) cuts it each time the
+// reader is lost, before the next try. Only the timing is here.
+class PowerCut {
+  public:
+    static constexpr uint32_t OFF_MS = 2000;    // off this long: the board's capacitors drain
+    static constexpr uint32_t SETTLE_MS = 500;  // and on this long before it is spoken to
+
+    // The reader is lost: the supply goes off now. Returns the earliest
+    // moment it may be tried again.
+    uint32_t begin(uint32_t now_ms);
+    // Whether the supply should be on at `now_ms`.
+    bool on(uint32_t now_ms);
+    // True once, as the supply comes back: the link is started over then.
+    bool restored(uint32_t now_ms);
+
+    uint32_t cuts = 0;
+
+  private:
+    uint32_t off_at_ = 0;
+    bool off_ = false, came_back_ = false;
+};
+
 // Makes one event of a tag arriving and one of it leaving, out of a reader
 // that is asked several times a second and sometimes misses.
 class Presence {

@@ -461,6 +461,7 @@ def give_tag(
     jar_id: int,
     remove: Annotated[str | None, Form()] = None,
     back: Annotated[str | None, Form()] = None,
+    restore: Annotated[str | None, Form()] = None,
 ):
     """Give the tag on the reader to this jar, or take this jar's tag away.
 
@@ -474,12 +475,26 @@ def give_tag(
         jar_ident.unassign(ctx.session, jar)
         ctx.session.commit()
         return _see_other(after)
+    if f.checkbox(restore):
+        # The tag it had, put back without the reader.
+        if not jar_ident.restore(ctx.session, jar):
+            had = settings_store.get_setting(ctx.session, f"jar_tag_removed_{jar.id}")
+            return _see_other(f"{after}?tag={'taken' if had and not jar.nfc_uid else 'gone'}#tag-error")
+        ctx.session.commit()
+        return _see_other(after)
     on_reader = jar_ident.reader.current()
     if on_reader is None:
-        raise HTTPException(status_code=409, detail="There is no tag on the reader.")
+        # Never a bare error page: back to the button, with why.
+        return _see_other(f"{after}?tag={_no_tag_reason()}#tag-error")
     jar_ident.assign(ctx.session, jar, on_reader.uid)
     ctx.session.commit()
     return _see_other(after)
+
+
+def _no_tag_reason() -> str:
+    """Why there is no tag to give: the reader is not answering (`down`), or
+    it is and nothing is held to it (`none`). Keys of `words.TAG_ERRORS`."""
+    return "down" if node_lines.registry.reader_down() else "none"
 
 
 # --- tags that mark nothing yet, and the ingredient list ---------------------------
@@ -513,7 +528,7 @@ def give_new_tag(
     read here, from what the reader last said, not sent by the page."""
     on_reader = jar_ident.reader.current()
     if on_reader is None:
-        raise HTTPException(status_code=409, detail="There is no tag on the reader.")
+        return _see_other(f"/station/tag?tag={_no_tag_reason()}")
     if kind == jar_ident.JAR:
         jar_ident.assign(ctx.session, _load(ctx, target), on_reader.uid)
     elif kind == jar_ident.INGREDIENT:

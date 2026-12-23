@@ -4,6 +4,13 @@
 {% block page_class %}page--wide{% endblock %}
 
 {% block content %}
+{#- The counter's tag reader has stopped answering: said here, where it is
+    seen before the next feed, not found out at the scale. -#}
+{% if reader_down() %}
+<p class="notice notice-error card" role="alert" id="reader-down"><strong>The counter's tag reader is not answering,</strong>
+  so no jar's tag will read. Unplug the counter node for five seconds and plug it back in.
+  Until then, pick the jar by hand at the <a href="/station">feeding station</a>.</p>
+{% endif %}
 {% if cards %}
 {#- Three things, in the order they are wanted: what needs doing now, the
     jars themselves, and the next two days. Side by side on a wide screen —

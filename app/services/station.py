@@ -1946,6 +1946,12 @@ def waiting(hub: Hub | None = None) -> dict[str, Any] | None:
         if hub.live().reading is not None:
             return None
         reason, name = "asleep", armed[1].jar_name
+    if reason == "no_tag":
+        # C15: nothing was read because nothing can be: say that, not "no tag".
+        from app.services import node_lines
+
+        if node_lines.registry.reader_down():
+            reason = "reader_down"
     return {"reason": reason, "jar": name,
             "text": words.WAITING[reason].format(jar=name or "The jar")}
 

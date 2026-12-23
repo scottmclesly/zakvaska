@@ -180,4 +180,18 @@ WAITING: dict[str, str] = {
     "no_empty": "{jar} has never been weighed empty, so its tag cannot start a feed. Pick it below.",
     "not_fed": "{jar} is not a jar that is being fed.",
     "no_tag": "No tag was read for what is on the scale. Pick the jar.",
+    "reader_down": "The tag reader is not answering, so no tag will read. Pick the jar by hand. "
+                   "To bring the reader back, unplug the counter node for five seconds and plug it back in.",
+}
+
+#: Why a tag could not be given, said on the page the button was on
+#: (`?tag=<key>`). No tag request ends in silence or a bare error page.
+TAG_ERRORS: dict[str, str] = {
+    "none": "No tag was on the reader when the button was pressed, so nothing changed. "
+            "Hold the tag flat against the reader until this page says it is there, then press again.",
+    "down": "The tag reader is not answering, so no tag can be given and nothing changed. "
+            "Unplug the counter node for five seconds, plug it back in, and try again.",
+    "taken": "That tag has been given to something else since it was taken off this jar, so it was "
+             "not put back. Hold the tag to the reader and give it from there.",
+    "gone": "There is no removed tag to put back for this jar.",
 }

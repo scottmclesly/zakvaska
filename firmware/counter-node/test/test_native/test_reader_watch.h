@@ -1,6 +1,6 @@
-// The reader's watch: docs/feed-flow.md, table A, rows A5 and A6. One test
-// a row. The rows that need the chip itself (A1 to A4, A7 to A10) are the
-// state machine in src/nfc.cpp, walked on the real reader.
+// The reader's watch: docs/feed-flow.md, table A, rows A5, A6 and A11. One
+// test a row. The rows that need the chip itself (A1 to A4, A7 to A10) are
+// the state machine in src/nfc.cpp, walked on the real reader.
 #pragma once
 
 #include <unity.h>
@@ -9,6 +9,7 @@
 
 namespace reader_watch_tests {
 
+using pn532::PowerCut;
 using pn532::ReaderWatch;
 
 // A5: never on a timer. 0.6.4 set the reader up again once a minute, and
@@ -95,6 +96,45 @@ inline void test_A6_a_late_tag_is_not_a_cure() {
     TEST_ASSERT_EQUAL_UINT32(0, w.cures);
 }
 
+// A11: a lost reader's supply is cut for two seconds and it is not spoken
+// to until half a second after it is back.
+inline void test_A11_a_lost_reader_has_its_supply_cut() {
+    PowerCut power;
+    TEST_ASSERT_TRUE(power.on(1000));
+    TEST_ASSERT_FALSE(power.restored(1000));  // nothing was cut: nothing came back
+    const uint32_t again = power.begin(10000);
+    TEST_ASSERT_EQUAL_UINT32(10000 + PowerCut::OFF_MS + PowerCut::SETTLE_MS, again);
+    TEST_ASSERT_EQUAL_UINT32(1, power.cuts);
+    TEST_ASSERT_FALSE(power.on(10000));
+    TEST_ASSERT_FALSE(power.on(10000 + PowerCut::OFF_MS - 1));
+    TEST_ASSERT_FALSE(power.restored(10000 + PowerCut::OFF_MS - 1));
+    TEST_ASSERT_TRUE(power.restored(10000 + PowerCut::OFF_MS));  // back on: said once
+    TEST_ASSERT_FALSE(power.restored(10000 + PowerCut::OFF_MS + 1));
+    TEST_ASSERT_TRUE(power.on(10000 + PowerCut::OFF_MS + 1));
+}
+
+// A11: lost again while the supply is still off is the same cut, not a
+// longer one; lost again later is another.
+inline void test_A11_one_cut_at_a_time() {
+    PowerCut power;
+    const uint32_t first = power.begin(5000);
+    TEST_ASSERT_EQUAL_UINT32(first, power.begin(5500));
+    TEST_ASSERT_EQUAL_UINT32(1, power.cuts);
+    TEST_ASSERT_TRUE(power.restored(5000 + PowerCut::OFF_MS));
+    power.begin(20000);
+    TEST_ASSERT_EQUAL_UINT32(2, power.cuts);
+    TEST_ASSERT_FALSE(power.on(20001));
+}
+
+// A11: the clock wrapping (every 49 days) does not leave the supply off.
+inline void test_A11_the_clock_wrapping_does_not_leave_it_off() {
+    PowerCut power;
+    const uint32_t near_wrap = 0xFFFFFF00u;
+    power.begin(near_wrap);
+    TEST_ASSERT_FALSE(power.on(near_wrap + 100));
+    TEST_ASSERT_TRUE(power.on(near_wrap + PowerCut::OFF_MS));  // past zero
+}
+
 inline void run_all() {
     RUN_TEST(test_A5_not_set_up_again_on_a_timer);
     RUN_TEST(test_A5_not_while_a_tag_is_on_it);
@@ -103,6 +143,9 @@ inline void run_all() {
     RUN_TEST(test_A6_a_light_weight_is_not_a_jar);
     RUN_TEST(test_A6_a_tag_read_after_the_nudge_is_a_cure);
     RUN_TEST(test_A6_a_late_tag_is_not_a_cure);
+    RUN_TEST(test_A11_a_lost_reader_has_its_supply_cut);
+    RUN_TEST(test_A11_one_cut_at_a_time);
+    RUN_TEST(test_A11_the_clock_wrapping_does_not_leave_it_off);
 }
 
 }  // namespace reader_watch_tests

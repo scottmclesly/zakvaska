@@ -313,6 +313,11 @@
   var payloadTags = [];
   var readerDown = false;
   var DOWN = "The reader is not answering, so no tag will read. Unplug the counter node for five seconds and plug it back in.";
+  // No picture has come from Zakvaska for a while (the stream sends one at
+  // least every two seconds): what this page shows is old, and a button
+  // that waits on it would wait for ever.
+  var lostTouch = false;
+  var LOST = "This page has lost touch with Zakvaska, so it cannot see the reader. Check the app is running and reload the page.";
   function drawTag(tag) {
     document.querySelectorAll(".st-jar-card[data-jar]").forEach(function (card) {
       if (tag && String(tag.jar_id) === card.dataset.jar) card.dataset.here = "1";
@@ -323,10 +328,11 @@
     });
     // The ingredients page: a tag to give, and which row already has it.
     document.querySelectorAll("[data-give-tag]").forEach(function (button) {
-      if (!button.form || !button.form.hasAttribute("data-sending")) button.disabled = !tag;
+      if (!button.form || !button.form.hasAttribute("data-sending")) button.disabled = lostTouch || !tag;
     });
     document.querySelectorAll("[data-tag-status]").forEach(function (el) {
-      if (!tag) el.textContent = readerDown ? DOWN : "";
+      if (lostTouch) el.textContent = LOST;
+      else if (!tag) el.textContent = readerDown ? DOWN : "";
       else if (tag.kind === "jar") el.textContent = "On the reader: " + tag.jar + "'s tag.";
       else if (tag.kind === "ingredient") el.textContent = "On the reader: the " + tag.ingredient + " tag.";
       else el.textContent = "On the reader: a tag that marks nothing yet.";
@@ -371,12 +377,19 @@
     document.querySelectorAll("[data-tag-text]").forEach(function (el) {
       var mine = tag && String(tag.jar_id) === el.dataset.jar;
       var button = document.querySelector("[data-tag-button]");
-      if (!tag) el.textContent = readerDown ? DOWN : "Hold the jar's tag to the reader.";
+      el.dataset.trouble = lostTouch || (!tag && readerDown) ? "1" : "0";
+      if (lostTouch) el.textContent = LOST;
+      else if (!tag) el.textContent = readerDown ? DOWN : "Hold the jar's tag to the reader.";
       else if (mine) el.textContent = "This jar's tag is on the reader.";
       else if (tag.jar) el.textContent = "The tag on the reader is " + tag.jar + "'s. Giving it to " + el.dataset.jarName + " takes it from " + tag.jar + ".";
       else if (tag.ingredient) el.textContent = "The tag on the reader is the " + tag.ingredient + " tag. Giving it to " + el.dataset.jarName + " takes it off " + tag.ingredient + ".";
       else el.textContent = "A new tag is on the reader: " + tag.uid;
-      if (button && (!button.form || !button.form.hasAttribute("data-sending"))) button.disabled = !tag || mine;
+      if (button && (!button.form || !button.form.hasAttribute("data-sending"))) button.disabled = lostTouch || !tag || mine;
+    });
+    document.querySelectorAll("[data-reader-down]").forEach(function (el) { el.hidden = !readerDown; });
+    document.querySelectorAll("[data-reader-note]").forEach(function (el) {
+      el.hidden = !(lostTouch || readerDown);
+      el.textContent = lostTouch ? LOST : readerDown ? DOWN + " Until then, pick the jar by hand." : "";
     });
   }
 
@@ -659,7 +672,24 @@
     // The server ends each stream after a minute and the browser reconnects
     // by itself, so nothing here handles that.
     var source = new EventSource("/station/stream");
-    source.onmessage = function (event) { draw(JSON.parse(event.data)); };
+    var heardAt = Date.now(), lastTag = null;
+    source.onmessage = function (event) {
+      heardAt = Date.now();
+      lostTouch = false;
+      var payload = JSON.parse(event.data);
+      lastTag = payload.tag || null;
+      draw(payload);
+    };
+    // Eight seconds with nothing (four keep-alives missed, a reconnect
+    // tried a dozen times): say so, and stop offering the tag that was
+    // last seen as if it were still there.
+    setInterval(function () {
+      var lost = Date.now() - heardAt > 8000;
+      if (lost === lostTouch) return;
+      lostTouch = lost;
+      payloadTags = lost ? [] : payloadTags;
+      drawTag(lost ? null : lastTag);
+    }, 1000);
   }
 
   // Keep the screen on while a feed is on it, where the browser allows.

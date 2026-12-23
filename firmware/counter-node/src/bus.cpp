@@ -109,6 +109,21 @@ void reset() {
     check();
 }
 
+int tap_answering() {
+#if HAS_TAP_TAG
+    int n = 0;
+    for (size_t i = 0; i < sizeof TAG_ADDRESSES; i++) n += answered[i] ? 1 : 0;
+    return n;
+#else
+    return -1;
+#endif
+}
+
+int probe(uint8_t address) {
+    Wire.beginTransmission(address);
+    return Wire.endTransmission();
+}
+
 void loop(uint32_t) {
 #if HAS_TAP_TAG
     static bool was_wifi = false;

@@ -12,6 +12,7 @@ from markupsafe import Markup, escape
 
 from app import __version__
 from app.config import get_settings
+from app.data import station as station_words
 from app import buildinfo
 from app.services import alerts as alert_service
 from app.services import browse
@@ -206,6 +207,28 @@ def on_phone(request: Any) -> bool:
 
 templates.env.globals["on_phone"] = on_phone
 templates.env.globals["app_version"] = __version__
+
+
+def _tag_put_back(jar) -> str | None:
+    """The tag last taken off `jar` that can still be put back, for the
+    jar's tag section (partials/jar_tag.html)."""
+    from sqlalchemy.orm import object_session
+
+    from app.services import jar_ident
+
+    session = object_session(jar)
+    return jar_ident.removed_tag(session, jar) if session is not None else None
+
+
+def _reader_down() -> bool:
+    from app.services import node_lines
+
+    return node_lines.registry.reader_down()
+
+
+templates.env.globals["reader_down"] = _reader_down
+templates.env.globals["tag_put_back"] = _tag_put_back
+templates.env.globals["tag_errors"] = station_words.TAG_ERRORS
 #: The commit this copy runs from, or None where there is no git to ask.
 templates.env.globals["app_build"] = buildinfo.build()
 

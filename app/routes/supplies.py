@@ -25,7 +25,8 @@ from app.routes.station import snapshot
 from app.services import alerts as alert_service
 from app.services import barcode_image, barcode_lookup
 from app.services import ingredients as ingredient_service
-from app.services import jar_ident, settings_store, supplies
+from app.data import station as station_words
+from app.services import jar_ident, node_lines, settings_store, supplies
 from app.services import photos as photo_service
 from app.services import station as station_service
 from app.templates_env import render
@@ -383,7 +384,9 @@ def tag_supply(
     tag = asked or (on_reader.uid if on_reader is not None else None)
     if tag is None:
         return _detail_page(
-            request, ctx, ingredient, errors=["There is no tag on the reader."], status_code=400
+            request, ctx, ingredient,
+            errors=[station_words.TAG_ERRORS["down" if node_lines.registry.reader_down() else "none"]],
+            status_code=400
         )
     owner = _owner_of(ctx, tag)
     if owner is not None and owner is not ingredient and asked is None:

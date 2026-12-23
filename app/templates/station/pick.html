@@ -17,6 +17,10 @@
   {#- Why the jar on the scale has not started its feed. Filled by the script. -#}
   <p class="card st-newtag" data-waiting role="status" hidden></p>
 
+  {#- The reader has stopped answering, or this page has lost touch with
+      Zakvaska: said whether or not anything is on the scale. -#}
+  <p class="card st-newtag notice-error" data-reader-note role="alert" hidden></p>
+
   {#- A tag on the reader that no jar owns yet. Shown by the script. -#}
   <p class="card st-newtag" data-newtag hidden>There is a tag on the reader that marks nothing yet.
     <a class="btn btn-small" href="/station/tag">Say what it is: a jar, or an ingredient</a></p>

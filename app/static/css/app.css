@@ -4591,7 +4591,14 @@ table.steps tr.is-clash td {
 /* Each saved copy on two lines: when it was saved, then its note. */
 .dup-rows li > span { display: block; }
 /* A form that is on its way (app.js, "One tap, one submission"). */
-.btn:disabled { opacity: 0.55; cursor: progress; }
+/* Busy only while it is being sent. A button that is waiting for something
+   else (a tag on the reader, a weight on the scale) is simply not to be
+   pressed: a spinning cursor over it reads as the app hanging, and did. */
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+form[data-sending] .btn:disabled { cursor: progress; }
+.notice-error { border-left: 3px solid var(--danger, #b3261e); }
+[data-tag-text][data-trouble="1"] { color: var(--danger, #b3261e); font-weight: 600; }
+.form-late { color: var(--danger, #b3261e); margin: var(--s-2) 0 0; }
 
 /* --- The proofing box's chart on a jar's page (the box's own pages are in station.css) --- */
 .box-chart svg { display: block; width: 100%; height: auto; }

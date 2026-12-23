@@ -94,6 +94,29 @@ void ReaderWatch::tag_arrived(uint32_t now_ms) {
     nudge_open_ = false;
 }
 
+uint32_t PowerCut::begin(uint32_t now_ms) {
+    if (!off_) {
+        off_ = true;
+        off_at_ = now_ms;
+        cuts++;
+    }
+    return off_at_ + OFF_MS + SETTLE_MS;
+}
+
+bool PowerCut::on(uint32_t now_ms) {
+    if (off_ && now_ms - off_at_ >= OFF_MS) {
+        off_ = false;
+        came_back_ = true;
+    }
+    return !off_;
+}
+
+bool PowerCut::restored(uint32_t now_ms) {
+    if (!on(now_ms) || !came_back_) return false;
+    came_back_ = false;
+    return true;
+}
+
 bool is_ack(const uint8_t* frame, size_t len) {
     static const uint8_t ACK[6] = {0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00};
     return len >= 6 && memcmp(frame, ACK, 6) == 0;

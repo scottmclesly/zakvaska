@@ -235,6 +235,7 @@ class Registry:
         with self._lock:
             self._nodes: dict[str, LiveNode] = {}
             self._pending: dict[str, Pending] = {}
+        globals().get("_reader_seen", {}).clear()
 
     def now(self) -> float:
         return self._clock()
@@ -469,6 +470,11 @@ def _log_reader(mac: str, obj: dict[str, Any]) -> None:
     A cure is the check for the fault coming back: it is a warning."""
     state = str(obj.get("state"))[:16]
     counts = tuple(obj.get(key) for key in ("nudges", "cures", "stalls", "lost", "tx_off"))
+    # A reader that is not answering counts another `lost` every ten seconds:
+    # that is the same news, and is written once an hour, not once a minute
+    # (1.25.1 wrote 1,100 such lines in the eighteen hours of 2026-12-22).
+    if state != "ready":
+        counts = (int(time.monotonic() // 3600),)
     seen = (state, counts)
     before = _reader_seen.get(mac)
     if before == seen:
@@ -478,7 +484,9 @@ def _log_reader(mac: str, obj: dict[str, Any]) -> None:
     up_h = f"{up / 3600:.1f} h" if isinstance(up, (int, float)) and not isinstance(up, bool) else "?"
 
     def grew(index: int) -> bool:
-        now, was = counts[index], before[1][index] if before else None
+        if state != "ready" or before is None or len(before[1]) <= index:
+            return False
+        now, was = counts[index], before[1][index]
         return isinstance(now, int) and isinstance(was, int) and now > was
 
     level = logging.WARNING if state != "ready" or grew(1) or grew(2) or grew(3) or grew(4) else logging.INFO
@@ -486,11 +494,13 @@ def _log_reader(mac: str, obj: dict[str, Any]) -> None:
         level,
         "tag reader %s: %s (node up %s, rounds %s, polls %s, found %s, set up again %s, nudges %s, "
         "cures %s, stalls %s, lost %s, timeouts %s, bad %s, sendfail %s, tx %s, tx off %s, "
-        "bus err %s sda %s scl %s, heap %s, restart reason %s)",
+        "bus err %s sda %s scl %s, heap %s, restart reason %s, "
+        "reader's address %s, tap tag addresses answering %s, power cuts %s)",
         mac, state, up_h,
         *(str(obj.get(key, "?"))[:16] for key in (
             "rounds", "polls", "found", "reinits", "nudges", "cures", "stalls", "lost",
             "timeouts", "bad", "sendfail", "tx", "tx_off", "err", "sda", "scl", "heap", "rr",
+            "probe", "tap", "cuts",
         )),
     )
 
