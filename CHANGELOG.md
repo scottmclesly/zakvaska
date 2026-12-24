@@ -7,6 +7,19 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.25.3] - 2026-12-24
+
+The box follows jars that changed places.
+
+### Changed
+- When two photographs in a row show the same jars in each other's places,
+  going by their band colours, the boxes go with the jars: each jar's box is
+  now where it stands, that photograph becomes the one later photographs are
+  matched to, and the readings go on under the right names. Before, every
+  photograph after a swap was left out until the boxes were drawn again. A
+  swap seen on one photograph alone (a hand in the box) still moves nothing.
+  The Box page says when the boxes last went with a swap.
+
 ## [1.25.2] - 2026-12-23
 
 A tag reader that stops answering is said everywhere, and no tag button is

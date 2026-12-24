@@ -152,6 +152,7 @@ def box_page(request: Request, ctx: Ctx, error: str = ""):
             },
             "reasons": box_track.REASONS,
             "misplaced": _misplaced(frame, jars),
+            "followed": _followed(ctx, jars),
             "recheck": box.recheck_state,
             "error": error,
         },
@@ -168,6 +169,16 @@ def _misplaced(frame: BoxFrame | None, jars) -> list[tuple[str, str]]:
     except ValueError:
         return []
     return [(names.get(int(seen), "a jar"), names.get(int(place), "a jar")) for place, seen in found.items()]
+
+
+def _followed(ctx, jars) -> dict | None:
+    """The jars that changed places and were followed, for a quiet line."""
+    found = box.followed_swap(ctx.session)
+    if found is None:
+        return None
+    frame, swap = found
+    names = {jar.id: jar.name for jar in jars}
+    return {"at": frame.taken_at, "pairs": [(names.get(seen, "a jar"), names.get(place, "a jar")) for place, seen in swap.items()]}
 
 
 @router.get("/box/frame/{frame_id}.jpg")

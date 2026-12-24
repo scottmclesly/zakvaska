@@ -76,6 +76,10 @@
       {%- endif %}
     </div>
   </div>
+  {%- elif followed %}
+  <p class="muted small" role="status">The jars changed places {{ followed.at | since(now) }}:
+    {% for seen, place in followed.pairs %}{{ seen }} is where {{ place }} was{% if not loop.last %}, {% endif %}{% endfor %}.
+    The boxes went with them, going by their colours.</p>
   {%- endif %}
   <div class="box-jars">
     {%- for jar in jars %}

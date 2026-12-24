@@ -224,10 +224,15 @@ def store_frame(
     from app.services import rise_dataset  # it reads this module
 
     seen = _look(session, image, before=now)
+    swap = _swap_to_follow(session, seen)
+    if swap:
+        seen = box_track.Look(boxes=_relabelled(seen.boxes, swap), score=0.0, busy=0.0, followed=swap)
     rise_dataset.stamp_frame(session, frame, seen.boxes)
     _mark(frame, seen)
     session.add(frame)
     session.flush()
+    if swap:
+        _follow(session, frame, seen.boxes, now)
     readings = [] if frame.unusual else _read_jars(session, frame, image, seen.boxes)
     session.commit()
     prune_frames(session, now)
@@ -293,6 +298,64 @@ def _look(session: Session, image: Image.Image, before: datetime) -> box_track.L
 def _colours(session: Session, drawn: dict) -> dict[int, str | None]:
     """Each boxed jar's own colour, to check the right jar is in its box."""
     return {jar.id: jar.cap_color for jar in session.scalars(select(Jar).where(Jar.id.in_(list(drawn))))}
+
+
+#: A swap is followed when this many photographs in a row show the same one.
+SWAP_SEEN = 2
+
+
+def _swap_to_follow(session: Session, seen: box_track.Look) -> dict[int, int] | None:
+    """Jars that changed places, when the photograph before showed the same
+    swap: one photograph alone may be a hand in the box."""
+    if seen.unusual != box_track.MISPLACED:
+        return None
+    drawn, _ = drawn_boxes(session)
+    swap = box_track.swap_of(seen.misplaced, _colours(session, drawn))
+    if not swap or not all(place in seen.boxes for place in swap):
+        return None
+    before = list(session.scalars(select(BoxFrame).order_by(BoxFrame.taken_at.desc()).limit(SWAP_SEEN - 1)))
+    if len(before) < SWAP_SEEN - 1:
+        return None
+    for frame in before:
+        if frame.unusual != box_track.MISPLACED or not frame.track_json:
+            return None
+        try:
+            earlier = {int(k): int(v) for k, v in (json.loads(frame.track_json).get("misplaced") or {}).items()}
+        except (ValueError, TypeError, AttributeError):
+            return None
+        if earlier != seen.misplaced:
+            return None
+    return swap
+
+
+def _relabelled(boxes: dict, swap: dict[int, int]) -> dict:
+    out = dict(boxes)
+    for place, jar_id in swap.items():
+        out[jar_id] = boxes[place]
+    return out
+
+
+def _follow(session: Session, frame: BoxFrame, boxes: dict, now: datetime) -> None:
+    """The jars changed places: each jar's box is where it stands now, on
+    this photograph, which later ones are matched to."""
+    for roi in rois(session).values():
+        if roi.jar_id in boxes:
+            roi.x, roi.y, roi.w, roi.h = boxes[roi.jar_id]
+            roi.updated_at, roi.frame_id = now, frame.id
+
+
+def followed_swap(session: Session) -> tuple[BoxFrame, dict[int, int]] | None:
+    """The swap the boxes as they stand followed, and the photograph it was
+    seen on, if they were last set by following one."""
+    _, on = drawn_boxes(session)
+    frame = session.get(BoxFrame, on) if on is not None else None
+    if frame is None or not frame.track_json:
+        return None
+    try:
+        swap = {int(k): int(v) for k, v in (json.loads(frame.track_json).get("followed") or {}).items()}
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return (frame, swap) if swap else None
 
 
 def _mark(frame: BoxFrame, seen: box_track.Look) -> None:

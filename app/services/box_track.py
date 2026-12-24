@@ -186,6 +186,8 @@ class Look:
     busy: float | None = None
     #: box's jar -> the jar whose colour is under it instead
     misplaced: dict[int, int] = field(default_factory=dict)
+    #: a swap the boxes followed: box's jar -> the jar that stands there now
+    followed: dict[int, int] = field(default_factory=dict)
 
     def track(self) -> dict:
         out = {"camera": [round(self.camera[0], 4), round(self.camera[1], 4)],
@@ -193,6 +195,8 @@ class Look:
                "busy": None if self.busy is None else round(self.busy, 3)}
         if self.misplaced:
             out["misplaced"] = {str(k): v for k, v in sorted(self.misplaced.items())}
+        if self.followed:
+            out["followed"] = {str(k): v for k, v in sorted(self.followed.items())}
         return out
 
 
@@ -261,6 +265,28 @@ def misplaced(image: Image.Image, boxes: dict[int, Roi], colours: dict[int, str 
             if jar_id != other and other in shows[jar_id] and jar_id not in found:
                 found[jar_id] = other
     return found
+
+
+def swap_of(misplaced: dict[int, int], colours: dict[int, str | None]) -> dict[int, int] | None:
+    """The whole swap a colour check found, as box's jar -> the jar standing
+    there, when every jar involved is accounted for once; else None. One jar
+    with no colour of its own may be the one left over: a coloured jar in its
+    place means it stands in the coloured jar's."""
+    if not misplaced:
+        return None
+    swap = dict(misplaced)
+    if len(set(swap.values())) != len(swap):
+        return None  # two boxes cannot hold the same jar
+    places, standing = set(swap), set(swap.values())
+    left_place, left_jar = standing - places, places - standing
+    if left_place or left_jar:
+        if len(left_place) != 1 or len(left_jar) != 1:
+            return None
+        (place,), (jar,) = left_place, left_jar
+        if colour_hue(colours.get(jar)) is not None:
+            return None  # a coloured jar would have shown under the box it is in
+        swap[place] = jar
+    return swap
 
 
 def look(

@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import json
 
+import pytest
 from PIL import Image, ImageDraw
 from sqlalchemy import select
 
@@ -293,3 +294,75 @@ class TestTheRightJarInEachBox:
         box.recheck(session)
         session.expire_all()
         assert latest(session).unusual == box_track.MISPLACED
+
+
+class TestFollowingASwap:
+    BLUE, RED, GREY = TestTheRightJarInEachBox.BLUE, TestTheRightJarInEachBox.RED, TestTheRightJarInEachBox.GREY
+
+    def test_the_whole_swap_or_nothing(self):
+        colours = {1: self.BLUE, 2: self.RED, 3: self.GREY}
+        assert box_track.swap_of({1: 2, 2: 1}, colours) == {1: 2, 2: 1}
+        assert box_track.swap_of({}, colours) is None
+        assert box_track.swap_of({1: 2, 3: 2}, colours) is None  # one jar in two places
+        # the red jar stands where the grey one was, so grey stands in red's place
+        assert box_track.swap_of({3: 2}, colours) == {3: 2, 2: 3}
+        # blue in red's place, and blue's own place unaccounted for, with blue coloured: unsure
+        assert box_track.swap_of({2: 1}, {1: self.BLUE, 2: self.RED}) is None
+
+    def _two(self, session):
+        from app.models.enums import JarOrigin
+        from app.services import jars as jar_service
+
+        rye = jar_service.create_jar(session, name="Rye DIY", origin=JarOrigin.HOMEMADE, cap_color=self.BLUE)
+        old = jar_service.create_jar(session, name="Old Rye", origin=JarOrigin.PURCHASED, cap_color=self.RED)
+        session.commit()
+        return rye, old
+
+    def test_two_photos_agreeing_move_the_boxes_with_the_jars(self, client, session, clock):
+        rye, old = self._two(session)
+        data, rois = banded([Drawn(0.3), Drawn(0.5)], [self.BLUE, self.RED])
+        post(client, data)
+        for each, roi in zip((rye, old), rois, strict=True):
+            mark(client, each, roi)
+        swapped, _ = banded([Drawn(0.5), Drawn(0.3)], [self.RED, self.BLUE])
+
+        clock.tick(minutes=5)
+        assert post(client, swapped).json()["jars"] == []  # one photo alone: left out
+        assert latest(session).unusual == box_track.MISPLACED
+
+        clock.tick(minutes=5)
+        answer = post(client, swapped).json()
+        frame = latest(session)
+        assert frame.unusual is None
+        assert json.loads(frame.track_json)["followed"] == {str(rye.id): old.id, str(old.id): rye.id}
+        session.expire_all()
+        boxes = {r.jar_id: (r.x, r.y) for r in session.scalars(select(JarRoi))}
+        assert boxes[rye.id] == pytest.approx(rois[1][:2], abs=0.02)
+        assert boxes[old.id] == pytest.approx(rois[0][:2], abs=0.02)
+        levels = {r["jar_id"]: r["level"] for r in answer["jars"]}
+        assert levels[rye.id] == pytest.approx(0.3, abs=0.08)
+        assert levels[old.id] == pytest.approx(0.5, abs=0.08)
+        page = client.get("/box").text
+        assert "The jars changed places" in page and "Rye DIY is where Old Rye was" in page
+
+        clock.tick(minutes=5)
+        post(client, swapped)
+        assert latest(session).unusual is None  # and now it is the normal
+
+    def test_a_swap_seen_once_between_normal_photos_moves_nothing(self, client, session, clock):
+        rye, old = self._two(session)
+        data, rois = banded([Drawn(0.3), Drawn(0.5)], [self.BLUE, self.RED])
+        post(client, data)
+        for each, roi in zip((rye, old), rois, strict=True):
+            mark(client, each, roi)
+        swapped, _ = banded([Drawn(0.5), Drawn(0.3)], [self.RED, self.BLUE])
+        clock.tick(minutes=5)
+        post(client, swapped)
+        clock.tick(minutes=5)
+        post(client, data)
+        clock.tick(minutes=5)
+        post(client, swapped)
+        assert latest(session).unusual == box_track.MISPLACED
+        session.expire_all()
+        boxes = {r.jar_id: (r.x, r.y) for r in session.scalars(select(JarRoi))}
+        assert boxes[rye.id] == pytest.approx(rois[0][:2], abs=0.02)

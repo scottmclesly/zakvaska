@@ -369,6 +369,11 @@ back; there are no commands for it. Things to hold to:
   A jar with a colour (`Jar.cap_color`) is looked for in the band under
   its box (`box_track.misplaced`, 1.25.0): its colour under another jar's
   box and not under its own is "misplaced". Grey says nothing.
+  The same whole swap on `box.SWAP_SEEN` photographs in a row is followed
+  (1.25.3, `box._follow`): the jars' boxes are relabelled to where each
+  stands, on that photograph, and it reads as normal (`followed` in
+  `track_json`). A partial swap is never guessed, except one colourless jar
+  left over (`box_track.swap_of`).
 - The chart on a jar's page is `services/box_chart.py` + inline SVG
   (`partials/box_chart.html`); its styles are in `app.css` because the jar
   page does not load `station.css`.
