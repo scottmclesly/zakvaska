@@ -151,6 +151,30 @@ class TestTheWayIn:
         stand = client.get("/").text.split('class="box-stand')[1].split('class="shelf-plank"')[0]
         assert f'href="/box/frame/{newest.id}.jpg"' in stand and stand.count("<image") == 1
 
+    def test_its_window_shows_the_jars_and_not_the_walls(self, client, session, clock, jar):
+        """Every jar's box and five in a hundred round them (Scott, 2026-12-25)."""
+        frame = BoxFrame(taken_at=clock.now, path="x.jpg", width=640, height=480)
+        session.add(frame)
+        session.query(JarRoi).delete()
+        assert box._view(session, frame) == (0, 0, 640, 480)  # no boxes: all of it
+        for jar_id, x in ((1, 0.2), (2, 0.6)):
+            session.add(JarRoi(jar_id=jar_id, x=x, y=0.3, w=0.2, h=0.5))
+        session.flush()
+        assert box._view(session, frame) == (108.8, 132.0, 422.4, 264.0)
+        # The camera has moved, and only one jar was found again.
+        frame.track_json = '{"camera": [-0.1, 0.0]}'
+        frame.rois_json = '{"1": [0.1, 0.3, 0.2, 0.5]}'
+        assert box._view(session, frame) == (44.8, 132.0, 422.4, 264.0)
+
+    def test_the_windows_view_stays_inside_the_photograph(self, session, clock, jar):
+        frame = BoxFrame(taken_at=clock.now, path="x.jpg", width=640, height=480)
+        session.add(frame)
+        session.query(JarRoi).delete()
+        session.add(JarRoi(jar_id=1, x=0.0, y=0.6, w=0.2, h=0.4))  # one tall jar in a corner
+        session.flush()
+        x, y, w, h = box._view(session, frame)
+        assert x == 0 and y + h <= 480 and round(w / h, 2) == 1.33
+
     def test_a_temperature_nobody_measures_is_dashes(self, client, clock, jar):
         post_frame(client, [Drawn(0.3)])
         stand = client.get("/").text.split('class="box-stand')[1]

@@ -727,6 +727,54 @@ class Glance:
     photo_fresh: bool
     air_c: float | None  # None: nothing is measuring it, and the page says so
     unread: str | None = None  # why the newest photograph gave no levels
+    #: The part of the photograph the window shows, in its pixels: the jars
+    #: and a little round them, not the walls. x, y, width, height.
+    view: tuple[float, float, float, float] | None = None
+
+
+#: Round the jars' boxes, as a share of the space they take up.
+VIEW_MARGIN = 0.05
+#: Width over height the drawn window can be. One jar alone gets some of its
+#: surroundings; a long row of jars keeps some height.
+VIEW_ASPECT = (4 / 3, 3.0)
+
+
+def _view(session: Session, frame: BoxFrame) -> tuple[float, float, float, float]:
+    """Where the jars are in this photograph: their boxes as they were found
+    in it. A jar not found is where its box was drawn, moved as the camera
+    did. With no boxes drawn yet, the whole photograph."""
+    from app.services import rise_dataset  # it imports this module
+
+    fw, fh = frame.width, frame.height
+    drawn = rois(session)
+    if not drawn:
+        return (0, 0, fw, fh)
+    found = rise_dataset.frame_rois(frame)
+    try:
+        dx, dy = json.loads(frame.track_json or "{}").get("camera") or (0, 0)
+    except ValueError:
+        dx, dy = 0, 0
+    boxes = [
+        found.get(jar_id) or (roi.x + dx, roi.y + dy, roi.w, roi.h)
+        for jar_id, roi in drawn.items()
+    ]
+    left = min(x for x, _, _, _ in boxes) * fw
+    top = min(y for _, y, _, _ in boxes) * fh
+    width = max(x + w for x, _, w, _ in boxes) * fw - left
+    height = max(y + h for _, y, _, h in boxes) * fh - top
+    left, top = left - width * VIEW_MARGIN, top - height * VIEW_MARGIN
+    right, bottom = left + width * (1 + 2 * VIEW_MARGIN), top + height * (1 + 2 * VIEW_MARGIN)
+    left, top, right, bottom = max(left, 0), max(top, 0), min(right, fw), min(bottom, fh)
+    if right - left < 1 or bottom - top < 1:
+        return (0, 0, fw, fh)
+
+    # To a shape the window can have, by showing more and never less.
+    width, height = right - left, bottom - top
+    wide = min(max(width, height * VIEW_ASPECT[0]), fw)
+    high = min(max(height, width / VIEW_ASPECT[1]), fh)
+    left = min(max(left - (wide - width) / 2, 0), fw - wide)
+    top = min(max(top - (high - height) / 2, 0), fh - high)
+    return (round(left, 1), round(top, 1), round(wide, 1), round(high, 1))
 
 
 def seen(session: Session) -> bool:
@@ -744,6 +792,7 @@ def glance(session: Session, now: datetime) -> Glance | None:
         photo_fresh=frame is not None and now - frame.taken_at <= PHOTO_FRESH,
         air_c=air.value if air else None,
         unread=box_track.REASONS.get(frame.unusual, frame.unusual) if frame and frame.unusual else None,
+        view=_view(session, frame) if frame else None,
     )
 
 

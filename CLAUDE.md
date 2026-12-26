@@ -357,7 +357,8 @@ back; there are no commands for it. Things to hold to:
   `box.glance`, and each jar's level is `box.rise_now` (the last point of
   `rise_series` since the feed, None once it is half an hour old). No
   figures or labels on or under the jars (Scott, 2026-12-25): they go in
-  the hover card, `partials/jar_glance.html`. A
+  the hover card, `partials/jar_glance.html`. Nothing is written over the
+  photograph either, and its window is cropped to the jars (`box._view`). A
   temperature nobody measures is dashes, never a guess. `/box/label` (with
   the training set) and `/box/calibrate` are Settings' Proofing box
   tab by their looks only: their addresses stay outside `/settings` so a paired phone

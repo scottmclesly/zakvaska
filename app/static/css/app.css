@@ -3100,7 +3100,6 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
 .box-door { fill: none; stroke: var(--machine-lamp); stroke-width: 2.5; }
 .box-glass { fill: var(--machine-window); }
 .box-frame-edge { fill: none; stroke: var(--machine-dark); stroke-width: 3; }
-.box-glare { fill: var(--highlight); opacity: 0.08; }
 .box-none { fill: var(--machine-case); font: 600 15px var(--sans); }
 .box-screen { fill: var(--machine-screen); stroke: var(--machine-dark); stroke-width: 1.5; }
 .box-digits { fill: var(--machine-digits); font: 700 17px ui-monospace, Menlo, Consolas, monospace; }

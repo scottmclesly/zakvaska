@@ -7,6 +7,13 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.27.1] - 2026-12-25
+
+### Changed
+- The proofing box on the shelf shows its jars and not its walls: the window
+  is cropped to the jars' own boxes and five in a hundred round them, follows
+  them when the camera moves, and the drawn box takes the window's shape.
+
 ## [1.27.0] - 2026-12-25
 
 ### Added
