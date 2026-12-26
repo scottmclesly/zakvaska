@@ -59,6 +59,8 @@ class Brew(Base):
     #: that were dry already.
     bread_g: Mapped[float | None] = mapped_column(Float)
     dry_temp_c: Mapped[float | None] = mapped_column(Float)
+    #: Rye malt steeped along with the crusts, in all; None for none.
+    malt_g: Mapped[float | None] = mapped_column(Float)
     started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     status: Mapped[BakeStatus] = mapped_column(

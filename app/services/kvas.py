@@ -59,6 +59,8 @@ class Mix:
     #: Fresh bread to be dried into the crusts, or None for dried crusts.
     bread_g: float | None = None
     dry_temp_c: float | None = None
+    #: Rye malt steeped along with the crusts, in all.
+    malt_g: float | None = None
 
     @property
     def volume_l(self) -> float:
@@ -86,6 +88,10 @@ def lines(mix: Mix | Brew) -> tuple[Line, ...]:
     grist = mix.grist_per_l * mix.litres
     water = mix.litres * 1000 + grist * style.holds
     made = [Line(style.grist, grist, mix.grist_per_l)]
+    if mix.malt_g:
+        malt = words.STYLES["malt"]
+        water += mix.malt_g * malt.holds
+        made.append(Line(malt.grist, mix.malt_g, mix.malt_g / mix.litres))
     if mix.bread_g:
         made.insert(0, Line("Rye bread", mix.bread_g, note="fresh"))
     if mix.style == "malt":
@@ -169,7 +175,7 @@ def start_from_plan(session: Session, mix: Mix, plan: BakePlan, *, now: datetime
         **{name: getattr(mix, name) for name in (
             "style", "culture", "sourness", "jar_id", "litres", "grist_per_l",
             "sugar_per_l", "culture_per_l", "temp_c", "in_box",
-            "bread_g", "dry_temp_c",
+            "bread_g", "dry_temp_c", "malt_g",
         )},
         started_at=begins if underway else None,
         status=BakeStatus.IN_PROGRESS if underway else BakeStatus.PLANNED,
@@ -281,6 +287,12 @@ def set_crusts(session: Session, brew: Brew, grams: float) -> None:
     if not MIN_L <= litres <= MAX_L:
         raise ValueError(f"That would make {litres:.2g} litres, which is not a brew.")
     brew.litres = litres
+    write_uses(session, brew)
+
+
+def set_malt(session: Session, brew: Brew, grams: float) -> None:
+    """Rye malt that went in with the crusts, in all; 0 for none."""
+    brew.malt_g = grams or None
     write_uses(session, brew)
 
 

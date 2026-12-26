@@ -236,6 +236,43 @@ class TestDrying:
         assert client.post(f"{url}/crusts", data={"grams": "300 g"}).status_code == 409
 
 
+class TestMaltWithTheCrusts:
+    def test_it_is_weighed_out_and_holds_its_own_water(self):
+        plain = {one.name: one.grams for one in kvas.lines(mix())}
+        made = {one.name: one.grams for one in kvas.lines(mix(malt_g=40.0))}
+        assert made["Red rye malt"] == 40
+        assert made["Water"] == plain["Water"] + 40
+        assert made["Sugar"] == plain["Sugar"]
+
+    def test_it_can_be_added_while_it_steeps_and_not_after(self, client, session):
+        brew = brewed(session, upto="kvas_steep")
+        session.commit()
+        url = f"/kvas/{brew.id}"
+        assert client.post(f"{url}/malt", data={"grams": "40 g"}).status_code == 200
+        session.expire_all()
+        assert brew.malt_g == 40
+        assert "Red rye malt" in client.get(url).text
+        assert client.post(f"{url}/malt", data={"grams": "9 kg"}).status_code == 400
+        client.post(f"{url}/malt", data={"grams": ""})
+        session.expire_all()
+        assert brew.malt_g is None
+        brew.step("kvas_strain").actual_start = NOW
+        session.commit()
+        assert client.post(f"{url}/malt", data={"grams": "40 g"}).status_code == 409
+
+    def test_the_planner_takes_it_and_the_next_brew_copies_it(self, client, session):
+        page = client.get("/kvas/new/form", params={"style": "crusts", "malt": "40 g"}).text
+        assert "Red rye malt</td>" in page
+        assert "kvas-malt" not in client.get("/kvas/new/form", params={"style": "malt", "malt": "40 g"}).text
+        client.post("/kvas/start", data={"style": "crusts", "litres": "3", "malt": "40 g"})
+        brew = kvas.live_brews(session)[-1]
+        assert brew.malt_g == 40
+        again = client.get("/kvas/new", params={"again": str(brew.id)}).text
+        assert "Red rye malt</td>" in again
+        emptied = client.get("/kvas/new/form", params={"again": str(brew.id), "style": "crusts", "malt": ""})
+        assert "Red rye malt</td>" not in emptied.text
+
+
 class TestAlertsAndClock:
     def test_a_step_is_called_once_and_told_plainly(self, session):
         brew = brewed(session, upto="kvas_ferment")

@@ -54,6 +54,11 @@
              value="{{ mix.litres | num }}"></label>
     <label><span>{{ "Or malt to use up" if mix.style == "malt" else "Or fresh bread to use up" if mix.bread_g else "Or crusts to use up" }} <em>{{ unit_label(weight_unit) }}</em></span>
       <input name="have" id="kvas-have" value="{{ have }}" inputmode="decimal"></label>
+    {% if mix.style == "crusts" %}
+    <label><span>Rye malt too <em>{{ unit_label(weight_unit) }}</em></span>
+      <input name="malt" id="kvas-malt" inputmode="decimal" placeholder="none"
+             value="{{ mix.malt_g | weigh_total(weight_unit) if mix.malt_g else '' }}"></label>
+    {% endif %}
   </div>
 
   <fieldset>

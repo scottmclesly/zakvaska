@@ -84,6 +84,10 @@ def shelf(request: Request, ctx: Ctx) -> HTMLResponse:
 # --- Planning one -------------------------------------------------------------
 
 
+#: More malt than this alongside crusts is a slip of the hand.
+MOST_MALT_G = 5_000
+
+
 def _read_mix(ctx: ViewContext, params) -> tuple[kvas.Mix, dict, list[str]]:
     """The planner's fields over the usual values. Anything unreadable falls
     back and says so, as the bake planner's do."""
@@ -142,6 +146,12 @@ def _read_mix(ctx: ViewContext, params) -> tuple[kvas.Mix, dict, list[str]]:
     if have:
         crusts = have * words.DRY_YIELD if fresh else have
         litres = min(max(crusts / grist, kvas.MIN_L), kvas.MAX_L)
+    malt_g = None
+    if style == "crusts":
+        # An emptied field is none; one that was not on the form is the
+        # earlier brew's.
+        usual_malt = earlier.malt_g if earlier and "malt" not in params else None
+        malt_g = weight("malt", usual_malt, MOST_MALT_G) or None
     dry_at = number("dry_temp", None, 0, 400) if fresh else None
     dry_c = (earlier.dry_temp_c if earlier else None) or words.DRY_AT_C
     if dry_at is not None:
@@ -163,6 +173,7 @@ def _read_mix(ctx: ViewContext, params) -> tuple[kvas.Mix, dict, list[str]]:
         temp_c=temp_c, in_box=in_box, jar_id=jar.id if jar else None,
         bread_g=(have or kvas.bread_for(grist * litres)) if fresh else None,
         dry_temp_c=dry_c if fresh else None,
+        malt_g=malt_g,
     )
     return mix, {"have": params.get("have") if have else ""}, notes
 
@@ -313,6 +324,8 @@ def brew_page(request: Request, ctx: Ctx, brew_id: int) -> HTMLResponse:
         # crusts weighed until the water goes on.
         "ask_bread": before_water and not (drying and drying.is_done)
         and not (brew.step(kvas.TOAST) and brew.step(kvas.TOAST).is_done),
+        # Malt can go in as long as it all still steeps.
+        "ask_malt": _malt_can_go_in(brew),
         "ask_crusts": before_water and (drying is None or drying.is_done),
         "has_drying": drying is not None,
         "bread_g": brew.bread_g or kvas.bread_for(brew.grist_per_l * brew.litres),
@@ -391,6 +404,31 @@ def strained(ctx: Ctx, brew_id: int, litres: Annotated[str, Form()] = ""):
         raise HTTPException(status_code=400, detail="That is not a volume a brew can have")
     brew.strained_l = value
     kvas.write_uses(ctx.session, brew)
+    ctx.session.commit()
+    return _back(brew)
+
+
+def _malt_can_go_in(brew: Brew) -> bool:
+    strain = brew.step("kvas_strain")
+    return (
+        brew.style == "crusts" and not brew.status.is_finished
+        and strain is not None and strain.actual_start is None
+    )
+
+
+@router.post("/{brew_id}/malt")
+def malt(ctx: Ctx, brew_id: int, grams: Annotated[str, Form()] = ""):
+    """Rye malt steeped along with the crusts."""
+    brew = _load(ctx, brew_id)
+    if not _malt_can_go_in(brew):
+        raise HTTPException(status_code=409, detail="This brew is past steeping")
+    try:
+        weight = f.opt_weight(grams, ctx.weight_unit, field="Rye malt") or 0.0
+        if not 0 <= weight <= MOST_MALT_G:
+            raise ValueError("That is not an amount of malt for a brew.")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    kvas.set_malt(ctx.session, brew, weight)
     ctx.session.commit()
     return _back(brew)
 

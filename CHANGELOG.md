@@ -7,6 +7,14 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.32.0] - 2026-12-26
+
+### Added
+- **Rye malt along with the crusts.** Say how much when you plan a brew of
+  kvas, or on a brew under way until it is strained. It is in the weigh-out,
+  with the water it holds, comes out of your supplies, and is there when you
+  brew it again.
+
 ## [1.31.2] - 2026-12-25
 
 ### Changed
