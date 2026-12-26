@@ -5139,6 +5139,10 @@ form[data-sending] .btn:disabled { cursor: progress; }
    high, growing with what is typed, as a step's note does. */
 .assistant-ask textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 10lh; }
 .assistant-open .assistant-fab { display: none; }
+/* On a phone it stands clear of the tab bar, not on top of Settings. */
+@media (max-width: 639px) {
+  .assistant-fab { bottom: calc(var(--tap-lg) + var(--s-4) + env(safe-area-inset-bottom)); }
+}
 
 /* --- Bake next day (services/retard.py) ------------------------------- */
 .retard-fridge { margin: 0; }
@@ -5237,3 +5241,12 @@ form[data-sending] .btn:disabled { cursor: progress; }
 .kvas-litres input { width: 6rem; flex: 0 0 auto; }
 .kvas-log li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .kvas-log form { margin: 0; }
+.kvas-slice-crust { fill: var(--kvas-dark); }
+.kvas-slice-crumb { fill: var(--kvas); }
+.kvas-rack { fill: none; stroke: var(--ink-soft); stroke-width: 1.6; stroke-linecap: round; }
+.kvas-dry { margin: 0; font-variant-numeric: tabular-nums; }
+.kvas-dry strong { font-size: var(--text-lg); white-space: nowrap; }
+.kvas-progress { width: 100%; height: var(--s-2); margin: var(--s-2) 0; accent-color: var(--accent); }
+.kvas-fresh { padding: var(--s-3) var(--card-pad); border-top: 1px solid var(--line); }
+.kvas-fresh > summary { cursor: pointer; font-weight: 600; }
+.kvas-fresh .form { margin-top: var(--s-3); }

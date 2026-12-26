@@ -7,6 +7,24 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.31.0] - 2026-12-25
+
+### Added
+- **Fresh bread or dried crusts.** The kvas planner asks which you have. For
+  fresh bread it says how much to put in to end up with the crusts the brew
+  needs, and gives the drying a step of its own, at 175 °F unless you say
+  otherwise.
+- **Drying and toasting have a progress bar**, and drying counts the grams
+  down: bread, what it weighs about now, and the crusts it is heading for.
+  Weigh the bread on the way and the rest is worked out from that.
+- **The crusts weigh…** Type what you really have before the water goes on,
+  and the litres, water, sugar and yeast fit it.
+- A brew already started from dried crusts can be told that fresh bread is
+  drying for it, and since when.
+
+### Fixed
+- On a phone the Ask button no longer covers the Settings tab.
+
 ## [1.30.1] - 2026-12-25
 
 ### Added

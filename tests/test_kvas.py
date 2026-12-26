@@ -163,6 +163,79 @@ class TestState:
                 assert state.x is None or 0 <= state.x <= 1
 
 
+class TestDrying:
+    def test_bread_loses_the_right_weight(self):
+        # 45 % water down to 6 %: what is left of 100 g is 58.5 g.
+        assert kvas.bread_for(432) == pytest.approx(740, abs=5)
+
+    def fresh(self, session, **changed):
+        return brewed(session, upto="kvas_dry", bread_g=740.0, dry_temp_c=79.4, **changed)
+
+    def test_the_grams_come_down_to_the_crusts(self, session):
+        brew = self.fresh(session)
+        begun = brew.step("kvas_dry").actual_start
+        seen = [kvas.drying_of(brew, now=begun + timedelta(hours=h)).now_g for h in (0, 1, 2, 3, 9)]
+        assert seen[0] == pytest.approx(740)
+        assert seen == sorted(seen, reverse=True)
+        assert seen[-1] == pytest.approx(740 * 0.55 / 0.94)
+        assert 3 < brew.step("kvas_dry").planned_min / 60 < 4
+
+    def test_a_weight_on_the_way_sets_the_pace(self, session):
+        brew = self.fresh(session)
+        step = brew.step("kvas_dry")
+        at = step.actual_start + timedelta(hours=1)
+        before = kvas.drying_of(brew, now=at)
+        kvas.add_check(session, brew, now=at, weight_g=before.now_g + 60)
+        after = kvas.drying_of(brew, now=at)
+        assert after.now_g == pytest.approx(before.now_g + 60, abs=1)
+        assert after.ready_at > before.ready_at
+        assert abs(step.planned_end - after.ready_at) <= timedelta(minutes=1)
+        assert brew.step("kvas_toast").planned_start == step.planned_end
+
+    def test_lighter_than_the_crusts_is_dry(self, session):
+        brew = self.fresh(session)
+        at = brew.step("kvas_dry").actual_start + timedelta(hours=2)
+        kvas.add_check(session, brew, now=at, weight_g=400.0)
+        assert kvas.drying_of(brew, now=at).crusts_g == 400
+        assert kvas.state_of(session, brew, now=at).key == "dried"
+
+    def test_the_planner_asks_which(self, client):
+        page = client.get("/kvas/new/form", params={"crusts": "fresh", "litres": "3"}).text
+        assert "Dry the bread" in page and "740 g" in page and 'value="175"' in page
+        assert "Dry the bread" not in client.get("/kvas/new").text
+        used = client.get("/kvas/new/form", params={"crusts": "fresh", "have": "740 g"}).text
+        assert "433 g" in used
+
+    def test_a_brew_begun_with_dried_crusts_can_go_back_to_drying(self, client, session):
+        now = datetime.now(UTC)
+        brew = brewed(session, at=now - timedelta(hours=1), upto="kvas_toast")
+        session.commit()
+        url = f"/kvas/{brew.id}"
+        assert "Drying fresh bread for it?" in client.get(url).text
+        assert client.post(f"{url}/bread", data={"grams": "700 g", "temp": "175"}).status_code == 200
+        session.expire_all()
+        assert [one.step_key for one in brew.stage_logs][:3] == ["kvas_dry", "kvas_toast", "kvas_pour"]
+        assert brew.step("kvas_dry").is_running and brew.step("kvas_toast").actual_start is None
+        page = client.get(url).text
+        assert page.count('class="kvas-dry"') == 2 and "kvas-progress" in page
+        # Said again, it is a correction and not another step.
+        client.post(f"{url}/bread", data={"grams": "650 g"})
+        session.expire_all()
+        assert brew.bread_g == 650 and len(brew.stage_logs) == 9
+
+    def test_the_litres_fit_the_crusts_there_are(self, client, session):
+        brew = brewed(session, upto="kvas_toast")
+        session.commit()
+        url = f"/kvas/{brew.id}"
+        assert client.post(f"{url}/crusts", data={"grams": "1 g"}).status_code == 400
+        client.post(f"{url}/crusts", data={"grams": "140 g"})
+        session.expire_all()
+        assert brew.litres == pytest.approx(140 / 144)
+        brew.step("kvas_pour").actual_start = NOW
+        session.commit()
+        assert client.post(f"{url}/crusts", data={"grams": "300 g"}).status_code == 409
+
+
 class TestAlertsAndClock:
     def test_a_step_is_called_once_and_told_plainly(self, session):
         brew = brewed(session, upto="kvas_ferment")

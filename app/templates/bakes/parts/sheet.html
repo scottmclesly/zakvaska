@@ -64,6 +64,7 @@
       Started {{ log.actual_start | local_time }} ·
       <strong>{{ log.actual_start | since(now) }}</strong>
     </p>
+    {% if thing is defined and state.vessel == "crusts" and state.zones %}{% include "kvas/step_bar.html" %}{% endif %}
     {% endif %}
 
     {#- The two things that come part-way through a step, at the times the

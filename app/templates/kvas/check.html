@@ -28,13 +28,15 @@
     {% if asks.ph %}
     <label><span>{{ icon("drop") }}pH</span><input name="ph" type="number" min="2" max="8" step="0.01" inputmode="decimal"></label>
     {% endif %}
-    {% if asks.weight %}
-    <label><span>{{ icon("scale") }}Weight, vessel and all <em>{{ unit_label(weight_unit) }}</em></span>
+    {% if asks.weight or asks.bread %}
+    <label><span>{{ icon("scale") }}{{ "The bread weighs" if asks.bread else "Weight, vessel and all" }} <em>{{ unit_label(weight_unit) }}</em></span>
       <input name="weight" inputmode="decimal" {% if on_scale %}list="on-scale" placeholder="{{ on_scale | weigh_total(weight_unit) }} on the scale"{% endif %}>
       {% if on_scale %}<datalist id="on-scale"><option value="{{ on_scale | round | int }} g">from the scale</option></datalist>{% endif %}
     </label>
     {% endif %}
   </div>
+  {% if not asks.bread %}
   <label class="checkbox"><input type="checkbox" name="mould" value="1"><span>There is mould on it</span></label>
+  {% endif %}
   <div class="row-actions"><button class="btn" type="submit">Write it down</button></div>
 </form>

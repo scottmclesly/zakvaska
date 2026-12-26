@@ -1133,12 +1133,19 @@ def get_brew(ctx: ViewContext, args: dict) -> dict:
     brew = kvas.get_brew(ctx.session, _int(args, "brew_id"))
     if brew is None:
         raise ToolError("There is no such brew.")
+    dry = kvas.drying_of(brew, now=ctx.now)
     return {
         **_brew_brief(ctx, brew),
         "status": brew.status.value,
         "started_with": brew.culture_label,
         "sourness_wanted": brew.sourness_label,
         "kept_at": _temp(ctx, brew.temp_c),
+        "drying": {
+            "fresh_bread_g": round(dry.bread_g),
+            "about_now_g": round(dry.now_g),
+            "crusts_about_g": round(dry.crusts_g),
+            "dry_at": _when(ctx, dry.ready_at),
+        } if dry else None,
         "ingredients": [
             {
                 "name": line.name,

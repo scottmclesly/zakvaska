@@ -134,9 +134,18 @@ def _read_mix(ctx: ViewContext, params) -> tuple[kvas.Mix, dict, list[str]]:
     litres = number("litres", earlier.litres if earlier else 3.0, kvas.MIN_L, kvas.MAX_L)
     # Typing the litres after the crusts means the litres.
     same_litres = params.get("was_litres") in (None, "", params.get("litres"))
-    have = weight("have", None, 50_000) if same_style and same_litres else None
+    fresh = style == "crusts" and (
+        params["crusts"] == "fresh" if "crusts" in params else bool(earlier and earlier.bread_g)
+    )
+    same_crusts = params.get("was_crusts") in (None, "", "fresh" if fresh else "dried")
+    have = weight("have", None, 50_000) if same_style and same_litres and same_crusts else None
     if have:
-        litres = min(max(have / grist, kvas.MIN_L), kvas.MAX_L)
+        crusts = have * words.DRY_YIELD if fresh else have
+        litres = min(max(crusts / grist, kvas.MIN_L), kvas.MAX_L)
+    dry_at = number("dry_temp", None, 0, 400) if fresh else None
+    dry_c = (earlier.dry_temp_c if earlier else None) or words.DRY_AT_C
+    if dry_at is not None:
+        dry_c = min(max(temp_to_celsius(dry_at, ctx.temp_unit), 40.0), 110.0)
 
     usual_temp = earlier.temp_c if earlier else settings_store.default_ferment_temp_c(ctx.session)
     typed = number("temp", None, 0, 120)
@@ -148,10 +157,12 @@ def _read_mix(ctx: ViewContext, params) -> tuple[kvas.Mix, dict, list[str]]:
     mix = kvas.Mix(
         style=style, culture=culture,
         sourness=pick("sourness", words.SOURNESS, "medium"),
-        litres=round(litres, 2), grist_per_l=grist,
+        litres=litres if have else round(litres, 2), grist_per_l=grist,
         sugar_per_l=ratio("sugar_per_l", usual_style.sugar_g, same_style, 200),
         culture_per_l=ratio("culture_per_l", usual_culture.per_l, same_culture, 200),
         temp_c=temp_c, in_box=in_box, jar_id=jar.id if jar else None,
+        bread_g=(have or kvas.bread_for(grist * litres)) if fresh else None,
+        dry_temp_c=dry_c if fresh else None,
     )
     return mix, {"have": params.get("have") if have else ""}, notes
 
@@ -202,6 +213,7 @@ def _plan_context(ctx: ViewContext, params) -> dict:
         "timeline": _timeline(ctx, made.steps, start, end, intervals),
         "at_input": f.utc_to_local_input(at, ctx.tz),
         "temp_display": round(temp_in(mix.temp_c, ctx.temp_unit)),
+        "dry_display": round(temp_in(mix.dry_temp_c or words.DRY_AT_C, ctx.temp_unit)),
         "jars": jar_service.list_jars(ctx.session),
         "box": box_service.seen(ctx.session),
         "slider_min": 0 if mode == "start" else int(made.total_min),
@@ -251,6 +263,8 @@ async def start(request: Request, ctx: Ctx):
 def _checks_open(state: kvas.State, step) -> dict[str, bool]:
     """Which readings mean anything at the step in hand."""
     key = step.step_key if step is not None and step.is_running else None
+    if key == kvas.DRYING:
+        return {"bread": True}
     ferment, fizz = key == kvas.FERMENT, key == kvas.FIZZ
     return {
         "taste": ferment, "bubbles": ferment, "ph": ferment, "weight": ferment,
@@ -276,6 +290,12 @@ def brew_page(request: Request, ctx: Ctx, brew_id: int) -> HTMLResponse:
     view = followalong.now_view(brew, now=ctx.now, busy=intervals)
     straining = next((one for one in brew.stage_logs if one.step_key == "kvas_strain"), None)
     ferment = brew.step(kvas.FERMENT)
+    drying, pour = brew.step(kvas.DRYING), brew.step(kvas.POUR)
+    before_water = (
+        brew.style == "crusts" and not brew.status.is_finished
+        and pour is not None and pour.actual_start is None
+    )
+    is_drying = bool(view.running and view.running.step_key == kvas.DRYING)
     return render(request=request, ctx=ctx, name="kvas/brew.html", context={
         "title": brew.label, "brew": brew, "bake": brew, "words": words,
         "step_base": f"/kvas/{brew.id}", "thing": "brew",
@@ -288,7 +308,16 @@ def brew_page(request: Request, ctx: Ctx, brew_id: int) -> HTMLResponse:
         "statuses": list(BakeStatus),
         "photos": photo_service.list_for(ctx.session, PhotoOwner.BREW, brew.id),
         "asks": {} if brew.status.is_finished else _checks_open(state, view.running),
-        "on_scale": kvas.scale_reading(ctx.session, ctx.now),
+        "on_scale": kvas.scale_reading(ctx.session, ctx.now, least=20 if is_drying else 200),
+        # Fresh bread can still be said until it is dry and toasted, and the
+        # crusts weighed until the water goes on.
+        "ask_bread": before_water and not (drying and drying.is_done)
+        and not (brew.step(kvas.TOAST) and brew.step(kvas.TOAST).is_done),
+        "ask_crusts": before_water and (drying is None or drying.is_done),
+        "has_drying": drying is not None,
+        "bread_g": brew.bread_g or kvas.bread_for(brew.grist_per_l * brew.litres),
+        "dry_display": round(temp_in(brew.dry_temp_c or words.DRY_AT_C, ctx.temp_unit)),
+        "now_input": f.utc_to_local_input(ctx.now, ctx.tz),
         "bubbles": list(BubbleLevel),
         "ask_litres": (
             not brew.status.is_finished and straining is not None and ferment is not None
@@ -362,6 +391,57 @@ def strained(ctx: Ctx, brew_id: int, litres: Annotated[str, Form()] = ""):
         raise HTTPException(status_code=400, detail="That is not a volume a brew can have")
     brew.strained_l = value
     kvas.write_uses(ctx.session, brew)
+    ctx.session.commit()
+    return _back(brew)
+
+
+def _before_water(brew: Brew) -> None:
+    pour = brew.step(kvas.POUR)
+    if brew.style != "crusts" or pour is None or pour.actual_start is not None:
+        raise HTTPException(status_code=409, detail="The water is already on this brew's crusts")
+
+
+@router.post("/{brew_id}/bread")
+def bread(
+    ctx: Ctx, brew_id: int, grams: Annotated[str, Form()] = "",
+    temp: Annotated[str, Form()] = "", since: Annotated[str, Form()] = "",
+):
+    """The fresh bread that went in to dry."""
+    brew = _load(ctx, brew_id)
+    _before_water(brew)
+    if any(one.step_key in (kvas.DRYING, kvas.TOAST) and one.is_done for one in brew.stage_logs):
+        raise HTTPException(status_code=409, detail="The crusts are dry already: weigh them instead")
+    try:
+        weight = f.opt_weight(grams, ctx.weight_unit, field="Fresh bread")
+        if weight is None or not 20 <= weight <= 50_000:
+            raise ValueError("Say how much fresh bread went in.")
+        temp_c = temp_to_celsius(f.opt_float(temp, field="Temperature"), ctx.temp_unit)
+        if temp_c is None:
+            temp_c = brew.dry_temp_c or words.DRY_AT_C
+        if not 30 <= temp_c <= 120:
+            raise ValueError("Bread is dried between 30 and 120 °C (86 and 248 °F).")
+        begun = min(f.local_to_utc(since, ctx.tz, default=ctx.now) if since else ctx.now, ctx.now)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    kvas.set_bread(ctx.session, brew, weight, temp_c=temp_c, since=begun, now=ctx.now)
+    alert_service.reconcile(ctx.session, ctx.now)
+    kvas.acknowledge_alerts(ctx.session, brew.stage_logs, ctx.now)
+    ctx.session.commit()
+    return _back(brew)
+
+
+@router.post("/{brew_id}/crusts")
+def crusts(ctx: Ctx, brew_id: int, grams: Annotated[str, Form()] = ""):
+    """What the crusts weigh: the litres follow."""
+    brew = _load(ctx, brew_id)
+    _before_water(brew)
+    try:
+        weight = f.opt_weight(grams, ctx.weight_unit, field="Crusts")
+        if weight is None:
+            raise ValueError("Say what the crusts weigh.")
+        kvas.set_crusts(ctx.session, brew, weight)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     ctx.session.commit()
     return _back(brew)
 

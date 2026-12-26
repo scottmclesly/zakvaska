@@ -1,0 +1,11 @@
+{# Fresh bread to crusts, in grams, as it stands now. Expects `dry`
+   (services/kvas.Drying). #}
+<p class="kvas-dry" title="Worked out from the time and the temperature. Weigh the bread to correct it.">
+  {{ (dry.bread_g | round) | weigh_total(weight_unit) }} bread
+  <span aria-hidden="true">→</span><span class="sr-only">now</span>
+  <strong>{{ (dry.now_g | round) | weigh_total(weight_unit) }}</strong>
+  {%- if dry.share < 1 %}
+  <span aria-hidden="true">→</span><span class="sr-only">, drying to</span>
+  <span class="muted">{{ (dry.crusts_g | round) | weigh_total(weight_unit) }} crusts</span>
+  {%- else %} crusts{% endif %}
+</p>

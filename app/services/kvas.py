@@ -32,6 +32,7 @@ from app.services import followalong, scale, timing
 from app.services.bakeplan import BakePlan, StepSpec
 
 FERMENT, FIZZ, CHILL, STEEP = "kvas_ferment", "kvas_fizz", "kvas_chill", "kvas_steep"
+DRYING, TOAST, POUR = "kvas_dry", "kvas_toast", "kvas_pour"
 MIN_L, MAX_L = 0.25, 50.0
 #: A change in the ferment smaller than this moves nothing.
 RETIME_MIN = 10
@@ -55,6 +56,9 @@ class Mix:
     in_box: bool = False
     jar_id: int | None = None
     strained_l: float | None = None
+    #: Fresh bread to be dried into the crusts, or None for dried crusts.
+    bread_g: float | None = None
+    dry_temp_c: float | None = None
 
     @property
     def volume_l(self) -> float:
@@ -71,12 +75,19 @@ class Line:
     role: str = "other"
 
 
+def bread_for(crusts_g: float) -> float:
+    """Fresh bread that dries to this much, to the nearest 5 g."""
+    return round(crusts_g / words.DRY_YIELD / 5) * 5.0
+
+
 def lines(mix: Mix | Brew) -> tuple[Line, ...]:
     """Everything to weigh, in the order it goes in."""
     style, culture = words.STYLES[mix.style], words.CULTURES[mix.culture]
     grist = mix.grist_per_l * mix.litres
     water = mix.litres * 1000 + grist * style.holds
     made = [Line(style.grist, grist, mix.grist_per_l)]
+    if mix.bread_g:
+        made.insert(0, Line("Rye bread", mix.bread_g, note="fresh"))
     if mix.style == "malt":
         # The malt is scalded in a little of the water and topped up cool,
         # which brings it down to where yeast can go in.
@@ -111,6 +122,11 @@ def _needs_h(mix: Mix | Brew, key: str) -> float:
     return base * words.CULTURES[mix.culture].slower
 
 
+def _dry_h(temp_c: float | None) -> float:
+    """Hours to dry fresh bread at this temperature."""
+    return words.DRY_REF_H / words.DRY_Q10 ** (((temp_c or words.DRY_AT_C) - words.DRY_REF_C) / 10)
+
+
 def specs(mix: Mix) -> tuple[StepSpec, ...]:
     """The brew as `bakeplan` steps."""
     style = words.STYLES[mix.style]
@@ -124,7 +140,9 @@ def specs(mix: Mix) -> tuple[StepSpec, ...]:
 
     ferment, fizz = (_needs_h(mix, key) / _rate(mix.temp_c) * 60 for key in (FERMENT, FIZZ))
     malt = mix.style == "malt"
-    made = [] if malt else [step("kvas_toast", 25, hands_on=True)]
+    made = [] if malt else [step(TOAST, 25, hands_on=True)]
+    if mix.bread_g:
+        made.insert(0, step(DRYING, _dry_h(mix.dry_temp_c) * 60, temp=mix.dry_temp_c or words.DRY_AT_C))
     made += [
         step("kvas_pour", 10, hands_on=True,
              note="Stir the malt into the boiling water. Cover it." if malt else None),
@@ -151,6 +169,7 @@ def start_from_plan(session: Session, mix: Mix, plan: BakePlan, *, now: datetime
         **{name: getattr(mix, name) for name in (
             "style", "culture", "sourness", "jar_id", "litres", "grist_per_l",
             "sugar_per_l", "culture_per_l", "temp_c", "in_box",
+            "bread_g", "dry_temp_c",
         )},
         started_at=begins if underway else None,
         status=BakeStatus.IN_PROGRESS if underway else BakeStatus.PLANNED,
@@ -178,6 +197,8 @@ def write_uses(session: Session, brew: Brew) -> None:
     for old in session.scalars(select(BrewIngredientUse).where(BrewIngredientUse.brew_id == brew.id)):
         session.delete(old)
     for line in lines(brew):
+        if brew.bread_g and line.name == words.STYLES[brew.style].grist:
+            continue  # Made from the bread, not taken from the cupboard.
         found = supplies.match(session, line.name)
         if found is not None:
             session.add(BrewIngredientUse(brew_id=brew.id, ingredient_id=found.id, grams=line.grams))
@@ -219,11 +240,55 @@ def add_check(session: Session, brew: Brew, *, now: datetime, **read) -> BrewChe
     return check
 
 
-def scale_reading(session: Session, now: datetime) -> float | None:
+def set_bread(
+    session: Session, brew: Brew, grams: float, *, temp_c: float, since: datetime | None, now: datetime
+) -> None:
+    """The crusts are being made from this much fresh bread. A brew planned
+    from dried crusts gets a drying step ahead of its toasting, begun at
+    `since`; toasting that had been started has not really begun."""
+    brew.bread_g, brew.dry_temp_c = grams, temp_c
+    step = brew.step(DRYING)
+    if step is None:
+        said = words.STEPS[DRYING]
+        toast = brew.step(TOAST)
+        toast.actual_start = None
+        first = toast.seq
+        for one in brew.stage_logs:
+            one.seq += 1
+        begun = since or now
+        step = BrewStep(
+            seq=first, name=said.name, step_key=DRYING, planned_start=begun, actual_start=begun,
+            hands_on=False, must_be_home=False, notes=said.notes,
+            planned_min=round(_dry_h(temp_c) * 60),
+        )
+        brew.stage_logs.append(step)
+        brew.started_at = min(brew.started_at or begun, begun)
+        brew.status = BakeStatus.IN_PROGRESS
+        session.flush()
+        session.expire(brew, ["stage_logs"])
+        step = brew.step(DRYING)
+    step.planned_temp_c = temp_c
+    if not step.is_running:
+        step.planned_min = round(_dry_h(temp_c) * 60)
+    write_uses(session, brew)
+    retime(session, brew, now=now)
+    followalong.replan(session, brew, now=now)
+
+
+def set_crusts(session: Session, brew: Brew, grams: float) -> None:
+    """What the crusts really weigh: the litres, and all else, follow."""
+    litres = grams / brew.grist_per_l
+    if not MIN_L <= litres <= MAX_L:
+        raise ValueError(f"That would make {litres:.2g} litres, which is not a brew.")
+    brew.litres = litres
+    write_uses(session, brew)
+
+
+def scale_reading(session: Session, now: datetime, *, least: float = 200) -> float | None:
     """What was put on the kitchen scale in the last ten minutes, if it could
     be a vessel of kvas."""
     last = scale.latest_weight(session)
-    if last is None or last.grams is None or last.grams < 200:
+    if last is None or last.grams is None or last.grams < least:
         return None
     return last.grams if now - last.received_at <= timedelta(minutes=10) else None
 
@@ -274,6 +339,44 @@ def _worked(session: Session, brew: Brew, step: BrewStep, now: datetime) -> Prog
     return Progress(done_h / needs, end + timedelta(hours=left_h), temp_c)
 
 
+@dataclass(frozen=True)
+class Drying:
+    """Fresh bread on its way to being crusts."""
+
+    bread_g: float
+    now_g: float
+    crusts_g: float
+    share: float
+    ready_at: datetime
+
+
+def drying_of(brew: Brew, *, now: datetime) -> Drying | None:
+    """How far the bread has dried: its water leaves by the same share each
+    hour. A weight taken on the way says how fast this bread really goes."""
+    step = brew.step(DRYING)
+    if step is None or not brew.bread_g or step.actual_start is None:
+        return None
+    floor, wet = words.DRY_FLOOR, words.WET / (1 - words.WET)
+    solid = brew.bread_g * (1 - words.WET)
+    to_go = math.log((wet - floor) / (words.DRY / (1 - words.DRY) - floor))
+    needs_h, crusts = _dry_h(brew.dry_temp_c), brew.bread_g * words.DRY_YIELD
+    weighed = _last(brew, step, "weight_g")
+    if weighed is not None:
+        gone_h = (weighed.at - step.actual_start).total_seconds() / 3600
+        if weighed.weight_g <= crusts:
+            # Dry already, whatever the hours say.
+            crusts, needs_h = weighed.weight_g, max(gone_h, 1 / 60)
+        elif gone_h >= 0.25:
+            left = min(max((weighed.weight_g / solid - 1 - floor) / (wet - floor), 1e-6), 0.98)
+            needs_h = min(max(to_go * gone_h / -math.log(left), needs_h / 4), needs_h * 4)
+    share = max(((step.actual_end or now) - step.actual_start).total_seconds() / 3600 / needs_h, 0.0)
+    water = floor + (wet - floor) * math.exp(-to_go * min(share, 1.0))
+    return Drying(
+        brew.bread_g, max(solid * (1 + water), crusts) if share < 1 else crusts, crusts, share,
+        step.actual_start + timedelta(hours=needs_h),
+    )
+
+
 def _last(brew: Brew, step: BrewStep, name: str) -> BrewCheck | None:
     """The newest check of this step that says anything of `name`."""
     return next(
@@ -319,10 +422,14 @@ def retime(session: Session, brew: Brew, *, now: datetime) -> bool:
     """Move the running ferment's end, and every step after it, to where the
     temperature and the tasting now put it. True if anything moved."""
     step = _current(brew)
-    if step is None or not step.is_running or step.step_key not in (FERMENT, FIZZ):
+    if step is None or not step.is_running or step.step_key not in (DRYING, FERMENT, FIZZ):
+        return False
+    if step.step_key == DRYING and not brew.bread_g:
         return False
     if step.step_key == FERMENT:
         progress, _ = _ferment(session, brew, step, now)
+    elif step.step_key == DRYING:
+        progress = drying_of(brew, now=now)
     else:
         progress = _worked(session, brew, step, now)
         felt = _last(brew, step, "feel")
@@ -395,8 +502,9 @@ class State:
     ph: float | None = None
     #: 0 still to 4 lively, for the drawing.
     fizz: int = 0
-    #: "steep", "ferment" or "bottle", for the drawing.
+    #: "crusts", "steep", "ferment" or "bottle", for the drawing.
     vessel: str = "steep"
+    drying: Drying | None = None
 
 
 def _bar(*parts: tuple[str, str, float]) -> tuple[Zone, ...]:
@@ -417,6 +525,8 @@ _FERMENT_BAR = _bar(
     ("Going sour", "over", words.SCALE_TO),
 )
 _FIZZ_BAR = _bar(("Building fizz", "working", 0.85), ("Chill it", "ready", 1.2), ("Too long", "over", 1.6))
+_DRY_BAR = _bar(("Drying", "working", 1.0), ("Crisp", "ready", 1.5))
+_TOAST_BAR = _bar(("Toasting", "working", 0.8), ("Dark brown", "ready", 1.2), ("Burning", "over", 1.6))
 _STEEP_BAR = _bar(("Steeping", "working", 0.9), ("Strain it", "ready", 1.5))
 _CHILL_BAR = _bar(("Chilling", "working", 1.0), ("Drink it", "ready", 1.5))
 
@@ -461,6 +571,24 @@ def state_of(session: Session, brew: Brew, *, now: datetime) -> State:
             "ready" if ready else "working", ready_at=step.planned_end, ready_label="Ready",
             zones=_CHILL_BAR, x=_at(share, 1.5), sugar=sugar_of(brew), vessel="bottle", fizz=1,
         )
+    if key == DRYING and running:
+        dry = drying_of(brew, now=now)
+        share = dry.share if dry else _clocked(step, now)
+        ready = share >= 1
+        return State(
+            "dried" if ready else "drying", "Dry enough" if ready else "Drying",
+            "ready" if ready else "working", "See that a piece snaps." if ready else "",
+            ready_at=dry.ready_at if dry else step.planned_end, ready_label="Dry",
+            zones=_DRY_BAR, x=_at(share, 1.5), temp_c=brew.dry_temp_c, vessel="crusts", drying=dry,
+        )
+    if key == TOAST and running:
+        share = _clocked(step, now)
+        tone = "working" if share < 0.8 else "ready" if share < 1.2 else "over"
+        return State(
+            "toasting", {"working": "Toasting", "ready": "Look at them", "over": "Take them out"}[tone], tone,
+            ready_at=step.planned_end, ready_label="Dark brown",
+            zones=_TOAST_BAR, x=_at(share, 1.6), vessel="crusts",
+        )
     if key == STEEP and running:
         share = _clocked(step, now)
         ready = share >= 0.9
@@ -483,7 +611,10 @@ def _vessel(brew: Brew) -> str:
     done = {one.step_key for one in brew.stage_logs if one.is_done}
     if "kvas_bottle" in done:
         return "bottle"
-    return "ferment" if "kvas_strain" in done else "steep"
+    if "kvas_strain" in done:
+        return "ferment"
+    pour = brew.step(POUR)
+    return "crusts" if brew.style == "crusts" and pour and pour.actual_start is None else "steep"
 
 
 def _ph(brew: Brew) -> float | None:

@@ -55,6 +55,10 @@ class Brew(Base):
     #: Stands in the proofing box, whose readings are then its temperature.
     in_box: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
+    #: Fresh bread the crusts are dried from, and how hot; None for crusts
+    #: that were dry already.
+    bread_g: Mapped[float | None] = mapped_column(Float)
+    dry_temp_c: Mapped[float | None] = mapped_column(Float)
     started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     status: Mapped[BakeStatus] = mapped_column(

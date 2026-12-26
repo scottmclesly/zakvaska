@@ -13,10 +13,11 @@
     </p>
     {% endif %}
     {% include "kvas/bar.html" %}
+    {% if state.drying %}{% with dry = state.drying %}{% include "kvas/dry_line.html" %}{% endwith %}{% endif %}
     {% if state.temp_c is not none or state.ph is not none or state.sugar %}
     <dl class="kvas-facts">
       {% if state.temp_c is not none %}
-      <div title="{{ 'Read in the proofing box' if brew.in_box else 'The last temperature given' }}">
+      <div title="{{ 'The dryer' if state.vessel == 'crusts' else 'Read in the proofing box' if brew.in_box else 'The last temperature given' }}">
         <dt>{{ icon("thermo") }}<span class="sr-only">Temperature</span></dt><dd>{{ state.temp_c | temp(temp_unit) }}</dd></div>
       {% endif %}
       {% if state.ph is not none %}

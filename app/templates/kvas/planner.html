@@ -8,6 +8,7 @@
   <input type="hidden" name="was_style" value="{{ mix.style }}">
   <input type="hidden" name="was_culture" value="{{ mix.culture }}">
   <input type="hidden" name="was_litres" value="{{ mix.litres | num }}">
+  <input type="hidden" name="was_crusts" value="{{ "fresh" if mix.bread_g else "dried" }}">
   <input type="hidden" name="was_mode" value="{{ mode }}">
   {% if notes %}
   <div class="errors" role="alert"><ul>{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul></div>
@@ -19,6 +20,17 @@
         <option value="{{ one.key }}"{% if one.key == mix.style %} selected{% endif %}>{{ one.label }}</option>
         {% endfor %}
       </select></label>
+    {% if mix.style == "crusts" %}
+    <label><span>The crusts are</span>
+      <select name="crusts" id="kvas-crusts">
+        <option value="dried"{% if not mix.bread_g %} selected{% endif %}>dried already</option>
+        <option value="fresh"{% if mix.bread_g %} selected{% endif %}>fresh bread, to dry</option>
+      </select></label>
+    {% if mix.bread_g %}
+    <label><span>Dried at <em>°{{ temp_unit }}</em></span>
+      <input name="dry_temp" id="kvas-dry-temp" type="number" step="1" value="{{ dry_display }}"></label>
+    {% endif %}
+    {% endif %}
     <label><span>Started with</span>
       <select name="culture" id="kvas-culture">
         {% for one in words.CULTURES.values() %}
@@ -40,7 +52,7 @@
     <label><span>Litres</span>
       <input name="litres" id="kvas-litres" type="number" min="0.25" max="50" step="any" inputmode="decimal"
              value="{{ mix.litres | num }}"></label>
-    <label><span>{{ "Or crusts to use up" if mix.style == "crusts" else "Or malt to use up" }} <em>{{ unit_label(weight_unit) }}</em></span>
+    <label><span>{{ "Or malt to use up" if mix.style == "malt" else "Or fresh bread to use up" if mix.bread_g else "Or crusts to use up" }} <em>{{ unit_label(weight_unit) }}</em></span>
       <input name="have" id="kvas-have" value="{{ have }}" inputmode="decimal"></label>
   </div>
 

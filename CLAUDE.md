@@ -604,6 +604,9 @@ page that does the same thing. Things to hold to:
   only when the brew stands in it (`in_box`) and only when it reports.
   A check moves the ferment's planned end (`retime`), so the alerts follow.
 - The alcohol is from the same vessel's lost weight, and is an estimate.
+- **Fresh bread** is `Brew.bread_g` (null: dried crusts), and gives the brew a
+  `kvas_dry` step. `kvas.drying_of` is one exponential; a weight taken on the
+  way sets its speed. The litres follow only a weight of the finished crusts.
 - The assistant reads a brew (`get_brew`, `AssistantChat.brew_id`) and has no
   tool that writes to one.
 - The darker brown is tokens on `.is-kvas` (set on `<body>` by the path), in
