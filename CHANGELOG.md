@@ -7,6 +7,12 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.27.3] - 2026-12-25
+
+### Changed
+- The proofing box on the shelf is as tall as it was. Its window is still
+  cropped to the jars at the sides, and shows more over and under them.
+
 ## [1.27.2] - 2026-12-25
 
 ### Fixed

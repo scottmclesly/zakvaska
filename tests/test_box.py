@@ -160,11 +160,11 @@ class TestTheWayIn:
         for jar_id, x in ((1, 0.2), (2, 0.6)):
             session.add(JarRoi(jar_id=jar_id, x=x, y=0.3, w=0.2, h=0.5))
         session.flush()
-        assert box._view(session, frame) == (108.8, 132.0, 422.4, 264.0)
+        assert box._view(session, frame) == (108.8, 105.6, 422.4, 316.8)
         # The camera has moved, and only one jar was found again.
         frame.track_json = '{"camera": [-0.1, 0.0]}'
         frame.rois_json = '{"1": [0.1, 0.3, 0.2, 0.5]}'
-        assert box._view(session, frame) == (44.8, 132.0, 422.4, 264.0)
+        assert box._view(session, frame) == (44.8, 105.6, 422.4, 316.8)
 
     def test_the_windows_view_stays_inside_the_photograph(self, session, clock, jar):
         frame = BoxFrame(taken_at=clock.now, path="x.jpg", width=640, height=480)

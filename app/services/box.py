@@ -734,9 +734,10 @@ class Glance:
 
 #: Round the jars' boxes, as a share of the space they take up.
 VIEW_MARGIN = 0.05
-#: Width over height the drawn window can be. One jar alone gets some of its
-#: surroundings; a long row of jars keeps some height.
-VIEW_ASPECT = (4 / 3, 3.0)
+#: Width over height of the drawn window (partials/box_art.html). The box
+#: stays a box: a row of jars is wider than this, so what is over and under
+#: them shows too (Scott, 2026-12-25).
+VIEW_ASPECT = 4 / 3
 
 
 def _view(session: Session, frame: BoxFrame) -> tuple[float, float, float, float]:
@@ -768,10 +769,10 @@ def _view(session: Session, frame: BoxFrame) -> tuple[float, float, float, float
     if right - left < 1 or bottom - top < 1:
         return (0, 0, fw, fh)
 
-    # To a shape the window can have, by showing more and never less.
+    # To the window's shape, by showing more and never less.
     width, height = right - left, bottom - top
-    wide = min(max(width, height * VIEW_ASPECT[0]), fw)
-    high = min(max(height, width / VIEW_ASPECT[1]), fh)
+    wide = min(max(width, height * VIEW_ASPECT), fw)
+    high = min(max(height, width / VIEW_ASPECT), fh)
     left = min(max(left - (wide - width) / 2, 0), fw - wide)
     top = min(max(top - (high - height) / 2, 0), fh - high)
     return (round(left, 1), round(top, 1), round(wide, 1), round(high, 1))
