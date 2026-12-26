@@ -1,0 +1,38 @@
+{# How a jar is, in a few figures: the card that opens over the shelf while
+   the pointer, or the keyboard, is on the jar (static/js/app.js places it).
+
+   Expects `card` (JarCard), `ready` (its readiness, or None), `live_rise`
+   (services/box.RiseNow, or None) and `box`. A touch screen has no hover:
+   there a tap goes to the jar's page, which says all of this. #}
+{% from "partials/icons.html" import icon %}
+{%- set jar = card.jar -%}
+<div class="jar-glance" id="jar-glance-{{ jar.id }}" popover="manual" role="tooltip">
+  <p class="jg-head">
+    {%- with dot_color = jar.cap_color %}{% include "partials/jar_dot.html" %}{% endwith -%}
+    <strong>{{ jar.name }}</strong>
+    <span class="jg-band{% if ready %} jg-{{ ready.band.value }}{% endif %}">{{ ready.band.label if ready else jar.state.label }}</span>
+  </p>
+  {% if live_rise and live_rise.curve %}
+  <svg class="jg-curve" viewBox="0 0 240 52" aria-hidden="true" focusable="false">
+    <line class="jg-floor" x1="0" x2="240" y1="{{ live_rise.floor_y }}" y2="{{ live_rise.floor_y }}"/>
+    <polyline class="jg-line" points="{{ live_rise.curve }}"{% if jar.cap_color %} style="--cap: {{ jar.cap_color }}"{% endif %}/>
+  </svg>
+  {% endif %}
+  <dl class="jg-facts">
+    {%- if live_rise %}
+    <div><dt>{{ icon("rise") }}Rise now</dt>
+      <dd>{{ "about " if live_rise.unsure }}{{ live_rise.rise_pct | round | int | string | replace("-", "−") }}%</dd></div>
+    <div><dt>{{ icon("bubbles") }}Highest</dt>
+      <dd>{{ live_rise.peak_pct | round | int | string | replace("-", "−") }}% <span class="muted">{{ live_rise.peak_at | since(now) }}</span></dd></div>
+    {%- elif card.rise_pct is not none %}
+    <div><dt>{{ icon("rise") }}Last measured</dt><dd>{{ card.rise_pct | percent }}</dd></div>
+    {%- elif box is defined and box %}
+    <div><dt>{{ icon("rise") }}Rise now</dt><dd class="muted">not read</dd></div>
+    {%- endif %}
+    <div><dt>{{ icon("spoon") }}Last fed</dt><dd>{{ card.status.last_fed_at | since(now) }}</dd></div>
+    <div><dt>{{ icon("clock") }}Next feed</dt>
+      <dd{% if card.status.is_overdue %} class="overdue-text"{% endif %}>
+        {%- if card.status.next_due_at %}{{ card.status.next_due_at | until(now) }}
+        {%- elif jar.state.wants_feeding %}after first feed{% else %}none planned{% endif %}</dd></div>
+  </dl>
+</div>

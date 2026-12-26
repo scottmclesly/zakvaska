@@ -7,6 +7,17 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.26.3] - 2026-12-25
+
+### Added
+- Pointing at a jar on the shelf opens a card with how it is: its rise since
+  the feed as a small curve, the rise now, the highest and when, when it was
+  last fed and when it is next due. The keyboard opens it too.
+
+### Changed
+- The rise is no longer written on the drawn jars. The level in the glass
+  and the line left at the peak still show it.
+
 ## [1.26.2] - 2026-12-25
 
 ### Removed

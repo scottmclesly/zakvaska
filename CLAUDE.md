@@ -348,7 +348,9 @@ back; there are no commands for it. Things to hold to:
   (`box.rise_series`); nothing is stored as a percentage.
 - **On the home shelf** the box is `partials/box_art.html` from
   `box.glance`, and each jar's level is `box.rise_now` (the last point of
-  `rise_series` since the feed, None once it is half an hour old). A
+  `rise_series` since the feed, None once it is half an hour old). No
+  figures or labels on or under the jars (Scott, 2026-12-25): they go in
+  the hover card, `partials/jar_glance.html`. A
   temperature nobody measures is dashes, never a guess. `/box/label` (with
   the training set) and `/box/calibrate` are Settings' Proofing box
   tab by their looks only: their addresses stay outside `/settings` so a paired phone

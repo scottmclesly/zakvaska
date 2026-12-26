@@ -3072,23 +3072,59 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
 .box-stand.is-quiet .box-lamp { fill: var(--machine-button); }
 .box-stand.is-quiet .box-photo { opacity: 0.45; filter: saturate(0.4); }
 
-/* The rise the box reads now, written on the glass at the starter's top. */
-.jar-rise {
-  position: absolute;
-  right: 2%;
-  transform: translateY(-108%);
-  padding: 1px var(--s-1);
-  border-radius: var(--r-sm);
+/* A jar's figures, opened over the page while the pointer is on the jar. In
+   the top layer (popover), because the shelf clips what hangs out of it. */
+.jar-glance {
+  position: fixed;
+  inset: auto;
+  width: 264px;
+  margin: 0;
+  padding: var(--s-3) var(--s-4) var(--s-4);
+  overflow: visible;
+  pointer-events: none;
   background: var(--card);
-  border: 1px solid var(--accent);
   color: var(--ink);
-  font-size: max(var(--text-xs), 11cqi);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: var(--leading-tight);
-  white-space: nowrap;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--lift-2);
 }
-.jar-rise.is-unsure { border-style: dashed; color: var(--ink-soft); }
+/* The point that ties it to its jar: --at is where the jar's middle is. */
+.jar-glance::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: var(--at, 50%);
+  width: 12px;
+  height: 12px;
+  transform: translateX(-50%) rotate(45deg);
+  background: var(--card);
+  border: solid var(--line);
+  border-width: 1px 0 0 1px;
+}
+.jar-glance.is-above::before { top: auto; bottom: -7px; border-width: 0 1px 1px 0; }
+.jg-head { display: flex; align-items: center; gap: var(--s-2); margin: 0; }
+.jg-head strong { font-family: var(--display); font-size: var(--text-lg); }
+.jg-band { margin-left: auto; font-size: var(--text-sm); font-weight: 700; color: var(--ink-soft); }
+.jg-rising { color: var(--band-rising); }
+.jg-peak { color: var(--band-peak); }
+.jg-ok { color: var(--band-ok); }
+.jg-past { color: var(--band-past); }
+.jg-hungry { color: var(--danger); }
+.jg-curve { display: block; width: 100%; height: auto; margin-top: var(--s-3); overflow: visible; }
+.jg-floor { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.jg-line {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cap, var(--accent)) 75%, var(--ink));
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.jg-facts { display: grid; gap: var(--s-2); margin: var(--s-3) 0 0; font-size: var(--text-sm); }
+.jg-facts > div { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.jg-facts dt { display: flex; align-items: center; gap: var(--s-2); color: var(--ink-soft); }
+.jg-facts dt .icon { width: 16px; height: 16px; }
+.jg-facts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.jg-facts dd .muted { font-weight: 400; }
 
 @media (max-width: 560px) {
   .shelf-prop { display: none; }

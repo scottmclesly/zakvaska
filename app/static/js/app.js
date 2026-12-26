@@ -884,3 +884,66 @@ document.addEventListener("click", function (event) {
     }
   });
 })();
+
+// --- A jar's card on the shelf ---------------------------------------------
+// Pointing at a jar, or reaching it by keyboard, opens its card under it
+// (partials/jar_glance.html). Not by touch: there a tap is the way to the
+// jar's page. On the document, because the shelf replaces itself; when it
+// does so under the pointer the new card opens where the old one was.
+(function () {
+  var shown = null;
+
+  function hide() {
+    if (shown && shown.isConnected && shown.matches(":popover-open")) shown.hidePopover();
+    shown = null;
+  }
+
+  function show(jar) {
+    var card = document.getElementById(jar.getAttribute("aria-describedby"));
+    if (!card || !card.showPopover) return;
+    if (card === shown) return;
+    hide();
+    card.showPopover();
+    shown = card;
+    var at = jar.getBoundingClientRect();
+    var wide = document.documentElement.clientWidth;
+    var middle = at.left + at.width / 2;
+    var left = Math.max(8, Math.min(middle - card.offsetWidth / 2, wide - card.offsetWidth - 8));
+    var above = at.bottom + 14 + card.offsetHeight > window.innerHeight && at.top > card.offsetHeight + 14;
+    card.classList.toggle("is-above", above);
+    card.style.left = left + "px";
+    card.style.top = (above ? at.top - card.offsetHeight - 14 : at.bottom + 14) + "px";
+    card.style.setProperty("--at", middle - left + "px");
+  }
+
+  function jarOf(event) {
+    var on = event.target;
+    return on && on.closest ? on.closest(".shelf-jar[aria-describedby]") : null;
+  }
+
+  document.addEventListener("pointerover", function (event) {
+    if (event.pointerType === "touch") return;
+    var jar = jarOf(event);
+    if (jar) show(jar);
+    else hide();
+  });
+  document.documentElement.addEventListener("pointerleave", hide);
+  document.addEventListener("focusin", function (event) {
+    var jar = jarOf(event);
+    if (jar && jar.matches(":focus-visible")) show(jar);
+    else hide();
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") hide();
+  });
+  window.addEventListener("scroll", hide, { passive: true, capture: true });
+  // Settled, not swapped: settling puts an element's own attributes back,
+  // and with them would go the place the card was just given.
+  document.addEventListener("htmx:afterSettle", function () {
+    if (shown && shown.isConnected) return;
+    var was = shown;
+    shown = null;
+    var jar = was && document.querySelector('.shelf-jar[aria-describedby="' + was.id + '"]');
+    if (jar) show(jar);
+  });
+})();

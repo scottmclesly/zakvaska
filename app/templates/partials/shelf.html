@@ -22,17 +22,18 @@
         {% if card.status.is_overdue %}
         <span class="shelf-tag">feed me</span>
         {% endif %}
-        <a class="shelf-jar" href="/jars/{{ jar.id }}">
+        <a class="shelf-jar" href="/jars/{{ jar.id }}" aria-describedby="jar-glance-{{ jar.id }}">
           {#- How the jar is this minute, where the page worked it out. -#}
           {% set made = plans.get(jar.id) if plans is defined and plans else none %}
           {% set ready = made.readiness_at(now) if made else none %}
-          {% with rise_pct = card.rise_pct, art_class = "jar-art-shelf",
+          {% set live_rise = rises.get(jar.id) if rises is defined else none %}
+          {% with rise_pct = card.rise_pct, with_title = false, art_class = "jar-art-shelf",
                   mood = ready.band.value if ready else none,
-                  live_rise = rises.get(jar.id) if rises is defined else none,
                   overdue = card.status.is_overdue %}
             {% include "partials/jar_art.html" %}
           {% endwith %}
         </a>
+        {% include "partials/jar_glance.html" %}
       </li>
       {% endfor %}
 

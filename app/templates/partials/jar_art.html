@@ -5,6 +5,7 @@
      art_class   a size class (jar-art-lg, jar-art-shelf)
      with_label  false to leave the taped label off
      dusty       true for a jar that has been put away a while
+     with_title  false where a card says it all on hover (the shelf)
      mood        where the jar is between feeds, as the ribbon's band name
                  (rising, peak, ok, past, hungry): a starter at its peak
                  stands domed and foaming, a hungry one has slumped and
@@ -12,7 +13,7 @@
      overdue     true once the feed this jar is waiting for has come due
      live_rise   where the proofing box reads the starter now
                  (services/box.RiseNow): it sets the level, over any older
-                 measurement and over the mood, and is written on the glass
+                 measurement and over the mood
 
    The drawing *moves* by one value, `life` (services/jars.py: active,
    hungry, overdue, resting), worked out here from the jar, its mood and
@@ -88,7 +89,8 @@
     attribute, so the lid, the screw band, the base and the darker edge that
     keeps a white cap readable are all worked out in app.css, and all of them
     theme with the page. -#}
-<span class="jar-fig {{ art_class or '' }}" title="{{ jar.name }}{% if caption %} — {{ caption }}{% endif %}">
+<span class="jar-fig {{ art_class or '' }}"
+      {%- if with_title is not defined or with_title %} title="{{ jar.name }}{% if caption %} — {{ caption }}{% endif %}"{% endif %}>
 {#- `--j` staggers one jar against the next, so a shelf of them does not
     bubble in step. -#}
 <svg class="jar-art {{ art_class or '' }} state-{{ state }}{% if mood %} mood-{{ mood }}{% endif %} life-{{ life }}{% if jar.cap_color %} has-cap{% endif %}"
@@ -244,13 +246,6 @@
   </g>
   {%- endif %}
 </svg>
-{%- if live_rise %}
-<span class="jar-rise{% if live_rise.unsure %} is-unsure{% endif %}" style="top: {{ (fill_top / 103 * 100) | round(1) }}%"
-      title="Risen {{ live_rise.rise_pct | round | int }}% since its feed, read by the proofing box {{ live_rise.at | since(now) }}
-      {%- if live_rise.fallen %}. It peaked at {{ live_rise.peak_pct | round | int }}%{% endif %}
-      {%- if live_rise.unsure %}. The reader is not sure of this one{% endif %}">
-  {{- ("~%d" if live_rise.unsure else "%+d") | format(live_rise.rise_pct | round | int) | replace("-", "\u2212") }}%</span>
-{%- endif %}
 {%- if labelled %}
 <span class="jar-tape{% if jar.is_control %} is-control{% endif %}{% if two_lines %} is-wrapped{% endif %}"
       style="--n: {{ tape_n }}" aria-hidden="true">

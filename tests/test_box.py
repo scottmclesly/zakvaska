@@ -196,7 +196,10 @@ class TestTheLevelOnTheShelf:
         now = box.rise_now(session, jar, clock.now)
         assert 85 <= now.rise_pct <= 115 and not now.fallen
         shelf = client.get("/").text.split('class="shelf-jars"')[1].split("</section>")[0]
-        assert f"+{round(now.rise_pct)}%</span>" in shelf
+        glance = shelf.split('class="jar-glance"')[1].split("</dl>")[0]
+        assert f"<dd>{round(now.rise_pct)}%</dd>" in glance and "Highest" in glance
+        assert 'class="jg-line"' in glance and glance.count("<svg") >= 5  # the curve, and an icon a line
+        assert "%" not in shelf.split('class="shelf-jar"')[1].split("</a>")[0]  # nothing on the jar itself
         fill = float(shelf.split('data-fill="')[1].split('"')[0])
         assert fill == pytest.approx(70 - now.rise_pct / 150 * 38)
 
@@ -205,13 +208,14 @@ class TestTheLevelOnTheShelf:
         now = box.rise_now(session, jar, clock.now)
         assert now.fallen and now.peak_pct > now.rise_pct
         page = client.get("/").text
-        assert "It peaked at" in page and 'class="jar-tide"' in page
+        assert f"{round(now.peak_pct)}% <span" in page and 'class="jar-tide"' in page
 
     def test_an_old_reading_is_not_now(self, client, session, clock, jar):
         self.risen(client, session, clock, jar, [0.3, 0.45])
         clock.tick(minutes=31)
         assert box.rise_now(session, jar, clock.now) is None
-        assert "jar-rise" not in client.get("/").text
+        page = client.get("/").text
+        assert "not read</dd>" in page and "Highest" not in page
 
     def test_a_feed_with_no_photograph_since_has_no_rise(self, client, session, clock, jar):
         self.risen(client, session, clock, jar, [0.3, 0.45])
@@ -234,10 +238,11 @@ class TestTheLevelOnTheShelf:
         session.add(RiseReading(jar_id=jar.id, taken_at=clock.now, level=0.6, confidence=0.1))
         session.commit()
         page = client.get("/").text
-        assert 'class="jar-rise is-unsure"' in page and "not sure of this one" in page
+        assert "<dd>about " in page
 
     def test_a_jar_the_box_has_never_read_is_drawn_as_before(self, client, clock, jar):
-        assert "jar-rise" not in client.get("/").text
+        page = client.get("/").text
+        assert 'class="jar-glance"' in page and "Rise now" not in page and "Last fed" in page
 
 
 class TestFrames:

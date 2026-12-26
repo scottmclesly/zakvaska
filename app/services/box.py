@@ -650,7 +650,12 @@ class RiseNow:
     at: datetime
     rise_pct: float
     peak_pct: float
+    peak_at: datetime
     unsure: bool
+    #: The rise since the feed as a polyline in a 240 by 52 box, and the
+    #: height in it of the level the starter was fed at.
+    curve: str = ""
+    floor_y: float = 0.0
 
     @property
     def fallen(self) -> bool:
@@ -676,12 +681,38 @@ def rise_now(session: Session, jar: Jar, now: datetime) -> RiseNow | None:
     if not points or now - points[-1].at > RISE_FRESH:
         return None
     last = points[-1]
+    peak = max(points, key=lambda p: p.rise_pct)
+    curve, floor_y = _small_curve(points, fed_at)
     return RiseNow(
         at=last.at,
         rise_pct=last.rise_pct,
-        peak_pct=max(p.rise_pct for p in points),
+        peak_pct=peak.rise_pct,
+        peak_at=peak.at,
         unsure=last.confidence < MIN_CONFIDENCE,
+        curve=curve,
+        floor_y=floor_y,
     )
+
+
+def _small_curve(points: list[RisePoint], fed_at: datetime) -> tuple[str, float]:
+    """At most sixty or so marks, each the middle one of its stretch, so one
+    misread photograph does not spike it. The last is always there."""
+    if len(points) < 3:
+        return "", 0.0
+    size = max(1, math.ceil(len(points) / 60))
+    marks = []
+    for i in range(0, len(points), size):
+        stretch = sorted(points[i : i + size], key=lambda p: p.rise_pct)
+        marks.append((points[min(i + size, len(points)) - 1].at, stretch[len(stretch) // 2].rise_pct))
+    marks[-1] = (points[-1].at, points[-1].rise_pct)
+    low = min(0.0, *(v for _, v in marks))
+    high = max(50.0, *(v for _, v in marks))
+    span = max((points[-1].at - fed_at).total_seconds(), 1.0)
+
+    def y(value: float) -> float:
+        return round(49 - 46 * (value - low) / (high - low), 1)
+
+    return " ".join(f"{(at - fed_at).total_seconds() / span * 240:.1f},{y(v)}" for at, v in marks), y(0.0)
 
 
 #: With no photograph for this long the box is drawn as gone quiet.
