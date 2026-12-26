@@ -5,22 +5,19 @@
     box, one press away. Pictures before words: a new thing to say is a
     drawing or a figure first. -#}
 {% from "partials/icons.html" import icon %}
-{#- Three quarters of a ring, filled to `at` (0 to 1, or none), with a mark
-    across it at `mark`. -#}
-{%- macro dial(at, mark, big, words, cls="") -%}
-{%- set turn = 2 * 3.14159265 * 50 -%}
-<svg class="bx-dial {{ cls }}" viewBox="0 0 120 112" role="img" aria-label="{{ words }}">
-  <g transform="rotate(135 60 60)">
-    <circle class="bx-track" cx="60" cy="60" r="50" stroke-dasharray="{{ (turn * 0.75) | round(1) }} {{ turn | round(1) }}"/>
-    {%- if at is not none and at > 0 %}
-    <circle class="bx-fill" cx="60" cy="60" r="50" stroke-dasharray="{{ (turn * 0.75 * at) | round(1) }} {{ turn | round(1) }}"/>
-    {%- endif %}
-    {%- if mark is not none %}
-    <line class="bx-target" x1="101" x2="119" y1="60" y2="60" transform="rotate({{ (mark * 270) | round(1) }} 60 60)"/>
-    {%- endif %}
-  </g>
-  <text class="bx-big" x="60" y="70" text-anchor="middle">{{ big }}</text>
-</svg>
+{#- An upright gauge on the photograph's edge: red, amber and green up its
+    length, the reading's own marker across it, the target's tick beside. -#}
+{%- macro gauge(g, name, figure, target, side) -%}
+<div class="bx-g is-{{ side }}{% if g.how %} is-{{ g.how }}{% endif %}" role="img"
+     aria-label="{{ name }} {{ figure ~ ", " ~ g.word if g.value is not none else "not measured" }}{% if target %}, target {{ target }}{% endif %}">
+  <strong class="bx-g-now">{{ figure if g.value is not none else "\u2013 \u2013" }}</strong>
+  <span class="bx-g-bar">
+    {%- for z in g.zones %}<i class="is-{{ z.how }}" style="bottom: {{ z.bottom }}%; height: {{ z.height }}%"></i>{% endfor %}
+    {%- if g.target_at is not none %}<b class="bx-g-aim" style="bottom: {{ g.target_at }}%">{{ target }}</b>{% endif %}
+    {%- if g.at is not none %}<b class="bx-g-mark" style="bottom: {{ g.at }}%"></b>{% endif %}
+  </span>
+  {{ caller() }}
+</div>
 {%- endmacro -%}
 {% block page_class %}page--wide{% endblock %}
 {% block content %}
@@ -29,40 +26,35 @@
   <a class="bx-setup" href="/box/setup" title="Set up the box" aria-label="Set up the box">{{ icon("gear") }}</a>
 </div>
 <div class="bx" id="box-live" {{ live("/box", "#box-live") }}>
-  <section class="card bx-photo{% if box and not box.photo_fresh %} is-old{% endif %}">
+  <section class="card bx-photo" aria-label="Inside the box">
+    <div class="bx-view{% if box and not box.photo_fresh %} is-old{% endif %}">
     {%- if box and box.frame %}
-    <svg viewBox="{{ box.view | join(' ') }}" role="img" aria-label="Inside the box, {{ box.frame.taken_at | since(now) }}">
-      <image href="/box/frame/{{ box.frame.id }}.jpg" width="{{ box.frame.width }}" height="{{ box.frame.height }}"/>
+    {%- set src = "/box/frame/" ~ box.frame.id ~ ".jpg" %}
+    <svg viewBox="{{ view | join(' ') }}" role="img" aria-label="Inside the box, {{ box.frame.taken_at | since(now) }}">
+      {#- Past the photograph's edge, its own edge carried on, out of focus. -#}
+      <defs><filter id="bx-soft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="14"/></filter>
+        <linearGradient id="bx-edge"><stop offset="0" stop-color="#000"/><stop offset="0.07" stop-color="#fff"/><stop offset="0.93" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
+        <mask id="bx-fade"><rect width="{{ box.frame.width }}" height="{{ box.frame.height }}" fill="url(#bx-edge)"/></mask></defs>
+      <image href="{{ src }}" x="{{ view[0] - 30 }}" y="{{ view[1] - 30 }}" width="{{ view[2] + 60 }}" height="{{ view[3] + 60 }}"
+             preserveAspectRatio="none" filter="url(#bx-soft)"/>
+      <image href="{{ src }}" width="{{ box.frame.width }}" height="{{ box.frame.height }}" mask="url(#bx-fade)"/>
     </svg>
     {%- else %}
     <div class="bx-nothing">{{ icon("camera") }}</div>
     {%- endif %}
+    {%- set heat = "on" if heater.plug_on else "waiting" if heater.running and heater.plug_on is none else "off" %}
+    {%- call gauge(temperature, "Air", temperature.value | temp(temp_unit), temperature.target | temp(temp_unit) if temperature.target is not none else "", "left") %}
+    <a class="bx-heat is-{{ heat }}" href="/box/heater" title="Heater {{ heat }}{% if heater.plug_on and heater.power_w is not none %}, {{ "%.0f" | format(heater.power_w) }} W{% endif %}" aria-label="Heater {{ heat }}">
+      {{- icon("flame") }}<span>{{ heat }}</span></a>
+    {%- endcall %}
+    {%- call gauge(humidity, "Humidity", (humidity.value | round | int ~ "%") if humidity.value is not none else "", "", "right") %}
+    <span class="bx-heat" title="Humidity">{{ icon("drop") }}</span>
+    {%- endcall %}
+    </div>
     {%- for one in concerns %}
     <p class="bx-concern" role="status"><span>{{ one.text }}</span>
       {%- if one.action %} <a class="btn btn-small" href="{{ one.href }}">{{ one.action }}</a>{% endif %}</p>
     {%- endfor %}
-  </section>
-
-  <section class="card bx-air" aria-label="The air in the box">
-    <div class="bx-gauge">
-      {{ dial(air.temp_at, air.target_at, air.temp_c | temp(temp_unit) if air.temp_c is not none else "\u2013 \u2013",
-              "Air " ~ (air.temp_c | temp(temp_unit) if air.temp_c is not none else "not measured"), "is-temp is-" ~ (air.how or "unknown")) }}
-      <p>{{ icon("thermo") }}{% if air.target_c is not none %}<span class="muted">aim</span> {{ air.target_c | temp(temp_unit) }}{% else %}Air{% endif %}</p>
-    </div>
-    <div class="bx-gauge">
-      {{ dial(air.humidity / 100 if air.humidity is not none else none, none,
-              (air.humidity | round | int ~ "%") if air.humidity is not none else "\u2013 \u2013",
-              "Humidity " ~ ((air.humidity | round | int ~ "%") if air.humidity is not none else "not measured"), "is-damp") }}
-      <p>{{ icon("drop") }}Humidity</p>
-    </div>
-    {%- set heat = "on" if heater.plug_on else "waiting" if heater.running and heater.plug_on is none else "off" %}
-    <a class="bx-gauge bx-heater is-{{ heat }}" href="/box/heater">
-      <svg class="bx-dial" viewBox="0 0 120 112" role="img" aria-label="The heater is {{ heat }}">
-        <circle class="bx-track" cx="60" cy="56" r="44"/>
-        <path class="bx-flame" d="M60 26c3 17 24 24 24 44a24 24 0 0 1-48 0c0-10 5-16 10-20 1 7 5 11 9 12-3-14-1-27 5-36z"/>
-      </svg>
-      <p>Heater {{ heat }}{% if heater.plug_on and heater.power_w is not none %} <span class="muted">{{ "%.0f" | format(heater.power_w) }} W</span>{% endif %}</p>
-    </a>
   </section>
 
   {%- if tiles %}

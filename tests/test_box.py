@@ -226,13 +226,29 @@ class TestTheBoxsPage:
     def test_the_air_stands_on_its_dial(self, client, session, clock, jar):
         client.post("/api/sensors/box", json=reading(air_c=25.0))
         page = self.page(client)
-        assert ">77°F</text>" in page and ">61%</text>" in page
+        assert ">77°F</strong>" in page and ">61%</strong>" in page
+        assert page.count('class="bx-g ') == 2 and page.count("<i class=") == 10
 
-    @pytest.mark.parametrize(("celsius", "how"), [(20.0, "cold"), (26.0, "right"), (30.0, "warm")])
-    def test_the_dial_says_how_far_from_the_target(self, client, clock, session, celsius, how):
+    @pytest.mark.parametrize(("celsius", "how", "word"), [
+        (20.0, "bad", "too cold"), (23.0, "warn", "cool"), (26.0, "ok", "right"),
+        (29.0, "warn", "warm"), (33.0, "bad", "too hot"),
+    ])
+    def test_the_temperature_is_green_amber_or_red_by_its_target(self, client, clock, celsius, how, word):
         client.post("/api/sensors/box", json=reading(air_c=celsius))
-        air = box_view.air(clock.now, {"target_c": 26.0})
-        assert air.how == how and 0 < air.temp_at < 1
+        gauge = box_view.temperature(clock.now, 26.0)
+        assert (gauge.how, gauge.word) == (how, word)
+        # The marker stands in the zone it is coloured for.
+        zone = next(z for z in gauge.zones if z.bottom <= gauge.at <= z.bottom + z.height)
+        assert zone.how == how and sum(z.height for z in gauge.zones) == pytest.approx(100, abs=0.1)
+
+    @pytest.mark.parametrize(("rh", "how"), [(30.0, "bad"), (50.0, "warn"), (70.0, "ok"), (90.0, "warn"), (98.0, "bad")])
+    def test_the_humidity_too(self, client, clock, rh, how):
+        client.post("/api/sensors/box", json=reading(rh=rh))
+        assert box_view.humidity(clock.now).how == how
+
+    def test_nothing_measured_is_no_colour(self, client, clock):
+        gauge = box_view.temperature(clock.now, None)
+        assert gauge.how == "" and gauge.at is None and gauge.target_at is None and len(gauge.zones) == 5
 
     def test_a_jar_in_the_box_shows_its_rise_and_the_day(self, client, session, clock, jar):
         TestTheRiseCurve().a_day(client, session, clock, jar, [0.3, 0.36, 0.45, 0.6])
@@ -278,7 +294,7 @@ class TestTheLevelOnTheShelf:
         assert fill == pytest.approx(70 - now.rise_pct / 150 * 38)
 
     def test_a_fall_leaves_its_line_at_the_peak(self, client, session, clock, jar):
-        self.risen(client, session, clock, jar, [0.3, 0.45, 0.6, 0.45])
+        self.risen(client, session, clock, jar, [0.3, 0.45, 0.6, 0.6, 0.6, 0.45, 0.45])
         now = box.rise_now(session, jar, clock.now)
         assert now.fallen and now.peak_pct > now.rise_pct
         page = client.get("/").text
@@ -582,7 +598,65 @@ class TestTheIceBath:
         assert box.temperature_series(session, jar, T0 - timedelta(hours=1))[0].celsius == pytest.approx(24.0)
 
 
+class TestARiseReadAsAWhole:
+    """box._one_rise: what the first week of real photographs did to it."""
+
+    def rise(self, *levels, confidence=0.9):
+        return box._one_rise([
+            RiseReading(jar_id=1, level=v, confidence=confidence, taken_at=T0 + timedelta(minutes=5 * i))
+            for i, v in enumerate(levels)
+        ])
+
+    def test_a_smear_over_the_starter_is_not_what_it_rose_from(self):
+        """Old Rye, 23 Dec 2026: the smear read 0.51, the starter was at 0.37."""
+        rise = self.rise(*[0.51] * 12, *[0.47] * 6, *[0.42] * 6, *[0.37] * 6, *[0.38] * 6)
+        assert min(p.rise_pct for p in rise.points) == 0 and rise.low_since is None
+        assert rise.points[0].at >= T0 + timedelta(minutes=5 * 11)   # not known under the smear
+        assert rise.points[0].rise_pct == pytest.approx(27, abs=12)
+
+    def test_a_starter_that_falls_back_ends_at_nothing_and_not_under_it(self):
+        rise = self.rise(*[0.24] * 6, *[0.35] * 6, *[0.42] * 6, *[0.30] * 6, *[0.23] * 6)
+        assert max(p.rise_pct for p in rise.points) == pytest.approx(83, abs=3)
+        assert min(p.rise_pct for p in rise.points) == 0
+
+    def test_starter_taken_out_is_not_a_fall(self):
+        """Wheat DIY, 25 Dec: 0.40 to 0.09 of the jar, fed at 0.23."""
+        rise = self.rise(*[0.23] * 6, *[0.40] * 6, *[0.09] * 4)
+        assert rise.low_since is not None and rise.points[-1].rise_pct > 50
+
+    def test_one_bad_photograph_is_not_starter_taken_out(self):
+        assert self.rise(*[0.23] * 6, *[0.40] * 6, 0.02).low_since is None
+        mended = self.rise(*[0.23] * 6, 0.02, *[0.40] * 6)
+        assert mended.low_since is None and min(p.rise_pct for p in mended.points) == 0
+
+    def test_something_in_front_for_a_while_leaves_no_mark(self):
+        rise = self.rise(*[0.23] * 6, *[0.40] * 6, *[0.05] * 6, *[0.40] * 6)
+        assert rise.low_since is None and rise.points[-1].rise_pct == pytest.approx(74, abs=2)
+
+    def test_a_first_photograph_misread_low_is_not_what_it_rose_from(self):
+        rise = self.rise(0.05, *[0.3] * 6, *[0.45] * 6)
+        assert rise.points[-1].rise_pct == pytest.approx(50, abs=1)
+
+    def test_nothing_sure_is_nothing(self):
+        assert self.rise(0.3, 0.4, confidence=0.1).points == []
+
+
 class TestTheRiseCurve:
+    def test_a_jar_holding_less_than_it_was_fed_says_so_and_shows_no_rise(self, client, session, clock, jar):
+        self.a_day(client, session, clock, jar, [0.4, 0.4, 0.4, 0.6, 0.6, 0.6, 0.12, 0.12, 0.12, 0.12])
+        assert box.rise_now(session, jar, clock.now) is None
+        page = client.get("/box").text
+        assert f"{jar.name} holds less than it was fed" in page and f'href="/jars/{jar.id}"' in page
+
+    def test_a_feed_from_days_ago_is_still_what_it_rose_from(self, client, session, clock, jar):
+        self.a_day(client, session, clock, jar, [0.3, 0.3, 0.3])
+        clock.tick(days=4)
+        for _ in range(3):
+            clock.tick(minutes=5)
+            post_frame(client, [Drawn(0.6)])
+        points = box.rise_series(session, jar, clock.now - timedelta(hours=1))
+        assert len(points) == 3 and 85 <= points[-1].rise_pct <= 115
+
     def a_day(self, client, session, clock, jar, levels: list[float]) -> None:
         """Mark the jar, feed it, then a frame every five minutes at `levels`."""
         _, made = post_frame(client, [Drawn(levels[0])])

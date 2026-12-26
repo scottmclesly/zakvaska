@@ -602,39 +602,115 @@ class RisePoint:
     confidence: float
 
 
-def rise_series(session: Session, jar: Jar, since: datetime) -> list[RisePoint]:
-    """How far the starter had risen at each frame since `since`, against
-    where it stood in the first trusted frame after the feed before it."""
-    readings = list(
-        session.scalars(
-            select(RiseReading)
-            .where(RiseReading.jar_id == jar.id, RiseReading.taken_at >= since - timedelta(days=2))
-            .order_by(RiseReading.taken_at)
-        )
-    )
-    feeds = [
-        f.fed_at
-        for f in session.scalars(
-            select(Feeding).where(Feeding.jar_id == jar.id).order_by(Feeding.fed_at)
+#: Fed starter is all still in the jar, so it cannot stand lower than it was
+#: fed. A level this far under the lowest seen so far is not a fall: some was
+#: taken out, or something stands in front of the jar.
+TAKEN_OUT = 0.8
+#: The first level after a feed is the smear the feed left on the glass, not
+#: the starter, when the starter later proves to stand this far under it...
+SMEARED = 1.1
+#: ...and it is still the smear until the level read moves by this much.
+MOVED_OFF = 0.02
+
+
+@dataclass(frozen=True)
+class RiseSince:
+    """One feed's rise, read as a whole (`_one_rise`)."""
+
+    points: list[RisePoint]
+    #: Since when the jar has held less than it was fed, if it does now.
+    low_since: datetime | None = None
+
+
+def _one_rise(readings: list[RiseReading]) -> RiseSince:
+    """The rise after one feed, from its readings in order.
+
+    What it rose from is the lowest the starter has stood, not the first
+    level read: right after a feed the wall above the starter is smeared,
+    and the smear reads as starter until the starter climbs past it or it
+    dries (Old Rye, 23 Dec 2026: "fed at" 0.51 of the jar, really 0.37, so
+    every later level came out negative). Nothing here is ever under zero."""
+    trusted = [i for i, r in enumerate(readings) if r.confidence >= MIN_CONFIDENCE]
+    if not trusted:
+        return RiseSince([])
+    readings = readings[trusted[0]:]
+    if len(readings) > 2:
+        one, two, three = (r.level for r in readings[:3])
+        if one < two * TAKEN_OUT and abs(three - two) <= MOVED_OFF and readings[2].taken_at - readings[0].taken_at < RISE_FRESH:
+            readings = readings[1:]  # nothing climbs that far in minutes and then stands: a misread
+    last = len(readings) - 1
+    levels = []
+    for i in range(last + 1):  # the middle one of five: one misread is not a level
+        reach = min(2, i, last - i)
+        near = sorted(r.level for r in readings[i - reach: i + reach + 1])
+        levels.append(near[reach])
+    floor = first = levels[0]
+    held = []
+    low: list[RiseReading] = []
+    for reading, level in zip(readings, levels, strict=True):
+        if level < floor * TAKEN_OUT:
+            low.append(reading)
+            continue
+        low = []
+        floor = min(floor, level)
+        held.append((reading, level))
+    # Three photographs running, or it was one bad one.
+    low_since = low[0].taken_at if len(low) >= 3 else None
+    if first > floor * SMEARED:
+        clear = next((i for i, (_, level) in enumerate(held) if abs(level - first) > MOVED_OFF), 0)
+        held = held[clear:]
+    points = []
+    for reading, level in held:
+        rise = rise_vision.rise_percent(max(level, floor), floor)
+        if rise is not None:
+            points.append(RisePoint(reading.taken_at, rise, reading.confidence))
+    return RiseSince(points, low_since)
+
+
+def _rises(session: Session, jar: Jar, since: datetime) -> list[RiseSince]:
+    """Every feed's rise with anything after `since` in it, oldest first,
+    each read from its own feed however long ago that was."""
+    fed = [
+        at for at in session.scalars(
+            select(Feeding.fed_at).where(Feeding.jar_id == jar.id).order_by(Feeding.fed_at)
         )
     ]
-    points: list[RisePoint] = []
-    baseline: float | None = None
-    feed_at: datetime | None = None
-    upcoming = list(feeds)
+    before = [at for at in fed if at <= since]
+    fed = before[-1:] + fed[len(before):]
+    if not fed:
+        return []
+    readings = session.scalars(
+        select(RiseReading)
+        .where(RiseReading.jar_id == jar.id, RiseReading.taken_at >= fed[0])
+        .order_by(RiseReading.taken_at)
+    )
+    parts: list[list[RiseReading]] = [[] for _ in fed]
+    at = 0
     for reading in readings:
-        while upcoming and upcoming[0] <= reading.taken_at:
-            feed_at, baseline = upcoming.pop(0), None  # a new feed: a new baseline to find
-        if feed_at is None:
-            continue  # before any feed there is nothing to rise from
-        if baseline is None:
-            if reading.confidence < MIN_CONFIDENCE:
-                continue
-            baseline = reading.level
-        rise = rise_vision.rise_percent(reading.level, baseline)
-        if rise is not None and reading.taken_at >= since:
-            points.append(RisePoint(reading.taken_at, rise, reading.confidence))
-    return points
+        while at + 1 < len(fed) and fed[at + 1] <= reading.taken_at:
+            at += 1
+        parts[at].append(reading)
+    return [_one_rise(part) for part in parts]
+
+
+def rise_series(session: Session, jar: Jar, since: datetime) -> list[RisePoint]:
+    """How far the starter had risen at each frame since `since`, over where
+    it stood when it was fed."""
+    return [p for rise in _rises(session, jar, since) for p in rise.points if p.at >= since]
+
+
+def low_since(session: Session, jar: Jar, now: datetime) -> datetime | None:
+    """Since when the jar has held less than it was fed, going by the box:
+    some was taken out and not written down. None when it does not, or when
+    the box has not read it lately."""
+    seen = session.scalar(
+        select(RiseReading.taken_at).where(RiseReading.jar_id == jar.id)
+        .order_by(RiseReading.taken_at.desc()).limit(1)
+    )
+    if seen is None or now - seen > RISE_FRESH:
+        return None
+    rises = _rises(session, jar, now)
+    return rises[-1].low_since if rises else None
 
 
 #: A level read longer ago than this is not where the starter stands now.
@@ -677,7 +753,12 @@ def rise_now(session: Session, jar: Jar, now: datetime) -> RiseNow | None:
         .order_by(Feeding.fed_at.desc()).limit(1)
     )
     # From the feed itself, however long ago: what it rose from was read then.
-    points = rise_series(session, jar, fed_at) if fed_at is not None else []
+    if fed_at is None:
+        return None
+    rises = _rises(session, jar, fed_at)
+    if not rises or rises[-1].low_since is not None:
+        return None
+    points = rises[-1].points
     if not points or now - points[-1].at > RISE_FRESH:
         return None
     last = points[-1]
@@ -734,6 +815,10 @@ class Glance:
 
 #: Round the jars' boxes, as a share of the space they take up.
 VIEW_MARGIN = 0.05
+#: On the box's own page the photograph is the page: this shape, and this
+#: share of the jars' width kept clear at each side for the gauges. Where the
+#: jars stand at the photograph's edge that is past it (box/index.html fills it).
+WIDE_ASPECT, WIDE_SIDE = 16 / 10, 0.16
 #: Width over height of the drawn window (partials/box_art.html). The box
 #: stays a box: a row of jars is wider than this, so what is over and under
 #: them shows too (Scott, 2026-12-25).
@@ -776,6 +861,17 @@ def _view(session: Session, frame: BoxFrame) -> tuple[float, float, float, float
     left = min(max(left - (wide - width) / 2, 0), fw - wide)
     top = min(max(top - (high - height) / 2, 0), fh - high)
     return (round(left, 1), round(top, 1), round(wide, 1), round(high, 1))
+
+
+def wide_view(session: Session, frame: BoxFrame) -> tuple[float, float, float, float]:
+    """The part of the photograph the box's page shows. x may be under zero
+    and the width past the photograph's: the gauges stand clear of the jars."""
+    x, y, w, h = _view(session, frame)
+    side = w * WIDE_SIDE
+    x, w = x - side, w + 2 * side
+    high = min(w / WIDE_ASPECT, frame.height)
+    y = min(max(y + (h - high) / 2, 0), frame.height - high)
+    return (round(x, 1), round(y, 1), round(w, 1), round(high, 1))
 
 
 def seen(session: Session) -> bool:

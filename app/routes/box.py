@@ -124,7 +124,9 @@ def box_page(request: Request, ctx: Ctx):
         context={
             "title": "The box",
             "box": glance,
-            "air": box_view.air(ctx.now, panel),
+            "view": box.wide_view(ctx.session, frame) if frame else None,
+            "temperature": box_view.temperature(ctx.now, panel["target_c"]),
+            "humidity": box_view.humidity(ctx.now),
             "heater": panel,
             "tiles": tiles,
             "concerns": box_view.concerns(ctx.session, frame, cards, ctx.now, panel),

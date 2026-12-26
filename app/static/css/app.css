@@ -4746,15 +4746,16 @@ form[data-sending] .btn:disabled { cursor: progress; }
 .bx { display: grid; gap: var(--s-4); }
 .bx > * { min-width: 0; margin: 0; }
 .bx-photo { padding: 0; overflow: hidden; }
-.bx-photo > svg { display: block; width: 100%; height: auto; }
-.bx-photo.is-old > svg { opacity: 0.45; filter: saturate(0.4); }
-.bx-nothing { display: grid; place-items: center; aspect-ratio: 4 / 3; color: var(--ink-soft); }
+.bx-view > svg { display: block; width: 100%; height: auto; }
+.bx-view.is-old > svg { opacity: 0.45; filter: saturate(0.4); }
+.bx-nothing { display: grid; place-items: center; aspect-ratio: 16 / 10; color: var(--ink-soft); }
 .bx-nothing .icon { width: 56px; height: 56px; margin: 0; }
-.bx-concern {
+.bx-photo > .bx-concern {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--s-3);
+  max-width: none;
   margin: 0;
   padding: var(--s-3) var(--s-4);
   font-weight: 600;
@@ -4763,24 +4764,44 @@ form[data-sending] .btn:disabled { cursor: progress; }
 }
 .bx-concern .btn { flex: 0 0 auto; }
 
-.bx-air { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); padding: var(--s-4); }
-.bx-gauge { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-1); color: var(--ink); text-align: center; text-decoration: none; }
-.bx-gauge p { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s-1); margin: 0; font-size: var(--text-sm); font-weight: 600; }
-.bx-gauge p .icon { width: 16px; height: 16px; margin: 0; }
-.bx-dial { display: block; width: 100%; max-width: 150px; height: auto; overflow: visible; }
-.bx-dial circle { fill: none; stroke-width: 9; stroke-linecap: round; }
-.bx-track { stroke: var(--line); }
-.bx-fill { stroke: var(--ink-soft); }
-.is-right .bx-fill { stroke: var(--ok); }
-.is-cold .bx-fill { stroke: var(--band-rising); }
-.is-warm .bx-fill { stroke: var(--warn); }
-.is-damp .bx-fill { stroke: var(--starter-chilled); }
-.bx-target { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
-.bx-big { fill: var(--ink); font-family: var(--display); font-size: 27px; font-weight: 700; }
-.bx-heater .bx-track { stroke-width: 3; }
-.bx-flame { fill: none; stroke: var(--ink-soft); stroke-width: 3; stroke-linejoin: round; opacity: 0.6; }
-.bx-heater.is-on .bx-flame { fill: var(--warn); stroke: var(--warn); opacity: 1; }
-.bx-heater.is-on .bx-track { stroke: var(--warn); }
+/* The gauges stand on the photograph, which is the same in either theme, so
+   their colours are too: a street light's, on smoked glass. */
+.bx-view { position: relative; }
+.bx-g {
+  position: absolute;
+  top: 4%;
+  bottom: 4%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3%;
+  width: 10.5%;
+  min-width: 46px;
+  padding: 1.2% 0;
+  color: #fff;
+  background: rgb(12 10 8 / 0.62);
+  border-radius: var(--r-lg, 14px);
+  --lamp: #fff;
+}
+.bx-g.is-left { left: 1.2%; }
+.bx-g.is-right { right: 1.2%; }
+.bx-g.is-ok { --lamp: #5fd38a; }
+.bx-g.is-warn { --lamp: #ffc247; }
+.bx-g.is-bad { --lamp: #ff6b5e; }
+.bx-g-now { color: var(--lamp); font-family: var(--display); font-size: clamp(0.95rem, 2.3vw, 1.7rem); font-variant-numeric: tabular-nums; line-height: 1.1; white-space: nowrap; }
+.bx-g-bar { position: relative; flex: 1; width: clamp(8px, 1.3vw, 16px); }
+.bx-g-bar i { position: absolute; left: 0; right: 0; box-shadow: inset 0 0 0 0.5px rgb(12 10 8 / 0.5); }
+.bx-g-bar i.is-ok { background: #3fae69; }
+.bx-g-bar i.is-warn { background: #e0a126; }
+.bx-g-bar i.is-bad { background: #c9463b; }
+.bx-g-bar i:first-of-type { border-radius: 0 0 99px 99px; }
+.bx-g-bar i:last-of-type { border-radius: 99px 99px 0 0; }
+.bx-g-mark { position: absolute; left: -7px; right: -7px; height: 6px; margin-bottom: -3px; background: #fff; border-radius: 3px; box-shadow: 0 0 0 2px rgb(12 10 8 / 0.75); }
+.bx-g-aim { position: absolute; left: calc(100% + 3px); padding-left: 9px; font-size: clamp(0.62rem, 1vw, 0.8rem); font-weight: 600; line-height: 1; transform: translateY(50%); }
+.bx-g-aim::before { content: ""; position: absolute; left: 0; top: 50%; width: 7px; height: 2px; margin-top: -1px; background: #fff; }
+.bx-heat { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; color: rgb(255 255 255 / 0.75); font-size: clamp(0.62rem, 1vw, 0.8rem); font-weight: 600; text-decoration: none; }
+.bx-heat .icon { width: clamp(16px, 2vw, 24px); height: clamp(16px, 2vw, 24px); margin: 0; }
+.bx-heat.is-on { color: #ffb347; }
 
 .bx-jars { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: var(--s-4); padding: 0; list-style: none; }
 .bx-jars > .card { margin: 0; padding: 0; }
@@ -4803,18 +4824,11 @@ form[data-sending] .btn:disabled { cursor: progress; }
 .bx-air-line { fill: none; stroke: var(--band-past); stroke-width: 2; stroke-linejoin: round; }
 .bx-aim { stroke: var(--ink-soft); stroke-width: 1.2; stroke-dasharray: 5 4; }
 @media (max-width: 640px) {
+  .bx-g-aim { font-size: 0; }  /* the tick stays */
   .bx-jar { padding: var(--s-3) var(--s-4); }
   .bx-jar .jar-fig, .bx-jar .jar-art { width: 60px; }
   .bx-day svg { overflow: visible; padding-left: var(--s-3); }
   .bx-day .bc-tick { font-size: 19px; }
-}
-@media (min-width: 900px) {
-  .bx { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
-  .bx-jars, .bx-day { grid-column: 1 / -1; }
-  /* The temperature is the one looked for: it gets the width. */
-  .bx-air { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: center; }
-  .bx-gauge:first-child { grid-column: 1 / -1; }
-  .bx-gauge:first-child .bx-dial { max-width: 230px; }
 }
 
 /* --- Supplies (Settings → Supplies; templates/supplies/) -----------------

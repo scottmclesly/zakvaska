@@ -7,6 +7,22 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.28.1] - 2026-12-25
+
+### Changed
+- On the box's page the photograph is the full width, and the gauges stand on
+  it, upright, at its left and right edges: temperature and humidity in green,
+  amber and red, with the heater under the temperature.
+
+### Fixed
+- A jar's rise is never under zero. It was measured from the first level read
+  after a feed, which could be the smear on the glass above the starter. It is
+  now measured from the lowest the starter has stood since the feed.
+- A jar that holds less than it was fed says so, and shows no rise, instead of
+  a large negative one.
+- One misread photograph no longer puts a spike in the rise, and a jar fed
+  more than two days ago is still measured from its own feed.
+
 ## [1.28.0] - 2026-12-25
 
 ### Changed

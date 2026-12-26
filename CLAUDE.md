@@ -352,8 +352,11 @@ back; there are no commands for it. Things to hold to:
   the dark run that starts at the floor, and knows the feeding band (above
   the starter, hidden behind it, or capping it, where the level is the
   band's middle). A `JarRoi` is the **inside** of a jar as fractions of the
-  frame. Rise is against the first trusted reading after each feed
-  (`box.rise_series`); nothing is stored as a percentage.
+  frame. Rise is against the **lowest** the starter has stood since each feed
+  (`box._one_rise`), never the first reading: that is often the smear on the
+  glass. Fed starter cannot stand lower than it was fed, so a level well
+  under is starter taken out (`box.low_since`), and nothing is negative.
+  Nothing is stored as a percentage.
 - **On the home shelf** the box is `partials/box_art.html` from
   `box.glance`, and each jar's level is `box.rise_now` (the last point of
   `rise_series` since the feed, None once it is half an hour old). No
@@ -363,8 +366,9 @@ back; there are no commands for it. Things to hold to:
   temperature nobody measures is dashes, never a guess.
 - **`/box` shows, Settings sets** (1.28.0, Scott, 2026-12-25). The page
   (`services/box_view.py`, `box_chart.for_box`) is pictures first: the
-  photograph, dials for air, humidity and heater, a tile per jar, the last
-  day, and one line with a button only when something is wrong
+  photograph at full width with upright gauges on its two edges, clear of
+  the jars (green, amber, red: `box_view.temperature`/`humidity`; the heater
+  under the first), a tile per jar, the last day, and one line with a button only when something is wrong
   (`box_view.concerns`). No forms, no hints, nothing about training. Its
   settings are the Proofing box tab: `/box/setup` (jar boxes, photos left
   out), `/box/heater`, `/box/calibrate` (probes), `/box/label` (with the
