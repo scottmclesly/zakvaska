@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.data import station as station_words
 from app import buildinfo
 from app.services import alerts as alert_service
+from app.services import box as box_service
 from app.services import browse
 from app.services import hints as hint_service
 from app.services import jars as jar_service
@@ -368,6 +369,8 @@ def render(
             "alerts", alert_service.showing(ctx.session, ctx.now)
         )
         merged.setdefault("snooze_choices", alert_service.SNOOZE_CHOICES)
+        # Asked only by the settings tabs: the box's is there once a box is.
+        merged.setdefault("box_seen", lambda: box_service.seen(ctx.session))
         # The hints, less the ones put away: any page can ask for its own.
         merged.setdefault("hints", hint_service.HintBook(ctx.session))
         # What "the app's setting" is, wherever a jar's rhythm is explained.

@@ -1,0 +1,55 @@
+{#- The training set: whether it is collecting, how much there is, and what
+    can be done with it. Under the marking, on the same page. Expects
+    `progress` (rise_dataset.progress) and `recheck` (box.recheck_state). -#}
+<section class="card stack" id="training">
+  <h2>Training set</h2>
+  {%- set t = progress %}
+  {% if t.collecting %}
+  <p><strong class="box-ok">Collecting.</strong> Every photograph is kept whole, not thinned, so the reader can be tuned
+    and later trained on real rises. {{ t.kept_frames }} kept
+    {%- if t.since %}, since {{ t.since | since(now) }}{% endif %}.</p>
+  {% else %}
+  <p class="muted">Off. Switch it on to keep every photograph whole (about 12 MB a day) and mark the real starter
+    level on them. {% if t.kept_frames %}{{ t.kept_frames }} photographs are kept from before.{% endif %}</p>
+  {% endif %}
+  {% if t.jars %}
+  <table class="box-probes">
+    <thead><tr><th>Jar</th><th>Photos</th><th>Marked</th><th>Rises marked</th><th>Reader right</th></tr></thead>
+    <tbody>
+    {%- for j in t.jars %}
+    <tr>
+      <td>{{ j.jar.name }}</td>
+      <td>{{ j.frames }}</td>
+      <td>{{ j.labelled }}{% if j.unreadable %} <span class="muted small">({{ j.unreadable }} can't tell)</span>{% endif %}</td>
+      <td>{{ j.rises }} of {{ t.target_rises }}{% if j.ready %} <span class="box-ok">enough</span>{% endif %}</td>
+      <td>{% if j.rule_score is not none %}{{ j.rule_score }}% <span class="muted small">of {{ j.rule_checked }}</span>{% else %}<span class="muted">-</span>{% endif %}</td>
+    </tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  {%- if t.left_out %}
+  <p class="muted small">Left out as not normal: {% for reason, count in t.left_out | dictsort %}{{ count }}
+    {{ {"dark": "with the light off", "moved": "after the view moved", "busy": "with something else in the box", "baker": "you left out"}.get(reason, reason) }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+  {%- endif %}
+  {%- if recheck.running %}
+  <p class="muted small">Checking the photographs again: {{ recheck.done }} of {{ recheck.total }}. Reload to see how far.</p>
+  {%- endif %}
+  <p class="muted small">A rise counts once it has marks in six different half hours after its feed. One marked rise is
+    enough to tune the reader; {{ t.target_rises }} a jar to train a model.
+    {%- if t.ready %} <strong>The set is big enough to train on.</strong>{% endif %}</p>
+  {% endif %}
+  <div class="row-actions">
+    <form method="post" action="/box/dataset/collect">
+      {%- if not t.collecting %}<input type="hidden" name="on" value="1">{% endif %}
+      <button class="btn{% if t.collecting %} btn-secondary{% endif %}" type="submit">
+        {%- if t.collecting %}Stop collecting{% else %}Start collecting{% endif %}</button>
+    </form>
+    {%- if t.kept_frames %}
+    <a class="btn btn-secondary" href="/box/dataset.zip">Download the set</a>
+    <a class="btn btn-secondary" href="/box/dataset.zip?unlabelled=1">With unmarked photos</a>
+    {%- if not recheck.running %}
+    <form method="post" action="/box/recheck"><button class="btn btn-secondary" type="submit">Check the photos again</button></form>
+    {%- endif %}
+    {%- endif %}
+  </div>
+</section>

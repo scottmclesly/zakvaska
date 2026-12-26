@@ -10,6 +10,9 @@
                  stands domed and foaming, a hungry one has slumped and
                  left a tide line on the glass
      overdue     true once the feed this jar is waiting for has come due
+     live_rise   where the proofing box reads the starter now
+                 (services/box.RiseNow): it sets the level, over any older
+                 measurement and over the mood, and is written on the glass
 
    The drawing *moves* by one value, `life` (services/jars.py: active,
    hungry, overdue, resting), worked out here from the jar, its mood and
@@ -23,7 +26,9 @@
    suffixed with the jar id: a repeated one would clip two jars alike.
 #}
 {%- set state = jar.state.value -%}
-{%- set measured = rise_pct is defined and rise_pct is not none -%}
+{%- set live_rise = live_rise if (live_rise is defined and live_rise) else none -%}
+{%- set rise_pct = live_rise.rise_pct if live_rise else (rise_pct if rise_pct is defined else none) -%}
+{%- set measured = rise_pct is not none -%}
 {%- set dusty = dusty is defined and dusty -%}
 {%- set labelled = with_label is not defined or with_label -%}
 {#- The glass reads y 70 as the fill line a feed leaves behind, and y 32 as a
@@ -45,11 +50,15 @@
 {%- set life = jar_life(jar, mood, overdue is defined and overdue) -%}
 {%- set mood_top = {"rising": 58, "peak": 42, "ok": 48, "past": 58, "hungry": 65}.get(mood) -%}
 {%- set was_top = fill_top -%}
-{%- if mood_top is not none -%}
+{%- if live_rise -%}
+  {#- Read, not guessed: the line it left on the glass is where it peaked. -#}
+  {%- set was_top = 70 - ([[live_rise.peak_pct, 0] | max, 150] | min / 150 * 38) -%}
+{%- elif mood_top is not none -%}
   {%- if not measured -%}{% set fill_top = mood_top %}
   {%- elif mood in ("past", "hungry") -%}{% set fill_top = [fill_top, mood_top] | max %}{% endif -%}
 {%- endif -%}
-{%- set fallen = mood in ("past", "hungry") -%}
+{%- set fallen = live_rise.fallen if live_rise else mood in ("past", "hungry") -%}
+{%- set tide_top = was_top if live_rise else [was_top, 44] | min -%}
 {%- set flat = mood == "hungry" -%}
 {%- set lively = (not fallen) and ((rise_pct > 40) if measured else (state == "active")) -%}
 {%- set dome_ry = 6.4 if mood == "peak" else (1 if flat else (4.2 if lively else 1.8)) -%}
@@ -130,9 +139,9 @@
 
     {%- if fallen %}
     <!-- the tide line: where it stood before it fell back -->
-    <rect class="jar-tide" x="14" y="{{ [was_top, 44] | min }}" width="44" height="1.4"/>
-    <rect class="jar-smear" x="14" y="{{ [was_top, 44] | min + 1.4 }}" width="44"
-          height="{{ [fill_top - ([was_top, 44] | min) - 1.4, 0] | max }}"/>
+    <rect class="jar-tide" x="14" y="{{ tide_top }}" width="44" height="1.4"/>
+    <rect class="jar-smear" x="14" y="{{ tide_top + 1.4 }}" width="44"
+          height="{{ [fill_top - tide_top - 1.4, 0] | max }}"/>
     {%- endif %}
 
     {%- if state == "active" and flat %}
@@ -235,6 +244,13 @@
   </g>
   {%- endif %}
 </svg>
+{%- if live_rise %}
+<span class="jar-rise{% if live_rise.unsure %} is-unsure{% endif %}" style="top: {{ (fill_top / 103 * 100) | round(1) }}%"
+      title="Risen {{ live_rise.rise_pct | round | int }}% since its feed, read by the proofing box {{ live_rise.at | since(now) }}
+      {%- if live_rise.fallen %}. It peaked at {{ live_rise.peak_pct | round | int }}%{% endif %}
+      {%- if live_rise.unsure %}. The reader is not sure of this one{% endif %}">
+  {{- ("~%d" if live_rise.unsure else "%+d") | format(live_rise.rise_pct | round | int) | replace("-", "\u2212") }}%</span>
+{%- endif %}
 {%- if labelled %}
 <span class="jar-tape{% if jar.is_control %} is-control{% endif %}{% if two_lines %} is-wrapped{% endif %}"
       style="--n: {{ tape_n }}" aria-hidden="true">

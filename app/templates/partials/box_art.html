@@ -1,0 +1,44 @@
+{# The proofing box, drawn standing at the end of the shelf: its newest
+   photograph in the window, the air temperature on its panel. All of it is
+   the way to the box's page.
+
+   Expects `box` (services/box.glance), or None for a notebook with no box,
+   which draws nothing. A temperature nobody is measuring is dashes, never
+   a guess. Sized by the stylesheet (.box-stand). #}
+{% if box is defined and box %}
+{%- set temp_words = box.air_c | temp(temp_unit) if box.air_c is not none else none -%}
+{%- if not box.frame %}{% set photo_words = "no photo yet" -%}
+{%- elif box.photo_fresh %}{% set photo_words = "photo " ~ (box.frame.taken_at | since(now)) -%}
+{%- else %}{% set photo_words = "last photo " ~ (box.frame.taken_at | since(now)) %}{% endif -%}
+<div class="box-stand{% if not box.photo_fresh %} is-quiet{% endif %}">
+  <a class="box-link" id="box-link" href="/box"
+     aria-label="The proofing box: {{ temp_words or 'no temperature reading' }}, {{ photo_words }}">
+    <svg class="box-art" viewBox="0 0 240 232" aria-hidden="true" focusable="false">
+      <defs><clipPath id="box-window"><rect x="17" y="57" width="206" height="154" rx="5"/></clipPath></defs>
+      <ellipse class="jar-shadow" cx="120" cy="227" rx="112" ry="4"/>
+      <rect class="box-foot" x="24" y="219" width="22" height="8" rx="2"/>
+      <rect class="box-foot" x="194" y="219" width="22" height="8" rx="2"/>
+      <rect class="box-case" x="4" y="5" width="232" height="216" rx="10"/>
+      {#- the panel along the top: a lamp, the thermometer, the vents -#}
+      <circle class="box-lamp" cx="26" cy="26" r="4.5"/>
+      <rect class="box-screen" x="72" y="12" width="96" height="27" rx="4"/>
+      <text class="box-digits" x="120" y="32" text-anchor="middle">{{ temp_words or "\u2013 \u2013 \u00b0" ~ temp_unit }}</text>
+      <path class="box-vents" d="M196 19 h24 M196 26 h24 M196 33 h24"/>
+      {#- the door: its handle, its window, and what the camera saw in it -#}
+      <rect class="box-door" x="10" y="45" width="220" height="172" rx="8"/>
+      <rect class="box-handle" x="78" y="48.5" width="84" height="5" rx="2.5"/>
+      <rect class="box-glass" x="17" y="57" width="206" height="154" rx="5"/>
+      {%- if box.frame %}
+      <image class="box-photo" href="/box/frame/{{ box.frame.id }}.jpg" x="17" y="57" width="206" height="154"
+             preserveAspectRatio="xMidYMid slice" clip-path="url(#box-window)"/>
+      {%- else %}
+      <text class="box-none" x="120" y="138" text-anchor="middle">no photo yet</text>
+      {%- endif %}
+      <path class="box-glare" clip-path="url(#box-window)" d="M17 57 h64 l-46 154 h-18 z"/>
+      <rect class="box-frame-edge" x="17" y="57" width="206" height="154" rx="5"/>
+    </svg>
+  </a>
+  <span class="shelf-caption">{{ photo_words }}{% if not temp_words %}<br>no temperature reading{% endif %}</span>
+  <div class="shelf-plank" aria-hidden="true"></div>
+</div>
+{% endif %}

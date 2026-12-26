@@ -18,7 +18,6 @@ from app.services import (
 )
 from app.templates_env import render
 
-from app.services.box_live import live as box_live
 router = APIRouter()
 
 Ctx = Annotated[ViewContext, Depends(get_view_context)]
@@ -64,8 +63,9 @@ def home(request: Request, ctx: Ctx) -> HTMLResponse:
             "plans": plans,
             "underway": underway,
             # The proofing box, once it has ever reported.
-            "box_seen": bool(box_service.probes(ctx.session)) or box_service.latest_frame(ctx.session) is not None,
-            "box_air_c": getattr(box_live.air(ctx.now), "value", None),
+            "box": box_service.glance(ctx.session, ctx.now),
+            # Each jar's level as the box reads it now, for the shelf.
+            "rises": {card.jar.id: box_service.rise_now(ctx.session, card.jar, ctx.now) for card in cards},
             # Offered on the empty shelf only, and only until the first jar.
             "demo_offer": not cards and demo_service.can_load(ctx.session),
             "archived": [

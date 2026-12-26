@@ -346,6 +346,13 @@ back; there are no commands for it. Things to hold to:
   band's middle). A `JarRoi` is the **inside** of a jar as fractions of the
   frame. Rise is against the first trusted reading after each feed
   (`box.rise_series`); nothing is stored as a percentage.
+- **On the home shelf** the box is `partials/box_art.html` from
+  `box.glance`, and each jar's level is `box.rise_now` (the last point of
+  `rise_series` since the feed, None once it is half an hour old). A
+  temperature nobody measures is dashes, never a guess. `/box/label` (with
+  the training set) and `/box/calibrate` are Settings' Proofing box
+  tab by their looks only: their addresses stay outside `/settings` so a paired phone
+  reaches them.
 - **It is tested against drawn frames.** `tests/synth_jars.py` draws backlit
   jars with smeared walls, condensation, bubbles and the band, with the
   truth known. No real frame has been read yet: every threshold in

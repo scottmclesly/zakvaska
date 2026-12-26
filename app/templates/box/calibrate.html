@@ -6,9 +6,8 @@
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
 {% endblock %}
-{% block nav %}<a href="/box">The box</a>{% endblock %}
 {% block content %}
-<h1 class="section-title">Calibrate the probes</h1>
+{% with tab = "probes" %}{% include "partials/settings_tabs.html" %}{% endwith %}
 {% if error %}<div class="card errors"><ul><li>{{ error }}</li></ul></div>{% endif %}
 <section class="card stack">
   <h2>An ice bath</h2>

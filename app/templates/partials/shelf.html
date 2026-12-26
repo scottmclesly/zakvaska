@@ -28,6 +28,7 @@
           {% set ready = made.readiness_at(now) if made else none %}
           {% with rise_pct = card.rise_pct, art_class = "jar-art-shelf",
                   mood = ready.band.value if ready else none,
+                  live_rise = rises.get(jar.id) if rises is defined else none,
                   overdue = card.status.is_overdue %}
             {% include "partials/jar_art.html" %}
           {% endwith %}

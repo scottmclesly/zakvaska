@@ -3,8 +3,8 @@
 Two endpoints take what the box node sends (readings as JSON, a frame as a
 raw JPEG). The `/box` page shows the newest frame and is where each jar's
 box is drawn on it; `/box/calibrate` is the ice bath for the probes;
-`/box/label` is where the training set's labels are made
-(`services/rise_dataset.py`).
+`/box/label` is where the training set is kept and its labels made
+(`services/rise_dataset.py`). Those two are Settings' Proofing box tab.
 """
 
 from __future__ import annotations
@@ -146,14 +146,12 @@ def box_page(request: Request, ctx: Ctx, error: str = ""):
             "rh_pct": humidity.value if humidity else None,
             "probes": _probe_rows(ctx),
             "heater": _heater_panel(ctx),
-            "training": rise_dataset.progress(ctx.session),
             "boxes": (rise_dataset.frame_rois(frame) if frame is not None else {}) or {
                 r.jar_id: (r.x, r.y, r.w, r.h) for r in rois.values()
             },
             "reasons": box_track.REASONS,
             "misplaced": _misplaced(frame, jars),
             "followed": _followed(ctx, jars),
-            "recheck": box.recheck_state,
             "error": error,
         },
     )
@@ -313,14 +311,14 @@ def frame_as_drawn(ctx: Ctx):
 def frame_recheck():
     """Check the kept photographs again against the boxes as drawn now."""
     box.start_recheck()
-    return _see_other("/box#training")
+    return _see_other("/box/label#training")
 
 
 @router.post("/box/dataset/collect")
 def dataset_collect(ctx: Ctx, on: Annotated[str | None, Form()] = None):
     """Start or stop keeping every frame whole for the training set."""
     rise_dataset.set_collecting(ctx.session, f.checkbox(on), ctx.now)
-    return _see_other("/box#training")
+    return _see_other("/box/label#training")
 
 
 @router.get("/box/label", response_class=HTMLResponse)
@@ -341,7 +339,7 @@ def label_page(
         item = rise_dataset.next_item(ctx.session, jar_id=only, skip=skips)
     context: dict[str, Any] = {
         "title": "Mark the rise", "item": item, "only": only, "skip": skip, "saved": saved,
-        "progress": rise_dataset.progress(ctx.session),
+        "progress": rise_dataset.progress(ctx.session), "recheck": box.recheck_state,
     }
     if item is not None:
         jar_row = jar_service.get_jar(ctx.session, item.jar_id)

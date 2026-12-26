@@ -7,9 +7,9 @@
 <link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
 <script src="{{ url_for('static', path='/js/label.js') }}?v={{ asset_version }}" defer></script>
 {% endblock %}
-{% block nav %}<a href="/">Jars</a><a href="/box">The box</a>{% endblock %}
 {% block content %}
-<h1 class="section-title">Mark the rise</h1>
+{% with tab = "rise" %}{% include "partials/settings_tabs.html" %}{% endwith %}
+<div class="stack">
 {%- set p = progress %}
 <p class="muted">{{ p.labelled }} marked of {{ p.kept_frames }} kept photographs.
   {%- for j in p.jars %} {{ j.jar.name }}: {{ j.rises }} of {{ p.target_rises }} rises.{% endfor %}
@@ -18,7 +18,7 @@
 {% if item is none %}
 <section class="card stack">
   <p>Nothing left to mark{% if only %} for that jar{% endif %}.
-    {%- if not p.collecting %} Collecting is off: <a href="/box#training">switch it on</a> to keep new photographs.{% endif %}</p>
+    {%- if not p.collecting %} Collecting is off: <a href="#training">switch it on</a> to keep new photographs.{% endif %}</p>
 </section>
 {% else %}
 {%- set since = item.since_feed %}
@@ -67,4 +67,6 @@
   {%- endif %}
 </section>
 {% endif %}
+{% include "box/training.html" %}
+</div>
 {% endblock %}

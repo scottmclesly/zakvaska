@@ -1,17 +1,23 @@
 {# The pages of Settings, as tabs. Expects `tab`: "general", "connections",
-   "devices", "supplies", "equipment", "assistant" or "backup". Each is its own address — a tab here is a link, not a
+   "devices", "supplies", "equipment", "rise" or "probes" (the two pages of the
+   proofing box's tab, there once a box is), "assistant" or "backup". Each is its own address — a tab here is a link, not a
    script — so either can be bookmarked and the back button works. #}
 {%- if on_phone(request) %}
-{#- A paired phone has the two tabs it is served, and no Settings to be a
+{#- A paired phone has the tabs it is served, and no Settings to be a
     tab of: the rest stays on the computer the notebook runs on. -#}
 <section class="hero">
-  <h1>{{ "Supplies" if tab == "supplies" else "Equipment" }}</h1>
+  <h1>{{ {"supplies": "Supplies", "rise": "Proofing box", "probes": "Proofing box"}.get(tab, "Equipment") }}</h1>
 </section>
 <nav class="tabs" aria-label="Kitchen">
   <a class="tab{% if tab == 'supplies' %} is-current{% endif %}" href="/supplies"
      {%- if tab == 'supplies' %} aria-current="page"{% endif %}>Supplies</a>
   <a class="tab{% if tab == 'equipment' %} is-current{% endif %}" href="/equipment"
      {%- if tab == 'equipment' %} aria-current="page"{% endif %}>Equipment</a>
+  {%- if box_seen() %}
+  <a class="tab{% if tab in ('rise', 'probes') %} is-current{% endif %}" href="/box/label"
+     title="Mark the rise, calibrate the probes"
+     {%- if tab in ('rise', 'probes') %} aria-current="page"{% endif %}>Proofing box</a>
+  {%- endif %}
 </nav>
 {%- else %}
 <section class="hero">
@@ -28,9 +34,22 @@
      {%- if tab == 'supplies' %} aria-current="page"{% endif %}>Supplies</a>
   <a class="tab{% if tab == 'equipment' %} is-current{% endif %}" href="/equipment"
      {%- if tab == 'equipment' %} aria-current="page"{% endif %}>Equipment</a>
+  {%- if box_seen() %}
+  <a class="tab{% if tab in ('rise', 'probes') %} is-current{% endif %}" href="/box/label"
+     title="Mark the rise, calibrate the probes"
+     {%- if tab in ('rise', 'probes') %} aria-current="page"{% endif %}>Proofing box</a>
+  {%- endif %}
   <a class="tab{% if tab == 'assistant' %} is-current{% endif %}" href="/settings/assistant"
      {%- if tab == 'assistant' %} aria-current="page"{% endif %}>AI assistant</a>
   <a class="tab{% if tab == 'backup' %} is-current{% endif %}" href="/backup"
      {%- if tab == 'backup' %} aria-current="page"{% endif %}>Backup</a>
+</nav>
+{%- endif %}
+{%- if tab in ("rise", "probes") %}
+<nav class="subtabs" aria-label="Proofing box">
+  <a class="btn btn-small{% if tab != 'rise' %} btn-secondary{% endif %}" href="/box/label"
+     {%- if tab == 'rise' %} aria-current="page"{% endif %}>Mark the rise</a>
+  <a class="btn btn-small{% if tab != 'probes' %} btn-secondary{% endif %}" href="/box/calibrate"
+     {%- if tab == 'probes' %} aria-current="page"{% endif %}>Calibrate probes</a>
 </nav>
 {%- endif %}

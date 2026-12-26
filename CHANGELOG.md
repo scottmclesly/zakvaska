@@ -7,6 +7,32 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.26.0] - 2026-12-25
+
+The proofing box stands on the shelf, and the jars show their real level.
+
+### Added
+- The proofing box is drawn at the end of the jars' shelf, with its newest
+  photograph in its window and the air temperature on its panel. Pressing it
+  opens The box. With nothing measuring the air the panel shows dashes and
+  says there is no temperature reading; with no photograph for twenty
+  minutes the window dims and says how old the last one is.
+- Each jar the box is reading is filled to its real level, with the rise
+  since its feed written on the glass. Once the starter falls back, a line
+  stays where it peaked. A reading the camera is not sure of is marked with
+  "~" and a dashed edge; one more than half an hour old is not shown, and
+  the jar is drawn from its plan as before. A jar's own page shows the same.
+- The shelf refreshes itself every half minute, like the rest of the page.
+
+### Changed
+- Mark the rise and Calibrate probes are in Settings, under a Proofing box
+  tab that is there once a box has reported. The training set (collecting, counts, download, checking the
+  photographs again) moved with the marking, off The box. A paired phone has
+  the tab beside Supplies and Equipment.
+
+### Removed
+- The "Proofing box: quiet" line under the jars.
+
 ## [1.25.3] - 2026-12-24
 
 The box follows jars that changed places.

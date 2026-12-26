@@ -7,8 +7,8 @@ jars, and the heater has only switched a simulated plug. This is the order to
 do the hands-on part in, and what should be seen at each step. Each step
 stands on its own; stop after any of them and nothing is half-on.
 
-Pages: `/box` (the photograph, the probes, the heater), `/box/calibrate`
-(the ice bath), and each jar's own page (the chart).
+Pages: `/box` (the photograph, the probes, the heater; press the box on the
+Jars page), `/box/calibrate` (the ice bath; Settings, Proofing box), and each jar's own page (the chart).
 
 ## 0. Before anything is plugged in
 

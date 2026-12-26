@@ -637,6 +637,83 @@ def rise_series(session: Session, jar: Jar, since: datetime) -> list[RisePoint]:
     return points
 
 
+#: A level read longer ago than this is not where the starter stands now.
+RISE_FRESH = timedelta(minutes=30)
+#: This far under its highest since the feed, a starter has fallen back.
+FALLEN_BY_PCT = 10.0
+
+
+@dataclass(frozen=True)
+class RiseNow:
+    """Where a jar's starter stands, as the box last read it."""
+
+    at: datetime
+    rise_pct: float
+    peak_pct: float
+    unsure: bool
+
+    @property
+    def fallen(self) -> bool:
+        return self.peak_pct - self.rise_pct > FALLEN_BY_PCT
+
+
+def rise_now(session: Session, jar: Jar, now: datetime) -> RiseNow | None:
+    """The jar's rise since its last feed, or None when the box has not read
+    it lately (out of the box, photographs left out) or has nothing to
+    measure from yet."""
+    seen = session.scalar(
+        select(RiseReading.taken_at).where(RiseReading.jar_id == jar.id)
+        .order_by(RiseReading.taken_at.desc()).limit(1)
+    )
+    if seen is None or now - seen > RISE_FRESH:
+        return None
+    fed_at = session.scalar(
+        select(Feeding.fed_at).where(Feeding.jar_id == jar.id, Feeding.fed_at <= now)
+        .order_by(Feeding.fed_at.desc()).limit(1)
+    )
+    # From the feed itself, however long ago: what it rose from was read then.
+    points = rise_series(session, jar, fed_at) if fed_at is not None else []
+    if not points or now - points[-1].at > RISE_FRESH:
+        return None
+    last = points[-1]
+    return RiseNow(
+        at=last.at,
+        rise_pct=last.rise_pct,
+        peak_pct=max(p.rise_pct for p in points),
+        unsure=last.confidence < MIN_CONFIDENCE,
+    )
+
+
+#: With no photograph for this long the box is drawn as gone quiet.
+PHOTO_FRESH = timedelta(minutes=20)
+
+
+@dataclass(frozen=True)
+class Glance:
+    """The box as the shelf draws it: its newest photograph and its air."""
+
+    frame: BoxFrame | None
+    photo_fresh: bool
+    air_c: float | None  # None: nothing is measuring it, and the page says so
+
+
+def seen(session: Session) -> bool:
+    """Whether a box has ever reported to this notebook."""
+    return latest_frame(session) is not None or bool(probes(session))
+
+
+def glance(session: Session, now: datetime) -> Glance | None:
+    if not seen(session):
+        return None
+    frame = latest_frame(session)
+    air = live.air(now)
+    return Glance(
+        frame=frame,
+        photo_fresh=frame is not None and now - frame.taken_at <= PHOTO_FRESH,
+        air_c=air.value if air else None,
+    )
+
+
 @dataclass(frozen=True)
 class TempPoint:
     at: datetime

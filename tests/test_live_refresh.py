@@ -173,6 +173,7 @@ def test_the_region_reader_finds_a_nested_region():
 REGIONS = (
     ("/", "home-ribbon"),
     ("/", "dash-now"),
+    ("/", "dash-shelf"),
     ("/jars/{jar}", "jar-status"),
     ("/jars/{jar}", "jar-cycle"),
     ("/bakes/{bake}", "bake-live"),

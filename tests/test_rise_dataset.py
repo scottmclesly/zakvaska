@@ -97,9 +97,9 @@ class TestCollecting:
         assert [f.kept for f in frames(session)] == [True, False]
 
     def test_the_box_page_shows_the_set(self, client, session, clock, jar):
-        assert "Start collecting" in client.get("/box").text
+        assert "Start collecting" in client.get("/box/label").text
         collect(client)
-        page = client.get("/box").text
+        page = client.get("/box/label").text
         assert "Collecting." in page and "Stop collecting" in page
 
 

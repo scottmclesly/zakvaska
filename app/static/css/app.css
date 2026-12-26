@@ -918,6 +918,8 @@ input[type="file"]::file-selector-button {
 }
 .tab:hover { color: var(--ink); }
 .tab.is-current { color: var(--ink); border-bottom-color: var(--accent); }
+/* A tab with two pages of its own. */
+.subtabs { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0 0 var(--s-4); }
 .tab-sub { margin: 0 0 var(--s-4); max-width: var(--measure); }
 /* A tab whose contents are a form to read down, in a page as wide as its
    neighbours so the tab strip stays where it is. */
@@ -3042,6 +3044,77 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
   align-items: center;
   flex: 0 0 auto;
 }
+
+/* --- The proofing box on the shelf --------------------------------------
+   It stands at the end of the jars' own plank. The plank is drawn in two
+   lengths that meet, so the jars can still scroll when there are many and
+   the box stays put. In a narrow column it has a shelf of its own below. */
+.dash-shelf { container: dash-shelf / inline-size; }
+.shelf-row { display: grid; grid-template-columns: minmax(0, 1fr); }
+.shelf-row > .shelf { margin-bottom: 0; display: grid; align-content: end; }
+.box-stand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--s-4) 0 var(--s-8);
+}
+.box-stand .shelf-plank { align-self: stretch; }
+.box-link { display: block; width: min(260px, 78%); line-height: 0; border-radius: var(--r-md); }
+.box-art { display: block; width: 100%; height: auto; transition: transform 120ms ease-out; }
+.box-link:hover .box-art,
+.box-link:focus-visible .box-art { transform: translateY(-3px); }
+.box-stand .shelf-caption { top: calc(100% - var(--s-8) + 11px); max-width: 92%; }
+
+@container dash-shelf (min-width: 540px) {
+  .shelf-row:has(> .box-stand) {
+    grid-template-columns: minmax(0, 1fr) clamp(180px, 31cqi, 300px);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, transparent) 0, transparent 70%);
+  }
+  .shelf-row > .shelf:not(:last-child) { background: none; }
+  .shelf-row > .shelf:not(:last-child) .shelf-plank { margin-right: 0; border-start-end-radius: 0; border-end-end-radius: 0; }
+  .shelf-row > .shelf:not(:last-child) .shelf-plank::after,
+  .box-stand .shelf-plank::before { display: none; }
+  .shelf-row > .shelf:not(:last-child) .shelf-prop { display: none; }
+  .shelf-row > .shelf:not(:last-child) .shelf-jars { gap: var(--s-3); }
+  .shelf-row > .shelf:not(:last-child) :is(.jar-fig, .ghost-art).jar-art-shelf { width: clamp(72px, 21cqi, 140px); }
+  .box-stand .shelf-plank { margin-left: 0; border-start-start-radius: 0; border-end-start-radius: 0; }
+  .box-link { width: 94%; }
+}
+
+.box-handle { fill: var(--machine-case); }
+.box-vents { fill: none; stroke: var(--machine-dark); stroke-width: 2.5; stroke-linecap: round; }
+.box-foot { fill: var(--machine-dark); }
+.box-case { fill: var(--machine-panel); stroke: var(--machine-dark); stroke-width: 1.5; }
+.box-door { fill: none; stroke: var(--machine-lamp); stroke-width: 2.5; }
+.box-glass { fill: var(--machine-window); }
+.box-frame-edge { fill: none; stroke: var(--machine-dark); stroke-width: 3; }
+.box-glare { fill: var(--highlight); opacity: 0.08; }
+.box-none { fill: var(--machine-case); font: 600 15px var(--sans); }
+.box-screen { fill: var(--machine-screen); stroke: var(--machine-dark); stroke-width: 1.5; }
+.box-digits { fill: var(--machine-digits); font: 700 17px ui-monospace, Menlo, Consolas, monospace; }
+.box-lamp { fill: var(--ok); }
+.box-stand.is-quiet .box-lamp { fill: var(--machine-button); }
+.box-stand.is-quiet .box-photo { opacity: 0.45; filter: saturate(0.4); }
+
+/* The rise the box reads now, written on the glass at the starter's top. */
+.jar-rise {
+  position: absolute;
+  right: 2%;
+  transform: translateY(-108%);
+  padding: 1px var(--s-1);
+  border-radius: var(--r-sm);
+  background: var(--card);
+  border: 1px solid var(--accent);
+  color: var(--ink);
+  font-size: max(var(--text-xs), 11cqi);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+.jar-rise.is-unsure { border-style: dashed; color: var(--ink-soft); }
 
 @media (max-width: 560px) {
   .shelf-prop { display: none; }

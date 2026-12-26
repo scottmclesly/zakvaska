@@ -21,10 +21,14 @@
       This one is for screen readers and the document outline. -#}
   <h1 class="sr-only">Starter jars</h1>
 
-  <div class="dash-shelf">
-  {% with shelf_cards = cards, shelf_ghost = true %}
-    {% include "partials/shelf.html" %}
-  {% endwith %}
+  {#- The levels in the jars and the box's photograph go stale too. -#}
+  <div class="dash-shelf" id="dash-shelf" {{ live("/", "#dash-shelf") }}>
+    <div class="shelf-row">
+    {% with shelf_cards = cards, shelf_ghost = true %}
+      {% include "partials/shelf.html" %}
+    {% endwith %}
+    {% include "partials/box_art.html" %}
+    </div>
   </div>
 
   {# The numbers are the part that goes stale, so this is the part that
@@ -144,9 +148,14 @@
 {% endfor %}
 {#- An empty shelf is still the shelf: the ghost slot is on it, and with no
     jars to hide behind it is simply there, which is the way in. -#}
-{% with shelf_ghost = true, shelf_label = "The shelf, with no jars on it yet" %}
-  {% include "partials/shelf.html" %}
-{% endwith %}
+<div class="dash-shelf">
+  <div class="shelf-row">
+  {% with shelf_ghost = true, shelf_label = "The shelf, with no jars on it yet" %}
+    {% include "partials/shelf.html" %}
+  {% endwith %}
+  {% include "partials/box_art.html" %}
+  </div>
+</div>
 
 <section class="empty card">
   <h2>No jars yet</h2>
@@ -176,11 +185,6 @@
 {% endif %}
 {% endif %}
 
-{#- The proofing box, once it has ever reported: the way to its page. -#}
-{% if box_seen %}
-<p class="muted small" id="box-latest">Proofing box:
-  {%- if box_air_c is not none %} air {{ box_air_c | temp(temp_unit) }}{% else %} quiet{% endif %} · <a href="/box">The box</a></p>
-{% endif %}
 {% if archived %}
 <h2 class="section-title">Put away</h2>
 {% with shelf_jars = archived, shelf_class = "shelf-put-away", dusty = true,

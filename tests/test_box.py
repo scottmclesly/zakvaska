@@ -133,10 +133,105 @@ class TestTheWayIn:
     def test_the_home_page_says_nothing_of_a_box_that_has_never_reported(self, client, clock):
         assert 'href="/box"' not in client.get("/").text
 
-    def test_once_it_has_the_home_page_links_to_it(self, client, clock):
-        client.post("/api/sensors/box", json=reading())
+    def test_once_it_has_it_stands_on_the_shelf_and_leads_to_its_page(self, client, clock, jar):
+        client.post("/api/sensors/box", json=reading(air_c=25.0))
         page = client.get("/").text
-        assert 'href="/box"' in page and "Proofing box" in page
+        assert 'id="box-link" href="/box"' in page and ">77°F</text>" in page
+        assert "no photo yet" in page and "quiet" not in page.split('id="box-link"')[1].split("</a>")[0]
+
+    def test_it_is_there_with_no_jars_too(self, client, clock):
+        client.post("/api/sensors/box", json=reading())
+        assert 'id="box-link"' in client.get("/").text
+
+    def test_its_window_holds_the_newest_photograph(self, client, session, clock, jar):
+        post_frame(client, [Drawn(0.3)])
+        clock.tick(minutes=5)
+        post_frame(client, [Drawn(0.3)])
+        newest = box.latest_frame(session)
+        stand = client.get("/").text.split('class="box-stand')[1].split('class="shelf-plank"')[0]
+        assert f'href="/box/frame/{newest.id}.jpg"' in stand and stand.count("<image") == 1
+
+    def test_a_temperature_nobody_measures_is_dashes(self, client, clock, jar):
+        post_frame(client, [Drawn(0.3)])
+        stand = client.get("/").text.split('class="box-stand')[1]
+        assert "\u2013 \u2013 °F" in stand and "no temperature reading" in stand
+        client.post("/api/sensors/box", json=reading(air_c=25.0))
+        assert "77°F" in client.get("/").text
+        clock.tick(minutes=3)  # the node goes quiet: 77 is no longer the present
+        assert "77°F" not in client.get("/").text
+
+    def test_an_old_photograph_says_so(self, client, clock, jar):
+        post_frame(client, [Drawn(0.3)])
+        assert 'class="box-stand"' in client.get("/").text
+        clock.tick(hours=2)
+        page = client.get("/").text
+        assert 'class="box-stand is-quiet"' in page and "last photo 2h ago" in page
+
+    def test_marking_and_calibrating_are_a_tab_of_settings(self, client, clock, jar):
+        assert "/box/label" not in client.get("/settings").text  # no box, no tabs
+        client.post("/api/sensors/box", json=reading())
+        assert 'href="/box/label"' in client.get("/settings").text
+        for path, words in (("/box/label", "Mark the rise"), ("/box/calibrate", "Calibrate probes")):
+            page = client.get(path).text
+            assert "<h1>Settings</h1>" in page and "is-here" in page.split("nav-settings")[1][:12]
+            assert "Proofing box" in page.split('class="tab is-current"')[1].split("</a>")[0]
+            here = page.split('class="subtabs"')[1].split("</nav>")[0].split('aria-current="page"')[1]
+            assert here.startswith(f">{words}<")
+        own = client.get("/box").text
+        assert "/box/label" not in own and "/box/calibrate" not in own
+
+
+class TestTheLevelOnTheShelf:
+    def risen(self, client, session, clock, jar, levels):
+        TestTheRiseCurve().a_day(client, session, clock, jar, levels)
+
+    def test_a_jar_the_box_reads_wears_its_rise(self, client, session, clock, jar):
+        self.risen(client, session, clock, jar, [0.3, 0.36, 0.45, 0.6])
+        now = box.rise_now(session, jar, clock.now)
+        assert 85 <= now.rise_pct <= 115 and not now.fallen
+        shelf = client.get("/").text.split('class="shelf-jars"')[1].split("</section>")[0]
+        assert f"+{round(now.rise_pct)}%</span>" in shelf
+        fill = float(shelf.split('data-fill="')[1].split('"')[0])
+        assert fill == pytest.approx(70 - now.rise_pct / 150 * 38)
+
+    def test_a_fall_leaves_its_line_at_the_peak(self, client, session, clock, jar):
+        self.risen(client, session, clock, jar, [0.3, 0.45, 0.6, 0.45])
+        now = box.rise_now(session, jar, clock.now)
+        assert now.fallen and now.peak_pct > now.rise_pct
+        page = client.get("/").text
+        assert "It peaked at" in page and 'class="jar-tide"' in page
+
+    def test_an_old_reading_is_not_now(self, client, session, clock, jar):
+        self.risen(client, session, clock, jar, [0.3, 0.45])
+        clock.tick(minutes=31)
+        assert box.rise_now(session, jar, clock.now) is None
+        assert "jar-rise" not in client.get("/").text
+
+    def test_a_feed_with_no_photograph_since_has_no_rise(self, client, session, clock, jar):
+        self.risen(client, session, clock, jar, [0.3, 0.45])
+        clock.tick(minutes=1)
+        jar_service.log_feeding(session, jar, fed_at=clock.now, starter_g=30.0, flour_g=100.0, water_g=100.0)
+        session.commit()
+        assert box.rise_now(session, jar, clock.now) is None
+
+    def test_a_feed_days_ago_is_still_what_it_rose_from(self, client, session, clock, jar):
+        self.risen(client, session, clock, jar, [0.3, 0.45])
+        for days in range(4):
+            clock.tick(days=1)
+            session.add(RiseReading(jar_id=jar.id, taken_at=clock.now, level=0.6, confidence=1.0))
+        session.commit()
+        assert 85 <= box.rise_now(session, jar, clock.now).rise_pct <= 115
+
+    def test_an_unsure_reading_says_so(self, client, session, clock, jar):
+        self.risen(client, session, clock, jar, [0.3, 0.45])
+        clock.tick(minutes=5)
+        session.add(RiseReading(jar_id=jar.id, taken_at=clock.now, level=0.6, confidence=0.1))
+        session.commit()
+        page = client.get("/").text
+        assert 'class="jar-rise is-unsure"' in page and "not sure of this one" in page
+
+    def test_a_jar_the_box_has_never_read_is_drawn_as_before(self, client, clock, jar):
+        assert "jar-rise" not in client.get("/").text
 
 
 class TestFrames:
