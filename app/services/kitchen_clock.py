@@ -118,8 +118,9 @@ def _feeds(session, now, *, cards, plans, underway) -> list[Due]:
             continue
         times = [due]
         plan = (plans or {}).get(card.jar.id)
-        if due < now and plan is not None and plan.next_feed_at is not None and plan.next_feed_at >= now:
-            times.append(plan.next_feed_at)
+        if due < now and plan is not None:
+            # A late jar's plan starts with the feed it missed.
+            times += [feed.at for feed in plan.planned if feed.at >= now][:1]
         found += [
             Due(
                 kind="feed", what=card.jar.name, at=at, verb="Feed",

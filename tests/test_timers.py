@@ -183,12 +183,17 @@ class TestTheDial:
         assert [mark.ring for mark in read.marks] == [0, 1, 2]
 
     def test_a_late_jar_is_marked_at_its_next_planned_feed(self, session, frozen_now):
-        planned = SimpleNamespace(next_feed_at=frozen_now + timedelta(hours=3))
+        missed = frozen_now - timedelta(days=2)
+        planned = SimpleNamespace(planned=[  # as plan.jar_plan has it: the missed one first
+            SimpleNamespace(at=missed), SimpleNamespace(at=frozen_now + timedelta(hours=3)),
+            SimpleNamespace(at=frozen_now + timedelta(hours=11)),
+        ])
         read = kitchen_clock.read(
             session, now=frozen_now, tz=NY, plans={1: planned},
-            cards=[self.jar("Rye", frozen_now - timedelta(days=2))],
+            cards=[self.jar("Rye", missed)],
         )
-        assert read.late_feeds == ("Rye",) and len(read.marks) == 1
+        assert read.late_feeds == ("Rye",)
+        assert [mark.due.at for mark in read.marks] == [frozen_now + timedelta(hours=3)]
 
     def test_two_bakes_at_once_each_have_a_mark_and_a_line(self, session, frozen_now):
         def bake(id, name, step, start):

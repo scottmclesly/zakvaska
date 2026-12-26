@@ -7,6 +7,12 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.27.2] - 2026-12-25
+
+### Fixed
+- A jar whose feed is late is marked on the clock at its next planned feed.
+  It had no mark at all.
+
 ## [1.27.1] - 2026-12-25
 
 ### Changed
