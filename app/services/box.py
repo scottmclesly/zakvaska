@@ -611,6 +611,10 @@ TAKEN_OUT = 0.8
 SMEARED = 1.1
 #: ...and it is still the smear until the level read moves by this much.
 MOVED_OFF = 0.02
+#: Jars are still being handled this long after the first photograph since a
+#: feed. A level left behind for good within it was never the starter: it was
+#: the jar's empty place, or a hand.
+SETTLING = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
@@ -708,6 +712,10 @@ def _one_rise(readings: list[RiseReading] | list[Level]) -> RiseSince:
         floor = min(floor, level)
         held.append((reading, level))
     # Three photographs running, or it was one bad one.
+    if len(low) >= 3 and low[0].taken_at - readings[0].taken_at < SETTLING:
+        # Old Rye, 25 Dec 2026: photographed two minutes after its feed with
+        # the jar still on the counter, and the gap read as a jar 0.82 full.
+        return _one_rise([r for r in readings if r.taken_at >= low[0].taken_at])
     low_since = low[0].taken_at if len(low) >= 3 else None
     if first > floor * SMEARED:
         clear = next((i for i, (_, level) in enumerate(held) if abs(level - first) > MOVED_OFF), 0)

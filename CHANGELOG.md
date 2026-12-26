@@ -7,6 +7,16 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.31.1] - 2026-12-25
+
+### Fixed
+- **"Holds less than it was fed" no longer shows for a jar that was just fed.**
+  The box can take its photograph while the jar is still on the counter, and
+  the empty place was read as a jar nearly full. Every true level after it then
+  looked like starter taken out, and the jar's rise was not shown. A level that
+  is gone for good within an hour of the first photograph after a feed is now
+  left out.
+
 ## [1.31.0] - 2026-12-25
 
 ### Added

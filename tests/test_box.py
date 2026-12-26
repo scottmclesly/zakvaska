@@ -649,6 +649,15 @@ class TestARiseReadAsAWhole:
         rise = self.rise(0.05, *[0.3] * 6, *[0.45] * 6)
         assert rise.points[-1].rise_pct == pytest.approx(50, abs=1)
 
+    def test_the_jars_empty_place_after_a_feed_is_not_what_it_rose_from(self):
+        """Old Rye, 25 Dec 2026: 0.825 was the gap where the jar goes."""
+        for away in (1, 2, 5):
+            rise = self.rise(*[0.825] * away, *[0.31] * 12, *[0.465] * 6)
+            assert rise.low_since is None and rise.floor == pytest.approx(0.31)
+            assert rise.points[-1].rise_pct == pytest.approx(50, abs=1)
+        # Starter taken out later on is still seen.
+        assert self.rise(0.825, *[0.31] * 14, *[0.1] * 4).low_since is not None
+
     def test_nothing_sure_is_nothing(self):
         assert self.rise(0.3, 0.4, confidence=0.1).points == []
 
@@ -704,7 +713,7 @@ class TestALevelPutRight:
 
 class TestTheRiseCurve:
     def test_a_jar_holding_less_than_it_was_fed_says_so_and_shows_no_rise(self, client, session, clock, jar):
-        self.a_day(client, session, clock, jar, [0.4, 0.4, 0.4, 0.6, 0.6, 0.6, 0.12, 0.12, 0.12, 0.12])
+        self.a_day(client, session, clock, jar, [0.4] * 6 + [0.6] * 9 + [0.12] * 4)
         assert box.rise_now(session, jar, clock.now) is None
         page = client.get("/box").text
         assert f"{jar.name} holds less than it was fed" in page and f'href="/jars/{jar.id}"' in page
