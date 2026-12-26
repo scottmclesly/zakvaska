@@ -7,6 +7,13 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.26.1] - 2026-12-25
+
+### Added
+- When the box's newest photograph is left out (something else in the box,
+  the view moved), the slip under the box says "jars not read", so a jar
+  with no level on the shelf has its reason beside it.
+
 ## [1.26.0] - 2026-12-25
 
 The proofing box stands on the shelf, and the jars show their real level.

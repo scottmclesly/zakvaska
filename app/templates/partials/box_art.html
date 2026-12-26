@@ -10,9 +10,10 @@
 {%- if not box.frame %}{% set photo_words = "no photo yet" -%}
 {%- elif box.photo_fresh %}{% set photo_words = "photo " ~ (box.frame.taken_at | since(now)) -%}
 {%- else %}{% set photo_words = "last photo " ~ (box.frame.taken_at | since(now)) %}{% endif -%}
+{%- set unread = box.photo_fresh and box.unread -%}
 <div class="box-stand{% if not box.photo_fresh %} is-quiet{% endif %}">
   <a class="box-link" id="box-link" href="/box"
-     aria-label="The proofing box: {{ temp_words or 'no temperature reading' }}, {{ photo_words }}">
+     aria-label="The proofing box: {{ temp_words or 'no temperature reading' }}, {{ photo_words }}{% if unread %}, jars not read: {{ box.unread }}{% endif %}">
     <svg class="box-art" viewBox="0 0 240 232" aria-hidden="true" focusable="false">
       <defs><clipPath id="box-window"><rect x="17" y="57" width="206" height="154" rx="5"/></clipPath></defs>
       <ellipse class="jar-shadow" cx="120" cy="227" rx="112" ry="4"/>
@@ -38,7 +39,11 @@
       <rect class="box-frame-edge" x="17" y="57" width="206" height="154" rx="5"/>
     </svg>
   </a>
-  <span class="shelf-caption">{{ photo_words }}{% if not temp_words %}<br>no temperature reading{% endif %}</span>
+  {#- Why the jars beside it wear no level comes before the thermometer, whose
+      dashes already say it. The box's page says what to do about either. -#}
+  <span class="shelf-caption"{% if unread %} title="The newest photograph is left out: {{ box.unread }}. No jar's level is read from it."{% endif %}>{{ photo_words }}
+    {%- if unread %}<br>jars not read
+    {%- elif not temp_words %}<br>no temperature reading{% endif %}</span>
   <div class="shelf-plank" aria-hidden="true"></div>
 </div>
 {% endif %}

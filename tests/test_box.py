@@ -160,6 +160,12 @@ class TestTheWayIn:
         clock.tick(minutes=3)  # the node goes quiet: 77 is no longer the present
         assert "77°F" not in client.get("/").text
 
+    def test_a_photograph_left_out_says_the_jars_were_not_read(self, client, session, clock, jar):
+        post_frame(client, [Drawn(0.3)])
+        assert "jars not read" not in client.get("/").text
+        box.set_unusual(session, box.latest_frame(session), True)
+        assert "jars not read" in client.get("/").text
+
     def test_an_old_photograph_says_so(self, client, clock, jar):
         post_frame(client, [Drawn(0.3)])
         assert 'class="box-stand"' in client.get("/").text

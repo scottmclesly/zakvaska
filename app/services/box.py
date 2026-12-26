@@ -695,6 +695,7 @@ class Glance:
     frame: BoxFrame | None
     photo_fresh: bool
     air_c: float | None  # None: nothing is measuring it, and the page says so
+    unread: str | None = None  # why the newest photograph gave no levels
 
 
 def seen(session: Session) -> bool:
@@ -711,6 +712,7 @@ def glance(session: Session, now: datetime) -> Glance | None:
         frame=frame,
         photo_fresh=frame is not None and now - frame.taken_at <= PHOTO_FRESH,
         air_c=air.value if air else None,
+        unread=box_track.REASONS.get(frame.unusual, frame.unusual) if frame and frame.unusual else None,
     )
 
 
