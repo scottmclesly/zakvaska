@@ -7,6 +7,13 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.26.2] - 2026-12-25
+
+### Removed
+- The labels under the shelf: each jar's flour, which is on the jar's own
+  page, and the age of the box's photograph. With the newest photograph
+  left out, pointing at the box says why the jars are not read.
+
 ## [1.26.1] - 2026-12-25
 
 ### Added

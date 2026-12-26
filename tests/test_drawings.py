@@ -141,14 +141,12 @@ class TestTheDrawnJar:
         assert "jar-tape is-control" in body
         assert 'class="jar-tape-sub">control<' in body
 
-    def test_the_shelf_names_the_flour_under_the_jar(self, client, session):
-        """What is in the jar moved off the tape, where it was cut to eleven
-        characters, onto a slip under the shelf that has room for it."""
-        make_jar(session, name="Homemade", flour_type="whole rye")
+    def test_the_flour_is_on_the_jars_page_and_not_under_the_shelf(self, client, session):
+        """Labels under the shelf were clutter (Scott, 2026-12-25)."""
+        jar = make_jar(session, name="Homemade", flour_type="whole rye")
 
-        body = client.get("/").text
-
-        assert re.search(r'class="shelf-caption"[^>]*>whole rye<', body)
+        assert "shelf-caption" not in client.get("/").text
+        assert "whole rye" in client.get(f"/jars/{jar.id}").text
 
     def test_a_dried_jar_draws_flakes_rather_than_a_pourable_mass(
         self, client, session

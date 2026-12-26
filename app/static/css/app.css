@@ -694,8 +694,7 @@ code {
 .jar-card { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-4); }
 .jar-card .jar-card-head { justify-content: flex-start; }
 .jar-card .jar-card-head .badge-state { margin-left: auto; }
-/* The flour is on the slip under the jar on the shelf, a hand's width
-   away; said again here it only makes the card longer. */
+/* What a jar is fed is on its own page; here it only makes the card longer. */
 .dash-now .jar-card .jar-meta { display: none; }
 .jar-card .jar-meta { margin: 0; }
 /* How it is first, across the card; then the two times side by side. */
@@ -2915,7 +2914,7 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
    two x positions is far easier to read down. */
 .shelf {
   margin: 0 0 var(--s-5);
-  padding: var(--s-4) 0 var(--s-8);
+  padding: var(--s-4) 0 var(--s-6);
   overflow-x: auto;
   /* The jars on it are sized from its width (.jar-art-shelf). */
   container-type: inline-size;
@@ -2966,30 +2965,6 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
   font-weight: 700;
   letter-spacing: 0.03em;
   white-space: nowrap;
-}
-
-/* What is in the jar, on a slip pinned to the shelf's edge under it — where
-   a bakery puts the price. Two lines at most; the rest is on hover. */
-.shelf-caption {
-  position: absolute;
-  top: calc(100% + 26px);
-  left: 50%;
-  width: max-content;
-  max-width: 100%;
-  transform: translateX(-50%);
-  padding: var(--s-0) var(--s-2);
-  border-radius: var(--r-xs);
-  background: color-mix(in srgb, var(--tape) 12%, var(--card));
-  border: 1px solid var(--line);
-  color: var(--ink-soft);
-  font-size: var(--text-xs);
-  line-height: var(--leading-tight);
-  text-align: center;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
 }
 
 .shelf-prop { align-self: flex-end; }
@@ -3058,14 +3033,13 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  padding: var(--s-4) 0 var(--s-8);
+  padding: var(--s-4) 0 var(--s-6);
 }
 .box-stand .shelf-plank { align-self: stretch; }
 .box-link { display: block; width: min(260px, 78%); line-height: 0; border-radius: var(--r-md); }
 .box-art { display: block; width: 100%; height: auto; transition: transform 120ms ease-out; }
 .box-link:hover .box-art,
 .box-link:focus-visible .box-art { transform: translateY(-3px); }
-.box-stand .shelf-caption { top: calc(100% - var(--s-8) + 11px); max-width: 92%; }
 
 @container dash-shelf (min-width: 540px) {
   .shelf-row:has(> .box-stand) {
