@@ -1,0 +1,23 @@
+{# Where a brew stands between too early and too late: the zones, a mark for
+   now, and a dot for every look taken, which says what it was on hover.
+   Expects `state`, `now`, `temp_unit`, `weight_unit`, `words`. #}
+{% if state.zones %}
+<div class="kvas-bar" role="img" aria-label="{{ state.label }}">
+  {%- for zone in state.zones %}
+  <span class="kvas-zone is-{{ zone.tone }}{% if zone.start <= state.x and (state.x < zone.end or loop.last) %} is-now{% endif %}"
+        style="flex-grow: {{ ((zone.end - zone.start) * 100) | round(1) }}"><span>{{ zone.label }}</span></span>
+  {%- endfor %}
+  {%- for dot in state.dots %}
+  {%- set one = dot.check %}
+  {%- set said = [one.at | local_dt("%a %H:%M")] %}
+  {%- if one.taste %}{% set _ = said.append(words.TASTES[one.taste]) %}{% endif %}
+  {%- if one.feel %}{% set _ = said.append(words.FEELS[one.feel] ~ " bottle") %}{% endif %}
+  {%- if one.bubbles %}{% set _ = said.append("bubbles: " ~ one.bubbles.label | lower) %}{% endif %}
+  {%- if one.ph is not none %}{% set _ = said.append("pH " ~ (one.ph | num)) %}{% endif %}
+  {%- if one.temp_c is not none %}{% set _ = said.append(one.temp_c | temp(temp_unit)) %}{% endif %}
+  {%- if one.weight_g %}{% set _ = said.append(one.weight_g | weigh_total(weight_unit)) %}{% endif %}
+  <span class="kvas-dot" style="left: {{ (dot.x * 100) | round(1) }}%" title="{{ said | join(', ') }}"></span>
+  {%- endfor %}
+  <span class="kvas-here" style="left: {{ (state.x * 100) | round(1) }}%"></span>
+</div>
+{% endif %}

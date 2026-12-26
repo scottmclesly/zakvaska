@@ -1,0 +1,53 @@
+{# The answer: the days drawn out, what to weigh, and the button. #}
+{% from "partials/icons.html" import icon %}
+<div id="plan-result">
+  <section class="card" data-chart="kvas-plan">
+    <div class="chart-head">
+      <h2 class="section-title">
+        {%- if mode == "ready" %}Start {{ plan.start | local_dt("%a %H:%M") }}
+        {%- else %}Ready {{ plan.end | local_dt("%a %H:%M") }}{% endif -%}
+      </h2>
+      <span class="muted small">{{ plan.total_label }} all told · {{ hours_label(plan.hands_on_min / 60) }} hands-on</span>
+    </div>
+    {% if timeline %}{% include "partials/bake_timeline.html" %}{% endif %}
+    {% if plan.start < now - timedelta_minutes(1) %}
+    <p class="clash-note"><strong>That is too soon: it would have had to start already.</strong></p>
+    {% elif not plan.works %}
+    <div class="clash-note">
+      <ul class="plain">
+        {% for step in plan.conflicts %}
+        <li class="small"><strong>{{ step.name }}</strong>
+          {{ (step.start if step.hands_on else step.end) | local_dt("%a %H:%M") }}, inside {{ step.conflict.label }}</li>
+        {% endfor %}
+      </ul>
+      {% if workable %}
+      <button class="btn btn-small btn-secondary" type="submit" form="kvas-form" name="offset"
+              value="{{ (((workable.start if mode == 'start' else workable.plan.end) - now).total_seconds() / 60) | round | int }}">
+        Move it to {{ workable.start | local_dt("%a %H:%M") }}</button>
+      {% endif %}
+    </div>
+    {% endif %}
+    <div class="row-actions">
+      <button class="btn btn-big" type="submit" form="kvas-form" formmethod="post" formaction="/kvas/start">Start this brew</button>
+    </div>
+  </section>
+
+  <div class="card table-card">{% include "kvas/weigh.html" %}</div>
+
+  <section class="card">
+    <table class="steps">
+      <thead><tr><th>Step</th><th>Start</th><th>End</th><th>For</th></tr></thead>
+      <tbody>
+        {% for step in plan.steps %}
+        <tr class="{% if step.clashes %}is-clash{% endif %}">
+          <td>{{ icon(step_icon(step.key, step.name)) }}{{ step.name }}</td>
+          <td class="num">{{ step.start | local_dt("%a %H:%M") }}</td>
+          <td class="num">{{ step.end | local_dt("%a %H:%M") }}</td>
+          <td class="num">{{ step.duration_label }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+{% if swap_at %}{% include "kvas/at_field.html" %}{% endif %}

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block page_class %}page--read{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>How was it?</h1>
+  <p class="sub"><a href="/kvas/{{ brew.id }}">{{ brew.label }}</a></p>
+</section>
+<form class="form" method="post" action="/kvas/{{ brew.id }}/result">
+  <fieldset class="card rating-field">
+    <legend>Rating</legend>
+    <div class="rating-choices">
+      {% for stars in [1, 2, 3, 4, 5] %}
+      <label class="rating-choice"><input type="radio" name="rating" value="{{ stars }}"{% if brew.rating == stars %} checked{% endif %}><span>{{ stars }}</span></label>
+      {% endfor %}
+      <label class="rating-choice"><input type="radio" name="rating" value=""{% if not brew.rating %} checked{% endif %}><span>—</span></label>
+    </div>
+  </fieldset>
+  <div class="card form">
+    <div class="field-row">
+      <label><span>Taste</span><input name="taste" maxlength="120" list="kvas-tastes" value="{{ brew.taste or '' }}"></label>
+      <label><span>Fizz</span><input name="fizz" maxlength="120" list="kvas-fizz" value="{{ brew.fizz or '' }}"></label>
+    </div>
+    <label><span>Next time <em>the point of writing it down</em></span>
+      <textarea name="next_time" placeholder="e.g. less sugar, darker crusts, six hours longer">{{ brew.next_time or '' }}</textarea></label>
+  </div>
+  <datalist id="kvas-tastes">{% for one in ["bready", "malty", "sweet", "sour", "sharp", "yeasty", "burnt", "thin"] %}<option value="{{ one }}">{% endfor %}</datalist>
+  <datalist id="kvas-fizz">{% for one in ["flat", "gentle", "lively", "gushed"] %}<option value="{{ one }}">{% endfor %}</datalist>
+  <div class="row-actions">
+    <button class="btn btn-big" type="submit">Save the result</button>
+    <a class="btn btn-secondary" href="/kvas/{{ brew.id }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

@@ -28,7 +28,8 @@ from app.models.feeding import Feeding
 from app.models.jar import Jar
 from app.models.recipe import RecipeVersion
 from app.models.timer import Timer
-from app.services import followalong, timers
+from app.models.brew import BrewStep
+from app.services import followalong, kvas, timers
 from app.services.schedule import last_feeding, next_due_at
 from app.services.units import format_temp
 
@@ -168,6 +169,7 @@ def reconcile(session: Session, now: datetime) -> ReconcileResult:
 
     supplies.reconcile_alerts(session, now, result)
     timers.reconcile_alerts(session, now, result)
+    kvas.reconcile_alerts(session, now, result)
 
     session.flush()
     return result
@@ -286,6 +288,8 @@ def headline(alert: Alert, temp_unit: str = "F") -> str:
     and it needs the display unit to say the first of them, which is why
     this takes the unit rather than living on the model.
     """
+    if alert.kind.is_brew:
+        return kvas.headline(alert)
     log = alert.stage_log
     if log is None:
         return alert.subject
@@ -339,6 +343,7 @@ def showing(session: Session, now: datetime) -> list[Alert]:
                 selectinload(Alert.jar),
                 selectinload(Alert.ingredient),
                 selectinload(Alert.timer),
+                selectinload(Alert.brew_step).selectinload(BrewStep.brew),
                 selectinload(Alert.stage_log)
                 .selectinload(BakeStageLog.bake)
                 .selectinload(Bake.version)

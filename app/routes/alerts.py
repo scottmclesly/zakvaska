@@ -112,6 +112,7 @@ def alerts_json(ctx: Ctx) -> JSONResponse:
                     ),
                     "ingredient_id": alert.ingredient_id,
                     "timer_id": alert.timer_id,
+                    "brew_id": alert.brew_step.brew_id if alert.brew_step else None,
                     "kind": alert.kind.value,
                     "due_at": alert.due_at.isoformat(),
                     "overdue_by": humanize_until(alert.due_at, ctx.now),

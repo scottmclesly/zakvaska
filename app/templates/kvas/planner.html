@@ -1,0 +1,101 @@
+{# The question on the left, the answer on the right, as the bake planner has
+   it. The two come back together when a field changes: one choice can move
+   the ratios, the litres and the times. #}
+{%- set style, culture = words.STYLES[mix.style], words.CULTURES[mix.culture] -%}
+<div class="split split--form plan-page" id="kvas-planner">
+<form class="card form" id="kvas-form" method="get" action="/kvas/new"
+      hx-get="/kvas/new/form" hx-target="#kvas-planner" hx-swap="outerHTML" hx-trigger="change delay:300ms">
+  <input type="hidden" name="was_style" value="{{ mix.style }}">
+  <input type="hidden" name="was_culture" value="{{ mix.culture }}">
+  <input type="hidden" name="was_litres" value="{{ mix.litres | num }}">
+  <input type="hidden" name="was_mode" value="{{ mode }}">
+  {% if notes %}
+  <div class="errors" role="alert"><ul>{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  <div class="field-row">
+    <label><span>Made from</span>
+      <select name="style" id="kvas-style">
+        {% for one in words.STYLES.values() %}
+        <option value="{{ one.key }}"{% if one.key == mix.style %} selected{% endif %}>{{ one.label }}</option>
+        {% endfor %}
+      </select></label>
+    <label><span>Started with</span>
+      <select name="culture" id="kvas-culture">
+        {% for one in words.CULTURES.values() %}
+        <option value="{{ one.key }}"{% if one.key == mix.culture %} selected{% endif %}>{{ one.label }}</option>
+        {% endfor %}
+      </select></label>
+    {% if mix.culture == "starter" and jars %}
+    <label><span>From the jar</span>
+      <select name="jar" id="kvas-jar">
+        <option value="">— none —</option>
+        {% for one in jars %}
+        <option value="{{ one.id }}"{% if one.id == mix.jar_id %} selected{% endif %}>{{ one.name }}</option>
+        {% endfor %}
+      </select></label>
+    {% endif %}
+  </div>
+
+  <div class="field-row">
+    <label><span>Litres</span>
+      <input name="litres" id="kvas-litres" type="number" min="0.25" max="50" step="any" inputmode="decimal"
+             value="{{ mix.litres | num }}"></label>
+    <label><span>{{ "Or crusts to use up" if mix.style == "crusts" else "Or malt to use up" }} <em>{{ unit_label(weight_unit) }}</em></span>
+      <input name="have" id="kvas-have" value="{{ have }}" inputmode="decimal"></label>
+  </div>
+
+  <fieldset>
+    <legend>Grams per litre</legend>
+    <div class="field-row">
+      <label><span>{{ "Crusts" if mix.style == "crusts" else "Malt" }}</span>
+        <input name="grist_per_l" id="kvas-grist" type="number" min="1" max="400" step="any" value="{{ mix.grist_per_l | num }}"></label>
+      <label><span>Sugar</span>
+        <input name="sugar_per_l" id="kvas-sugar" type="number" min="0" max="200" step="any" value="{{ mix.sugar_per_l | num }}"></label>
+      <label><span>{{ "Yeast" if mix.culture == "yeast" else "Starter" }}</span>
+        <input name="culture_per_l" id="kvas-dose" type="number" min="0" max="200" step="any" value="{{ mix.culture_per_l | num }}"></label>
+    </div>
+  </fieldset>
+
+  <div class="field-row">
+    <label><span>How sour</span>
+      <select name="sourness" id="kvas-sourness">
+        {% for key, (label, hours) in words.SOURNESS.items() %}
+        <option value="{{ key }}"{% if key == mix.sourness %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select></label>
+    <label><span>Kept at <em>°{{ temp_unit }}</em></span>
+      <input name="temp" id="kvas-temp" type="number" step="1" value="{{ temp_display }}"></label>
+  </div>
+  {% if box %}
+  <label class="checkbox"><input type="checkbox" name="in_box" id="kvas-box" value="1"{% if mix.in_box %} checked{% endif %}>
+    <span>In the proofing box</span></label>
+  {% endif %}
+
+  <div class="field-row">
+    <label><span>Work it out</span>
+      <select name="mode" id="kvas-mode">
+        <option value="start"{% if mode == "start" %} selected{% endif %}>from when I start</option>
+        <option value="ready"{% if mode == "ready" %} selected{% endif %}>back from when I drink it</option>
+      </select></label>
+    <label><span>{{ "Ready by" if mode == "ready" else "Start at" }}</span>
+      {% include "kvas/at_field.html" %}</label>
+  </div>
+  <noscript><div class="row-actions"><button class="btn" type="submit">Work it out</button></div></noscript>
+</form>
+
+<div class="stack">
+  <section class="card scrubber">
+    <form hx-get="/kvas/new/steps" hx-target="#plan-result" hx-swap="outerHTML"
+          hx-include="#kvas-form" hx-trigger="input changed delay:200ms">
+      <label><span>Move the {{ "finish" if mode == "ready" else "start" }}</span>
+        <input type="range" name="offset" class="scrub" min="{{ slider_min }}" max="{{ slider_max }}" step="15"
+               value="{{ slider_value }}"></label>
+      <p class="muted small scrub-ends">
+        <span>{{ (now + timedelta_minutes(slider_min)) | local_dt("%a %H:%M") }}</span>
+        <span>{{ (now + timedelta_minutes(slider_max)) | local_dt("%a %H:%M") }}</span>
+      </p>
+    </form>
+  </section>
+  {% include "kvas/result_part.html" %}
+</div>
+</div>

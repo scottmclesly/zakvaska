@@ -1,0 +1,40 @@
+{# One look at the brew. Expects `asks`: which readings mean anything now.
+   Everything is optional; the temperature and the weight can come from what
+   is already in the kitchen. #}
+{% from "partials/icons.html" import icon %}
+<h2 class="section-title">How is it?</h2>
+<form class="card form kvas-check" method="post" action="/kvas/{{ brew.id }}/checks">
+  {% macro pick(name, label, options) %}
+  <fieldset>
+    <legend>{{ label }}</legend>
+    <div class="rating-choices">
+      {% for value, said in options %}
+      <label class="rating-choice"><input type="radio" name="{{ name }}" value="{{ value }}"><span>{{ said }}</span></label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  {% endmacro %}
+  {% if asks.taste %}{{ pick("taste", "Taste", words.TASTES.items()) }}{% endif %}
+  {% if asks.feel %}{{ pick("feel", "Squeeze a bottle", words.FEELS.items()) }}{% endif %}
+  {% if asks.bubbles %}
+  {%- set levels = [] %}{% for one in bubbles %}{% set _ = levels.append((one.value, one.label)) %}{% endfor %}
+  {{ pick("bubbles", "Bubbles", levels) }}
+  {% endif %}
+  <div class="field-row">
+    {% if asks.temp and not brew.in_box %}
+    <label><span>{{ icon("thermo") }}Temperature <em>°{{ temp_unit }}</em></span>
+      <input name="temp" type="number" step="any" inputmode="decimal"></label>
+    {% endif %}
+    {% if asks.ph %}
+    <label><span>{{ icon("drop") }}pH</span><input name="ph" type="number" min="2" max="8" step="0.01" inputmode="decimal"></label>
+    {% endif %}
+    {% if asks.weight %}
+    <label><span>{{ icon("scale") }}Weight, vessel and all <em>{{ unit_label(weight_unit) }}</em></span>
+      <input name="weight" inputmode="decimal" {% if on_scale %}list="on-scale" placeholder="{{ on_scale | weigh_total(weight_unit) }} on the scale"{% endif %}>
+      {% if on_scale %}<datalist id="on-scale"><option value="{{ on_scale | round | int }} g">from the scale</option></datalist>{% endif %}
+    </label>
+    {% endif %}
+  </div>
+  <label class="checkbox"><input type="checkbox" name="mould" value="1"><span>There is mould on it</span></label>
+  <div class="row-actions"><button class="btn" type="submit">Write it down</button></div>
+</form>

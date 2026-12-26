@@ -71,6 +71,10 @@ PLACES = {
     "machine_load": "Loading the bread maker and choosing its program.",
     "machine_knead": "The bread maker kneading.",
     "machine_program": "The bread maker running its program through.",
+    # A brew of kvas.
+    "kvas_strain": "Straining the kvas and starting it.",
+    "kvas_ferment": "The kvas fermenting.",
+    "kvas_bottle": "Bottling the kvas.",
     # Settings → AI assistant.
     "assistant": "The page for connecting an AI assistant.",
 }
@@ -794,6 +798,28 @@ HINTS: tuple[Hint, ...] = (
             "an hour and the crust steams soft."
         ),
         methods=MACHINE,
+    ),
+    # --- Kvas -----------------------------------------------------------
+    Hint(
+        id="kvas-lukewarm",
+        place="kvas_strain",
+        text="Lukewarm means under 35 °C (95 °F). Hotter than that kills the yeast.",
+    ),
+    Hint(
+        id="kvas-same-vessel",
+        place="kvas_ferment",
+        text=(
+            "Weigh the whole vessel when it starts and again later: the grams "
+            "it loses are gas, and each one is about two grams of sugar eaten."
+        ),
+    ),
+    Hint(
+        id="kvas-plastic",
+        place="kvas_bottle",
+        text=(
+            "Plastic, not glass: a bottle that has gone hard is telling you to "
+            "chill it, and glass gives no warning before it bursts."
+        ),
     ),
     # --- Settings → AI assistant --------------------------------------
     Hint(

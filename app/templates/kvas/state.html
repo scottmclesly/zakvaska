@@ -1,0 +1,32 @@
+{# How the brew is doing. Expects `brew`, `state`. #}
+{% from "partials/icons.html" import icon %}
+<section class="card kvas-state is-{{ state.tone }}">
+  {% include "partials/kvas_art.html" %}
+  <div class="kvas-said">
+    <h2>{{ state.label }}</h2>
+    {% if state.todo %}<p class="kvas-todo">{{ state.todo }}</p>{% endif %}
+    {#- While a step is on, the Now panel beside this says when it ends. -#}
+    {% if state.ready_at and (brew.status.is_finished or now_view.is_done) %}
+    <p class="kvas-when">
+      {{ state.ready_label }}
+      <strong>{{ state.ready_at | local_day }}</strong>
+    </p>
+    {% endif %}
+    {% include "kvas/bar.html" %}
+    {% if state.temp_c is not none or state.ph is not none or state.sugar %}
+    <dl class="kvas-facts">
+      {% if state.temp_c is not none %}
+      <div title="{{ 'Read in the proofing box' if brew.in_box else 'The last temperature given' }}">
+        <dt>{{ icon("thermo") }}<span class="sr-only">Temperature</span></dt><dd>{{ state.temp_c | temp(temp_unit) }}</dd></div>
+      {% endif %}
+      {% if state.ph is not none %}
+      <div title="Ready around {{ words.PH_READY }} and under; sharp under {{ words.PH_SHARP }}"><dt>{{ icon("drop") }}<span class="sr-only">Acidity</span></dt><dd>pH {{ state.ph | num }}</dd></div>
+      {% endif %}
+      {% if state.sugar %}
+      <div title="{{ state.sugar.lost_g | weigh_total(weight_unit) }} of gas lost, so about {{ state.sugar.eaten_g | weigh_total(weight_unit) }} of sugar eaten. An estimate.">
+        <dt>{{ icon("bubbles") }}<span class="sr-only">Alcohol</span></dt><dd>about {{ "%.1f" | format(state.sugar.abv) }}% alcohol</dd></div>
+      {% endif %}
+    </dl>
+    {% endif %}
+  </div>
+</section>

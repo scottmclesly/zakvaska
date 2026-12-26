@@ -112,8 +112,8 @@ def _count(session: Session, now: datetime) -> None:
 
 def wanted(session: Session, now: datetime) -> list[Alert]:
     """Alerts that should have a line and do not yet: a feed or a bake's
-    moment, due within `LEAD`, not dealt with. Supplies running low
-    and timers get none: there is nothing to coach."""
+    moment, due within `LEAD`, not dealt with. Supplies running low,
+    timers and kvas get none: there is nothing to coach."""
     rows = session.scalars(
         select(Alert).where(
             Alert.nudge.is_(None),
@@ -124,7 +124,7 @@ def wanted(session: Session, now: datetime) -> list[Alert]:
     ).all()
     found = []
     for alert in rows:
-        if alert.kind.is_reorder or alert.kind.is_timer or alert.id in _asked:
+        if alert.kind.is_reorder or alert.kind.is_timer or alert.kind.is_brew or alert.id in _asked:
             continue
         if alert.fired_at is not None and now - alert.fired_at > LATE:
             continue

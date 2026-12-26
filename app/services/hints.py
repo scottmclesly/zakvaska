@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.data import kvas as kvas_words
 from app.data.hints import HINTS, Hint
 from app.services import settings_store
 
@@ -60,6 +61,10 @@ STEP_PLACES: dict[str, tuple[str, ...]] = {
     "load": ("machine_load",),
     "knead": ("machine_knead",),
     "program": ("machine_knead", "machine_program"),
+    # A kvas brew's (`app/data/kvas.py`).
+    "kvas_strain": ("kvas_strain",),
+    "kvas_ferment": ("kvas_ferment",),
+    "kvas_bottle": ("kvas_bottle",),
 }
 
 #: Places only a name can lead to: a rye's sponge, its scald, its paste of a
@@ -137,6 +142,7 @@ PLACE_ICONS: dict[str, str] = {
 _KEY_ICONS: dict[str, str] = {
     "mix": "bowl", "load": "bowl", "knead": "fold", "program": "machine",
     "wait": "hourglass", "bag": "checklist",
+    **{key: said.icon for key, said in kvas_words.STEPS.items()},
 }
 _NAME_ICONS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(pattern, re.I), name)
@@ -260,7 +266,8 @@ class HintBook:
 
     def step(self, log, bake=None) -> list[Hint]:
         """For one step on a bake's running sheet."""
-        method = bake.method.value if bake is not None else None
+        method = getattr(bake, "method", None)
+        method = method.value if method is not None else None
         return self.at(
             places_for(getattr(log, "step_key", None), log.name),
             method,

@@ -44,6 +44,7 @@ from app.config import get_settings
 from app.models.alert import Alert
 from app.models.bake import Bake, BakeStageLog
 from app.models.base import utcnow
+from app.models.brew import Brew
 from app.models.enums import (
     BakeMethod,
     BakeStatus,
@@ -61,7 +62,7 @@ from app.services import alerts as alert_service
 from app.services import bakeplan
 from app.services import bakes as bake_service
 from app.services import box as box_service
-from app.services import derived, followalong, measures, scaling, settings_store
+from app.services import derived, followalong, kvas, measures, scaling, settings_store
 from app.services import hints as hint_service
 from app.services import jars as jar_service
 from app.services import plan as plan_service
@@ -1099,7 +1100,8 @@ def hints_for_step(ctx: ViewContext, args: dict) -> dict:
     "What is happening now",
     "Start here. The time in the kitchen and the units the baker reads, every "
     "bake under way or planned with the step it is on and what comes next, "
-    "the alerts showing now, and each jar's state and next feed.",
+    "the kvas brews and how they are doing, the alerts showing now, and each "
+    "jar's state and next feed.",
 )
 def whats_happening(ctx: ViewContext, args: dict) -> dict:
     local = ctx.now.astimezone(ctx.tz)
@@ -1112,8 +1114,25 @@ def whats_happening(ctx: ViewContext, args: dict) -> dict:
             _bake_brief(ctx, bake_service.get_bake(ctx.session, bake.id))
             for bake in followalong.live_bakes(ctx.session)
         ],
+        "brews": [_brew_brief(ctx, brew) for brew in kvas.live_brews(ctx.session)],
         "alerts": [_alert(ctx, one) for one in alert_service.showing(ctx.session, ctx.now)],
         "jars": [_jar_brief(ctx, card) for card in jar_service.dashboard(ctx.session, ctx.now)],
+    }
+
+
+def _brew_brief(ctx: ViewContext, brew: Brew) -> dict:
+    state = kvas.state_of(ctx.session, brew, now=ctx.now)
+    view = followalong.now_view(brew, now=ctx.now)
+    return {
+        "brew_id": brew.id,
+        "made_from": brew.style_label,
+        "litres": brew.volume_l,
+        "state": state.label,
+        "advice": state.todo or None,
+        "on_now": view.running.name if view.running else None,
+        "ready_at": _when(ctx, state.ready_at),
+        "next": view.next_up.name if view.next_up else None,
+        "alcohol_percent_estimate": round(state.sugar.abv, 1) if state.sugar else None,
     }
 
 
@@ -1126,6 +1145,7 @@ def _alert(ctx: ViewContext, alert: Alert) -> dict:
         "jar_id": alert.jar_id,
         "bake_id": alert.stage_log.bake_id if alert.stage_log else None,
         "step_id": alert.stage_log_id,
+        "brew_id": alert.brew_step.brew_id if alert.brew_step else None,
     }
 
 

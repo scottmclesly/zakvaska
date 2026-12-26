@@ -184,6 +184,7 @@ _TAGS = {
     AlertKind.LID_OFF_DUE: ("hourglass_flowing_sand",),
     AlertKind.REORDER: ("shopping_cart",),
     AlertKind.TIMER_DUE: ("alarm_clock",),
+    AlertKind.BREW_DUE: ("beers",),
 }
 
 
@@ -224,6 +225,15 @@ def _plain_message(
         return Message(
             title=f"Time's up: {alert.subject}",
             body=f"The timer ended at {when}.",
+            priority="high",
+            tags=tags,
+            click=click,
+        )
+
+    if alert.kind.is_brew:
+        return Message(
+            title=f"Kvas: {alert_service.headline(alert, temp_unit)}",
+            body=f"Due at {when}.",
             priority="high",
             tags=tags,
             click=click,

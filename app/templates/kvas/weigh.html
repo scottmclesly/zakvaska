@@ -1,0 +1,19 @@
+{# What to weigh. Expects `lines` (services/kvas.Line). #}
+<table class="data kvas-weigh">
+  <thead>
+    <tr>
+      <th scope="col">Ingredient</th>
+      <th scope="col" class="numeric">g per litre</th>
+      <th scope="col" class="numeric">{{ unit_label(weight_unit) | capitalize }}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for line in lines %}
+    <tr>
+      <td>{{ line.name }}{% if line.note %} <span class="muted small">{{ line.note }}</span>{% endif %}</td>
+      <td class="numeric">{{ line.per_l | num if line.per_l is not none else "" }}</td>
+      <td class="numeric strong">{{ line.grams | weigh(weight_unit, line.name, line.role) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>

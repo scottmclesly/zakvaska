@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block content %}
+<h1 class="sr-only">Kvas</h1>
+{% if live_cards %}
+<div id="kvas-live" {{ live("/kvas", "#kvas-live") }}>
+<section class="shelf" aria-label="Brews under way">
+  <div class="shelf-inner">
+    <ul class="shelf-jars">
+      {% for card in live_cards %}
+      {% set brew, state = card.brew, card.state %}
+      <li class="shelf-slot">
+        {% if state.tone != "working" %}<span class="shelf-tag">{{ state.label | lower }}</span>{% endif %}
+        <a class="shelf-jar" href="/kvas/{{ brew.id }}" aria-describedby="kvas-glance-{{ brew.id }}">
+          {% with art_class = "jar-art-shelf" %}{% include "partials/kvas_art.html" %}{% endwith %}
+        </a>
+        <div class="jar-glance" id="kvas-glance-{{ brew.id }}" popover="manual" role="tooltip">
+          <p class="jg-head"><strong>{{ brew.label }}</strong><span class="jg-band">{{ state.label }}</span></p>
+          <dl class="jg-facts">
+            {% if state.ready_at %}
+            <div><dt>{{ icon("clock") }}{{ state.ready_label }}</dt><dd>{{ state.ready_at | until(now) }}</dd></div>
+            {% endif %}
+            {% if state.temp_c is not none %}
+            <div><dt>{{ icon("thermo") }}At</dt><dd>{{ state.temp_c | temp(temp_unit) }}</dd></div>
+            {% endif %}
+            <div><dt>{{ icon("bowl") }}{{ brew.style_label }}</dt><dd>{{ brew.volume_l | num }} L</dd></div>
+          </dl>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="shelf-plank" aria-hidden="true"></div>
+  </div>
+</section>
+</div>
+{% endif %}
+
+<div class="bakes-top kvas-top">
+  <a class="card plan-cta" href="/kvas/new">
+    {{ icon("clock") }}
+    <span class="plan-cta-text">
+      <strong>Plan a brew</strong>
+      <span class="small">Fit it to your day</span>
+    </span>
+  </a>
+</div>
+
+{% if past_cards %}
+<ul class="plain bake-list bake-wall">
+  {% for card in past_cards %}
+  {% set brew, state = card.brew, card.state %}
+  <li class="card bake-row" data-family="rye">
+    <div class="bake-shot{% if card.cover %} has-photo{% endif %}">
+      {% if card.cover %}
+      <img src="{{ card.cover.thumb_url }}" loading="lazy" decoding="async"
+           alt="{{ card.cover.caption or brew.label }}">
+      {% else %}
+      {% with art_class = "kvas-art-wall" %}{% include "partials/kvas_art.html" %}{% endwith %}
+      {% endif %}
+    </div>
+    <div class="bake-row-body">
+      <div class="bake-row-head">
+        <h2><a class="bake-row-link" href="/kvas/{{ brew.id }}">{{ brew.label }}</a></h2>
+        <div class="bake-row-end">
+          {% if brew.rating %}{% with bake = {"result": brew} %}{% include "partials/stars.html" %}{% endwith %}{% endif %}
+          {% if brew.status.value == "failed" %}<span class="badge badge-status status-failed">{{ brew.status.label }}</span>{% endif %}
+        </div>
+      </div>
+      <p class="bake-meta muted">{{ brew.at | local_day }} · {{ brew.style_label }} · {{ brew.volume_l | num }} L</p>
+      {% if brew.next_time %}
+      <p class="bake-verdict"><span class="bake-next-label">Next time</span>{{ brew.next_time }}</p>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

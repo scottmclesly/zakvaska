@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
-from app.services import timers
+from app.services import followalong, kvas, timers
 
 #: What the dial can show without one place meaning two times.
 DIAL = timedelta(hours=12)
@@ -30,12 +30,12 @@ APART = 9.0
 class Due:
     """The next action of one activity."""
 
-    kind: str  # "bake", "timer" or "feed": the mark's shape and colour
+    kind: str  # "bake", "brew", "timer" or "feed": the mark's shape and colour
     what: str
     at: datetime | None
     url: str | None = None
     verb: str = ""
-    #: Which bake it is, over the line.
+    #: Which bake or brew it is, over the line.
     context: str = ""
     note: str = ""
     color: str | None = None
@@ -58,7 +58,7 @@ class Clock:
     hour_deg: float
     minute_deg: float
     marks: tuple[Mark, ...]
-    #: Bakes and timers, soonest first: these get a line each.
+    #: Bakes, brews and timers, soonest first: these get a line each.
     lines: tuple[Due, ...]
     #: The next feed, said only when there is no line. The jars' own times
     #: are on the slate under the clock.
@@ -72,28 +72,39 @@ def degrees(moment: datetime, tz: ZoneInfo) -> float:
     return (local.hour % 12) * 30 + local.minute * 0.5
 
 
+def _next_step(view, now) -> tuple[str, datetime | None, str]:
+    """What a Now view (services/followalong.py) says is next, and when."""
+    if view is None:
+        return "Open the running sheet", None, ""
+    if view.is_done:
+        return "Write up the result", None, "Done"
+    if view.running:
+        at = view.running.planned_end
+        return view.running.name, at, "Finish" if at else "On now"
+    if view.due_now:
+        return view.due_now.name, now, "Start now"
+    return view.next_up.name, view.next_up.planned_start, "Next"
+
+
 def _bakes(session, now, *, cards, plans, underway) -> list[Due]:
     found = []
     for one in underway:
         bake, view = one["bake"], one["view"]
-        what, at, verb = "Open the running sheet", None, ""
-        if view is not None:
-            nxt = view.next_up
-            if view.is_done:
-                what, at, verb = "Write up the result", None, "Done"
-            elif view.running:
-                what, at = view.running.name, view.running.planned_end
-                verb = "Finish" if at else "On now"
-            elif view.due_now:
-                what, at, verb = view.due_now.name, now, "Start now"
-            elif nxt:
-                what, at, verb = nxt.name, nxt.planned_start, "Next"
+        what, at, verb = _next_step(view, now)
         behind = view.behind_min if view is not None and view.is_behind else None
         found.append(Due(
             kind="bake", what=what, at=at, verb=verb, url=f"/bakes/{bake.id}",
             context=bake.recipe.name,
             note=f"about {_length(behind)} behind the plan" if behind else "",
         ))
+    return found
+
+
+def _brews(session, now, *, cards, plans, underway) -> list[Due]:
+    found = []
+    for brew in kvas.live_brews(session):
+        what, at, verb = _next_step(followalong.now_view(brew, now=now), now)
+        found.append(Due(kind="brew", what=what, at=at, verb=verb, url=f"/kvas/{brew.id}", context="Kvas"))
     return found
 
 
@@ -131,7 +142,7 @@ def _feeds(session, now, *, cards, plans, underway) -> list[Due]:
     return found
 
 
-_SOURCES = (_bakes, _timers, _feeds)
+_SOURCES = (_bakes, _brews, _timers, _feeds)
 
 
 def read(session: Session, *, now: datetime, tz: ZoneInfo, cards=(), plans=None, underway=()) -> Clock:

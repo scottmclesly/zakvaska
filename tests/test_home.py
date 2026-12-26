@@ -47,15 +47,15 @@ def test_a_page_the_header_does_not_name_says_its_own_name(client):
         assert "<h1>Settings</h1>" in client.get(path).text, path
 
 
-def test_the_header_has_three_sections_and_settings(client):
-    """Jars, recipes, bakes: what the notebook is. Settings stands apart."""
+def test_the_header_has_four_sections_and_settings(client):
+    """Jars, recipes, bakes, kvas: what the notebook is. Settings stands apart."""
     page = client.get("/").text
     nav = page.split('<nav class="sectionnav"')[1].split("</nav>")[0]
 
     assert [
         part.split('"')[0] for part in nav.split('href="')[1:]
-    ] == ["/", "/recipes", "/bakes", "/settings"]
-    assert nav.count('class="navlink') == 4
+    ] == ["/", "/recipes", "/bakes", "/kvas", "/settings"]
+    assert nav.count('class="navlink') == 5
     assert 'class="navlink nav-settings' in nav
 
 
@@ -174,24 +174,22 @@ def test_the_clock_refreshes_with_the_rest_of_right_now(client, session):
     assert 'id="timer-form"' not in region and 'id="timer-form"' in page
 
 
-def test_the_sections_stand_centre_with_the_current_one_in_the_middle():
-    """Wider than a phone the header is five tracks, the outer two equal, and
-    the current section is placed in the third. The links' order in the page
-    does not change: the phone's tab bar and the Tab key rely on it."""
+def test_the_sections_stand_centre_in_one_group():
+    """Wider than a phone the header is the four sections between two equal
+    tracks, which is what keeps the group in the middle, always in order."""
     from pathlib import Path
 
     css = (
         Path(__file__).resolve().parent.parent / "app/static/css/app.css"
     ).read_text(encoding="utf-8")
-    assert "minmax(0, 1fr) var(--side-w) auto var(--side-w) minmax(0, 1fr)" in css
-    assert ".sectionnav > .navlink.is-here:not(.nav-settings) { grid-column: 3; }" in css
+    assert "minmax(0, 1fr) repeat(4, auto) minmax(0, 1fr)" in css
 
 
 def test_nav_links_keep_their_order_in_the_page(client):
-    for path in ("/", "/recipes", "/bakes", "/settings"):
+    for path in ("/", "/recipes", "/bakes", "/kvas", "/settings"):
         nav = client.get(path).text.split('<nav class="sectionnav"')[1].split("</nav>")[0]
         order = [nav.index(f"<span>{label}</span>")
-                 for label in ("Jars", "Recipes", "Bakes", "Settings")]
+                 for label in ("Jars", "Recipes", "Bakes", "Kvas", "Settings")]
         assert order == sorted(order), path
 
 

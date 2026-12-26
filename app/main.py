@@ -29,6 +29,7 @@ from app.routes import (
     hints,
     home,
     jars,
+    kvas,
     mcp,
     node_bridge,
     nodes,
@@ -92,6 +93,7 @@ def create_app() -> FastAPI:
     app.include_router(equipment.router)
     app.include_router(bakes.router)
     app.include_router(plan.router)
+    app.include_router(kvas.router)
     app.include_router(photos.router)
     app.include_router(backup.router)
     app.include_router(about.router)

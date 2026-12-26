@@ -589,6 +589,24 @@ for (Settings → AI assistant → Use in Zakvaska). Things to hold to:
   polls `/assistant/chat/{id}/log` while `busy_since` is set. Tests run it
   in line (`chat.spawn`, replaced in `tests/conftest.py`).
 
+**Kvas** (`/kvas`, 1.30.0, Scott, 2026-12-25; `app/services/kvas.py`). Laid
+out as the bakes are, on purpose: a new page or control there copies the bake
+page that does the same thing. Things to hold to:
+- **A `BrewStep` answers to the names a `BakeStageLog` does**, so
+  `followalong`, `bakes.start_stage` and the bake templates
+  (`partials/bake_now.html`, `bakes/parts/sheet.html`, `manage.html`) work on
+  a brew. Those take `step_base` (default `/bakes/<id>`) and `thing`.
+- **Ratios are grams to a litre**, kept on the brew; grams are worked out by
+  `kvas.lines`. Sugar and culture follow `strained_l` once it is known.
+  Every usual figure and word is in `app/data/kvas.py`.
+- **The state is the clock and the temperature first, then the baker**
+  (`state_of`): a taste or a pH overrules the hours. The box's air is used
+  only when the brew stands in it (`in_box`) and only when it reports.
+  A check moves the ferment's planned end (`retime`), so the alerts follow.
+- The alcohol is from the same vessel's lost weight, and is an estimate.
+- The darker brown is tokens on `.is-kvas` (set on `<body>` by the path), in
+  both themes. Nothing else restyles a shared part.
+
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with
 foreign keys on that cascades through every feeding the jar owns. Add

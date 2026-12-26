@@ -12,7 +12,8 @@
 {%- set back_to = back | default(request.url.path) -%}
 {%- set low = alerts | selectattr("is_about_a_supply") | list -%}
 {%- set rung = alerts | selectattr("is_about_a_timer") | list -%}
-{%- set feeds = alerts | rejectattr("is_about_a_bake") | rejectattr("is_about_a_supply") | rejectattr("is_about_a_timer") | list -%}
+{%- set feeds = alerts | rejectattr("is_about_a_bake") | rejectattr("is_about_a_supply") | rejectattr("is_about_a_timer") | rejectattr("is_about_a_brew") | list -%}
+{%- set brews = alerts | selectattr("is_about_a_brew") | list -%}
 {%- set steps = alerts | selectattr("is_about_a_bake") | list -%}
 {%- set preheats = steps | selectattr("kind.is_preheat") | list -%}
 <aside class="alert-banner" role="alert" aria-label="Alerts">
@@ -21,7 +22,9 @@
       <span class="alert-count">{{ alerts | length }}</span>
       {%- if rung | length == alerts | length %}
       timer{{ "" if rung | length == 1 else "s" }} done
-      {%- elif rung %}
+      {%- elif brews | length == alerts | length %}
+      kvas step{{ "" if brews | length == 1 else "s" }} due
+      {%- elif rung or brews %}
       things need you
       {%- elif low and not steps and not feeds %}
       suppl{{ "y" if low | length == 1 else "ies" }} running low
@@ -53,6 +56,8 @@
           <span class="muted">
             {%- if alert.is_about_a_bake %}
             {{ alert.stage_log.bake.label }} ·
+            {%- elif alert.is_about_a_brew %}
+            Kvas ·
             {%- endif %}
             {{ alert.due_at | until(now) }}
           </span>
@@ -61,6 +66,8 @@
         <div class="alert-actions">
           {% if alert.is_about_a_bake %}
           <a class="btn btn-small" href="{{ alert.url }}">Open the bake</a>
+          {% elif alert.is_about_a_brew %}
+          <a class="btn btn-small" href="{{ alert.url }}">Open the brew</a>
           {% elif alert.is_about_a_supply %}
           <a class="btn btn-small" href="{{ alert.url }}#purchase">Bought more</a>
           {% elif alert.is_about_a_timer %}

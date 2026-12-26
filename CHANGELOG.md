@@ -7,6 +7,28 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.30.0] - 2026-12-25
+
+### Added
+- **Kvas**, a section of its own beside Jars, Recipes and Bakes, in a darker
+  brown. It is laid out as the bakes are, so there is nothing new to learn.
+- **Ratios.** Pick rye crusts or red rye malt, yeast or your own rye starter,
+  and the litres you want, or type the crusts you have and get the litres.
+  Every ratio is grams to a litre and can be changed.
+- **The timeline**, from when you start or back from when you want to drink
+  it, on the same chart as a bake, checked against your busy hours. The
+  ferment follows the temperature and how sour you like it.
+- **How the brew is doing.** A bar from too early to too late, moved by the
+  temperature and by what you taste, feel or measure: taste, bubbles, pH,
+  the squeeze of a bottle, and the vessel's weight, which gives a rough
+  figure for the alcohol. The plan and its alerts move with it.
+- Brews are on the kitchen clock, in the alerts and on your phone, take
+  their ingredients from Supplies, and are in what the assistant can see.
+
+### Changed
+- With four sections the header keeps them in one fixed order in the middle.
+  The section you are in is still the large one.
+
 ## [1.29.0] - 2026-12-25
 
 ### Added

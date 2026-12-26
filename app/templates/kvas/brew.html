@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block page_class %}page--wide{% endblock %}
+
+{% block content %}
+{#- The running sheet of a bake, for a brew: the same panels in the same
+    places, with how the brew is doing where a bake has its figures. -#}
+<section class="hero">
+  <div class="jar-title">
+    <h1>{{ brew.label }}</h1>
+    <span class="badge badge-status status-{{ brew.status.value }}">{{ brew.status.label }}</span>
+    {% if brew.archived %}<span class="badge">archived</span>{% endif %}
+  </div>
+  <p class="sub">{{ brew.style_label }} · {{ brew.volume_l | num }} L · {{ brew.culture_label }}
+    {%- if brew.jar %} from <a href="/jars/{{ brew.jar.id }}">{{ brew.jar.name }}</a>{% endif %} · {{ brew.sourness_label }}</p>
+</section>
+
+<div id="brew-live" {{ live("/kvas/" ~ brew.id, "#brew-live") }}>
+<div class="bake-top">
+<div class="bake-top-side">
+{% include "kvas/state.html" %}
+{% if not brew.status.is_finished %}{% include "partials/bake_now.html" %}{% endif %}
+</div>
+{% if timeline %}
+<section class="card ribbon-card bake-day" data-chart="kvas-days">
+  {% include "partials/bake_timeline.html" %}
+</section>
+{% endif %}
+</div>
+</div>
+
+<div class="split bake-page">
+<div class="stack">
+{% if asks %}{% include "kvas/check.html" %}{% endif %}
+
+<h2 class="section-title">Weigh out</h2>
+<div class="card table-card">
+  {% include "kvas/weigh.html" %}
+  {% if ask_litres %}
+  <form class="inline-form kvas-litres" method="post" action="/kvas/{{ brew.id }}/strained">
+    <label for="strained">Litres after straining</label>
+    <input id="strained" name="litres" type="number" min="0.25" max="50" step="any" inputmode="decimal"
+           value="{{ brew.strained_l | num if brew.strained_l else '' }}" placeholder="{{ brew.litres | num }}">
+    <button class="btn btn-small btn-secondary" type="submit">Work it out</button>
+  </form>
+  {% endif %}
+</div>
+
+{% with owner_type = "brew", owner_id = brew.id, gallery_title = "Photos" %}
+{% include "partials/photo_gallery.html" %}
+{% endwith %}
+
+{% if brew.checks %}
+<details class="card disclosure">
+  <summary>What you wrote down</summary>
+  <ul class="plain kvas-log">
+    {% for one in brew.checks | reverse %}
+    <li>
+      <span><strong>{{ one.at | local_dt("%a %H:%M") }}</strong>
+        {%- if one.taste %} · {{ words.TASTES[one.taste] }}{% endif %}
+        {%- if one.feel %} · {{ words.FEELS[one.feel] }} bottle{% endif %}
+        {%- if one.bubbles %} · bubbles: {{ one.bubbles.label | lower }}{% endif %}
+        {%- if one.ph is not none %} · pH {{ one.ph | num }}{% endif %}
+        {%- if one.temp_c is not none %} · {{ one.temp_c | temp(temp_unit) }}{% endif %}
+        {%- if one.weight_g %} · {{ one.weight_g | weigh_total(weight_unit) }}{% endif %}
+        {%- if one.mould %} · mould{% endif %}</span>
+      <form method="post" action="/kvas/{{ brew.id }}/checks/{{ one.id }}/undo">
+        <button class="btn btn-small btn-secondary" type="submit">Undo</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+
+{% if brew.status.is_finished or now_view.is_done %}
+<h2 class="section-title">Result</h2>
+<section class="card result">
+  {% if brew.rating %}<p class="result-rating">{% with bake = {"result": brew} %}{% include "partials/stars.html" %}{% endwith %}</p>{% endif %}
+  {% if brew.taste or brew.fizz %}
+  <dl class="stats stats-wide">
+    {% if brew.taste %}<div><dt>{{ icon("taste") }}Taste</dt><dd>{{ brew.taste }}</dd></div>{% endif %}
+    {% if brew.fizz %}<div><dt>{{ icon("bubbles") }}Fizz</dt><dd>{{ brew.fizz }}</dd></div>{% endif %}
+  </dl>
+  {% endif %}
+  {% if brew.next_time %}<p class="next-time"><strong>Next time:</strong> {{ brew.next_time }}</p>{% endif %}
+  {% set written = brew.rating or brew.taste or brew.fizz or brew.next_time %}
+  <div class="row-actions">
+    <a class="btn{% if written %} btn-secondary{% else %} btn-big{% endif %}" href="/kvas/{{ brew.id }}/result">{{ "Edit the result" if written else "Record the result" }}</a>
+    {% if brew.status.is_finished %}<a class="btn" href="/kvas/new?again={{ brew.id }}">Brew it again</a>{% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% include "bakes/parts/manage.html" %}
+</div>
+
+{% include "bakes/parts/sheet.html" %}
+</div>
+{% endblock %}

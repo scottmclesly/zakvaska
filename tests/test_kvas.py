@@ -1,0 +1,263 @@
+"""Kvas: the ratios, the timeline, and how a brew is said to be doing."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from app.models.alert import Alert
+from app.models.brew import Brew, BrewIngredientUse
+from app.models.enums import AlertKind, BakeStatus, BubbleLevel
+from app.models.ingredient import Ingredient
+from app.services import alerts as alert_service
+from app.services import bakeplan, followalong, kitchen_clock, kvas, push, supplies
+
+NOW = datetime(2026, 12, 25, 15, 0, tzinfo=UTC)
+
+
+def mix(**changed) -> kvas.Mix:
+    return kvas.Mix(**{"grist_per_l": 144, "sugar_per_l": 50, "culture_per_l": 1, **changed})
+
+
+def brewed(session, *, at=NOW, upto=None, **changed) -> Brew:
+    """A brew begun at `at`, with every step before `upto` done on time and
+    `upto` itself running."""
+    made = mix(**changed)
+    brew = kvas.start_from_plan(session, made, bakeplan.forward(kvas.specs(made), at), now=at)
+    if upto:
+        for step in brew.stage_logs:
+            step.actual_start = step.planned_start
+            if step.step_key == upto:
+                break
+            step.actual_end = step.planned_end
+    session.flush()
+    return brew
+
+
+class TestRatios:
+    def test_scotts_crusts_for_a_litre(self):
+        by_name = {line.name: line.grams for line in kvas.lines(mix(litres=1))}
+        assert by_name["Dried rye crusts"] == 144
+        # A litre to drink, and what the crusts keep.
+        assert by_name["Water"] == 1000 + 144 * 1.5
+        assert by_name["Sugar"] == 50
+
+    def test_sugar_and_yeast_follow_what_came_through_the_strainer(self):
+        by_name = {line.name: line.grams for line in kvas.lines(mix(litres=3, strained_l=2))}
+        assert by_name["Sugar"] == 100
+        assert by_name["Dried rye crusts"] == 432
+
+    def test_malt_is_scalded_in_part_of_the_water(self):
+        water = [line for line in kvas.lines(mix(style="malt", grist_per_l=10)) if line.name == "Water"]
+        assert [line.note for line in water] == ["boiling", "cool, to top up"]
+        assert sum(line.grams for line in water) == pytest.approx(3030)
+
+
+class TestTimeline:
+    def hours(self, **changed):
+        return {one.key: one.duration_min / 60 for one in kvas.specs(mix(**changed))}
+
+    def test_ten_degrees_warmer_takes_half_the_time(self):
+        assert self.hours(temp_c=30)["kvas_ferment"] == pytest.approx(
+            self.hours(temp_c=20)["kvas_ferment"] / 2, abs=0.02
+        )
+
+    def test_a_starter_is_slower_and_sour_takes_longer(self):
+        assert self.hours(culture="starter")["kvas_ferment"] > self.hours()["kvas_ferment"]
+        assert self.hours(sourness="sour")["kvas_ferment"] > self.hours()["kvas_ferment"]
+
+    def test_malt_needs_no_toasting(self):
+        assert "kvas_toast" not in self.hours(style="malt")
+
+    def test_the_written_steps_run_on_from_each_other(self, session):
+        steps = brewed(session).stage_logs
+        for one, after in zip(steps, steps[1:], strict=False):
+            assert one.planned_end == after.planned_start
+
+
+class TestState:
+    def at(self, session, brew, hours):
+        ferment = brew.step("kvas_ferment")
+        return kvas.state_of(session, brew, now=ferment.actual_start + timedelta(hours=hours))
+
+    def test_the_hours_alone(self, session):
+        brew = brewed(session, upto="kvas_ferment")  # medium at 20 °C: 18 h
+        assert self.at(session, brew, 1).key == "waking"
+        assert self.at(session, brew, 9).key == "fermenting"
+        assert self.at(session, brew, 17).key == "bottle"
+        assert self.at(session, brew, 30).key == "over"
+
+    def test_a_warmer_reading_brings_it_forward(self, session):
+        brew = brewed(session, upto="kvas_ferment")
+        step = brew.step("kvas_ferment")
+        before = step.planned_end
+        kvas.add_check(session, brew, now=step.actual_start + timedelta(hours=1), temp_c=28.0)
+        assert step.planned_end < before
+        # What follows moved with it.
+        assert brew.step("kvas_bottle").planned_start == step.planned_end
+
+    def test_still_sweet_holds_it_back_and_then_lets_go(self, session):
+        brew = brewed(session, upto="kvas_ferment")
+        step = brew.step("kvas_ferment")
+        tasted = step.actual_start + timedelta(hours=17)
+        kvas.add_check(session, brew, now=tasted, taste="sweet")
+        assert kvas.state_of(session, brew, now=tasted).key == "fermenting"
+        assert step.planned_end > tasted + timedelta(hours=2)
+        assert kvas.state_of(session, brew, now=tasted + timedelta(hours=4)).key == "bottle"
+
+    @pytest.mark.parametrize(("taste", "key"), [("balanced", "bottle"), ("sour", "over")])
+    def test_a_taste_beats_the_clock(self, session, taste, key):
+        brew = brewed(session, upto="kvas_ferment")
+        at = brew.step("kvas_ferment").actual_start + timedelta(hours=8)
+        kvas.add_check(session, brew, now=at, taste=taste)
+        assert kvas.state_of(session, brew, now=at).key == key
+
+    def test_the_newest_reading_speaks(self, session):
+        brew = brewed(session, upto="kvas_ferment")
+        begun = brew.step("kvas_ferment").actual_start
+        kvas.add_check(session, brew, now=begun + timedelta(hours=8), ph=4.5)
+        kvas.add_check(session, brew, now=begun + timedelta(hours=10), ph=4.0)
+        assert self.at(session, brew, 10).key == "bottle"
+
+    def test_no_bubbles_well_on_is_stuck(self, session):
+        brew = brewed(session, upto="kvas_ferment")
+        at = brew.step("kvas_ferment").actual_start + timedelta(hours=10)
+        kvas.add_check(session, brew, now=at, bubbles=BubbleLevel.NONE)
+        assert kvas.state_of(session, brew, now=at).key == "stuck"
+
+    def test_mould_ends_it(self, session):
+        brew = brewed(session, upto="kvas_ferment")
+        kvas.add_check(session, brew, now=NOW, mould=True)
+        assert kvas.state_of(session, brew, now=NOW).key == "mould"
+
+    def test_a_hard_bottle_is_chilled_now(self, session):
+        brew = brewed(session, upto="kvas_fizz")
+        at = brew.step("kvas_fizz").actual_start + timedelta(hours=1)
+        kvas.add_check(session, brew, now=at, feel="hard")
+        assert kvas.state_of(session, brew, now=at).label == "Chill it now"
+        assert brew.step("kvas_fizz").planned_end <= at
+
+    def test_lost_weight_is_sugar_eaten(self, session):
+        brew = brewed(session, upto="kvas_ferment", litres=3.0)
+        begun = brew.step("kvas_ferment").actual_start
+        kvas.add_check(session, brew, now=begun, weight_g=4820.0)
+        assert kvas.sugar_of(brew) is None
+        kvas.add_check(session, brew, now=begun + timedelta(hours=9), weight_g=4798.0)
+        assert kvas.sugar_of(brew).eaten_g == pytest.approx(45)
+        assert 0.5 < kvas.sugar_of(brew).abv < 1.5
+        # Another vessel, or some poured off: no figure sooner than a wrong one.
+        kvas.add_check(session, brew, now=begun + timedelta(hours=10), weight_g=3000.0)
+        assert kvas.sugar_of(brew) is None
+
+    def test_an_empty_check_is_refused(self, session):
+        with pytest.raises(ValueError):
+            kvas.add_check(session, brewed(session), now=NOW, taste=None, mould=False)
+
+    def test_every_moment_of_a_brew_has_a_state(self, session):
+        for step in kvas.specs(mix()):
+            brew = brewed(session, upto=step.key)
+            for hours in (0, 1, 20, 400):
+                state = kvas.state_of(session, brew, now=brew.step(step.key).actual_start + timedelta(hours=hours))
+                assert state.label
+                assert state.x is None or 0 <= state.x <= 1
+
+
+class TestAlertsAndClock:
+    def test_a_step_is_called_once_and_told_plainly(self, session):
+        brew = brewed(session, upto="kvas_ferment")
+        due = brew.step("kvas_ferment").planned_end
+        alert_service.reconcile(session, due)
+        alert_service.reconcile(session, due + timedelta(minutes=1))
+        fired = [one for one in alert_service.showing(session, due + timedelta(minutes=1))]
+        assert [one.kind for one in fired] == [AlertKind.BREW_DUE]
+        assert alert_service.headline(fired[0]) == "Bottle with raisins"
+        assert fired[0].url == f"/kvas/{brew.id}"
+        message = push.message_for(fired[0], tz=UTC, temp_unit="F", base_url=None)
+        assert message.title == "Kvas: Bottle with raisins"
+
+    def test_an_archived_brew_goes_quiet(self, session):
+        brew = brewed(session)
+        brew.archived = True
+        session.flush()
+        alert_service.reconcile(session, NOW)
+        assert session.query(Alert).count() == 0
+
+    def test_the_brew_is_on_the_kitchen_clock(self, session):
+        brew = brewed(session, upto="kvas_steep")
+        found = kitchen_clock._brews(session, NOW, cards=[], plans={}, underway=[])
+        assert [(one.kind, one.what, one.url) for one in found] == [("brew", "Steep", f"/kvas/{brew.id}")]
+
+
+def test_it_takes_its_ingredients_from_the_cupboard(session):
+    sugar = Ingredient(name="Sugar")
+    session.add(sugar)
+    session.flush()
+    brew = brewed(session, litres=3.0)
+    assert [use.grams for use in session.query(BrewIngredientUse)] == [150]
+    assert supplies.usage(session)[sugar.id][0][1] == 150
+    brew.strained_l = 2.0
+    kvas.write_uses(session, brew)
+    assert [use.grams for use in session.query(BrewIngredientUse)] == [100]
+
+
+class TestPages:
+    def test_a_brew_from_the_planner_to_the_verdict(self, client, session):
+        page = client.get("/kvas/new")
+        assert page.status_code == 200 and 'class="is-kvas"' in page.text
+        made = client.post("/kvas/start", data={"style": "crusts", "litres": "3"}, follow_redirects=False)
+        url = made.headers["location"]
+        brew = session.query(Brew).one()
+        assert brew.status is BakeStatus.IN_PROGRESS
+        for step in brew.stage_logs:
+            assert client.post(f"{url}/stages/{step.id}/start").status_code == 200
+            assert client.get(url).status_code == 200
+            if step.step_key == "kvas_strain":
+                client.post(f"{url}/strained", data={"litres": "2.5"})
+            if step.step_key == "kvas_ferment":
+                assert "Still sweet" in client.get(url).text
+                assert client.post(f"{url}/checks", data={"taste": "balanced", "temp": "72"}).status_code == 200
+                assert client.post(f"{url}/checks", data={}).status_code == 400
+                assert client.post(f"{url}/checks", data={"ph": "12"}).status_code == 400
+            client.post(f"{url}/stages/{step.id}/end")
+        assert "Record the result" in client.get(url).text
+        client.post(f"{url}/result", data={"rating": "4", "next_time": "less sugar"})
+        session.expire_all()
+        assert brew.status is BakeStatus.DONE and brew.strained_l == 2.5
+        assert round(brew.checks[0].temp_c, 1) == 22.2
+        assert "less sugar" in client.get("/kvas").text
+        assert client.get(f"/kvas/new?again={brew.id}").status_code == 200
+
+    def test_the_crusts_on_hand_decide_the_litres(self, client):
+        page = client.get("/kvas/new/form", params={"style": "crusts", "have": "288 g", "litres": "9"}).text
+        assert 'name="litres" id="kvas-litres" type="number" min="0.25" max="50" step="any" inputmode="decimal"\n             value="2"' in page
+
+    def test_changing_the_grist_brings_its_own_ratio(self, client):
+        page = client.get("/kvas/new/form", params={"style": "malt", "was_style": "crusts", "grist_per_l": "144"}).text
+        assert 'id="kvas-grist" type="number" min="1" max="400" step="any" value="10"' in page
+
+    @pytest.mark.parametrize("query", [
+        "litres=abc", "at=never", "offset=1e99", "again=999", "jar=x&culture=starter", "temp=nan", "litres=inf",
+    ])
+    def test_nonsense_does_not_take_the_planner_away(self, client, query):
+        assert client.get(f"/kvas/new?{query}").status_code == 200
+
+    def test_starting_does_not_ring_for_what_was_just_started(self, client, session):
+        client.post("/kvas/start", data={"litres": "3"})
+        assert alert_service.showing(session, datetime.now(UTC)) == []
+
+    def test_only_kvas_wears_the_darker_brown(self, client):
+        assert "is-kvas" not in client.get("/bakes").text
+
+
+def test_a_check_can_be_taken_back(client, session):
+    at = datetime.now(UTC) - timedelta(hours=12)
+    brew = brewed(session, at=at, upto="kvas_ferment")
+    planned = brew.step("kvas_ferment").planned_end
+    kvas.add_check(session, brew, now=datetime.now(UTC), taste="balanced")
+    session.commit()
+    client.post(f"/kvas/{brew.id}/checks/{brew.checks[0].id}/undo")
+    session.expire_all()
+    assert brew.checks == []
+    assert abs(brew.step("kvas_ferment").planned_end - planned) <= timedelta(minutes=1)
+    assert followalong.has_plan(brew)

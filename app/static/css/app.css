@@ -265,6 +265,31 @@
   }
 }
 
+/* Kvas wears the same clothes in a darker brown: only the tokens change, so
+   everything the section shares with the bakes follows. */
+.is-kvas {
+  --paper: #e6d8c6;
+  --card: #f6eddf;
+  --line: #ccb79e;
+  --ink: #21150c;
+  --ink-soft: #604c3b;
+  --accent: #4d2a12;
+}
+/* The drink itself, the same in either theme: the clock marks it too. */
+:root { --kvas: #8a4c17; --kvas-dark: #4a2710; --cloth: #efe4cf; --cloth-edge: #cdbb9a; }
+
+@media (prefers-color-scheme: dark) {
+  .is-kvas {
+    --paper: #0f0a06;
+    --card: #1b120b;
+    --line: #38271a;
+    --ink: #f0e4d4;
+    --ink-soft: #a8917b;
+    --accent: #c98a4b;
+    --accent-ink: #180e06;
+  }
+}
+
 /* === 2. Base ============================================================ */
 
 * { box-sizing: border-box; }
@@ -391,48 +416,29 @@ h2:not(.section-title),
 .nav-settings.is-here { font-size: var(--text-md); padding: 0 var(--s-3); }
 .nav-settings.is-here .nav-icon { width: 20px; height: 20px; }
 
-/* Wider than a phone, the three sections stand dead centre in the header,
-   the name at one end and Settings at the other, and the section you are
-   in takes the middle place with the other two either side of it. The
-   header is a grid of five tracks for this: the outer two share what is
-   left equally, which is what makes the middle the middle.
+/* Wider than a phone, the four sections stand in the centre of the header,
+   the name at one end and Settings at the other, always in the same order,
+   and the one you are in is the large one. The outer two tracks share what
+   is left equally, which is what keeps the group in the middle.
 
-   The links keep their order in the page (the tab bar on a phone, and the
-   Tab key, still go Jars, Recipes, Bakes); only where they are drawn moves.
    Settings is given a fixed width so the page's own actions can sit beside
    it in the same track without the two having to know each other's size. */
 @media (min-width: 640px) {
   .topbar {
     --settings-w: 7.25rem;
     display: grid;
-    /* The two beside the middle are the same width, wide enough for the
-       longest name, so the middle one is centred on the page and not just
-       in the group; each neighbour leans in towards it. */
-    grid-template-columns:
-      minmax(0, 1fr) var(--side-w) auto var(--side-w) minmax(0, 1fr);
-    --side-w: 8.75rem;
+    grid-template-columns: minmax(0, 1fr) repeat(4, auto) minmax(0, 1fr);
     column-gap: var(--s-2);
   }
   .brand { grid-column: 1; grid-row: 1; justify-self: start; }
   .sectionnav > .navlink { grid-row: 1; }
-  /* Whichever link lands left of the middle leans right, and the one that
-     lands right of it leans left. The left one is always the earlier of the
-     two in the page; the right one is the third link, or the second when
-     the third is the one in the middle. */
-  .sectionnav > .navlink:not(.nav-settings) { justify-self: end; }
-  .sectionnav > .navlink.is-here:not(.nav-settings) { justify-self: center; }
-  .sectionnav > .navlink:nth-child(3):not(.is-here),
-  .sectionnav > .navlink:nth-child(2):has(~ .is-here:nth-child(3)) { justify-self: start; }
-  /* On Settings, where no section is the current one, they stand in order. */
-  .sectionnav:not(:has(> .is-here:not(.nav-settings))) > .navlink:nth-child(2) { justify-self: center; }
-  .sectionnav > .navlink.is-here:not(.nav-settings) { grid-column: 3; }
   .nav-settings {
-    grid-column: 5;
+    grid-column: 6;
     justify-self: end;
     justify-content: flex-end;
   }
   .topnav {
-    grid-column: 5;
+    grid-column: 6;
     grid-row: 1;
     justify-self: end;
     margin: 0 var(--settings-w) 0 0;
@@ -458,6 +464,11 @@ h2:not(.section-title),
 @media (min-width: 640px) and (prefers-reduced-motion: no-preference) {
   .nav-settings { transition: gap 160ms, color 120ms, border-color 120ms, background-color 120ms; }
   .nav-settings > span { transition: max-width 200ms, opacity 160ms; }
+}
+/* A narrow window has room for the four names, not their glyphs too. */
+@media (min-width: 640px) and (max-width: 899px) {
+  .sectionnav > .navlink:not(.nav-settings) { padding: 0 var(--s-2); }
+  .sectionnav > .navlink:not(.nav-settings) .nav-icon { display: none; }
 }
 /* Where there is not room for a page's actions beside all that, they take
    a line of their own under it. */
@@ -728,6 +739,7 @@ code {
    same shape is the key at the head of its line. */
 .clock-mark > :not(title) { fill: var(--mark); stroke: var(--tape); stroke-width: 1.4; }
 .is-bake { --mark: var(--stage-bake); }
+.is-brew { --mark: var(--kvas); }
 .is-timer { --mark: var(--series-2); }
 .is-feed { --mark: var(--cap, var(--stage-bake)); }
 .clock-hand { stroke: var(--tape-ink); stroke-linecap: round; }
@@ -742,6 +754,7 @@ code {
 .clock-line .clock-stop { grid-area: 1 / 3 / span 2; }
 .clock-line form { display: contents; }
 .clock-key { grid-area: 1 / 1; width: 10px; height: 10px; border-radius: 2px; background: var(--mark); }
+.clock-line.is-brew .clock-key { border-radius: 0 50% 50% 50%; transform: rotate(45deg); }
 .clock-line.is-timer .clock-key { transform: rotate(45deg) scale(0.85); border-radius: 1px; }
 .clock-line-what { grid-area: 1 / 2; display: flex; flex-direction: column; min-width: 0; line-height: var(--leading-tight); overflow-wrap: anywhere; }
 .clock-line-what a { color: inherit; text-decoration: none; }
@@ -5166,3 +5179,64 @@ form[data-sending] .btn:disabled { cursor: progress; }
   box-shadow: 0 6px 24px rgba(0, 0, 0, .3);
 }
 .scale-note[hidden] { display: none; }
+
+/* --- Kvas ---------------------------------------------------------------- */
+/* The shelf, the planner, the running sheet and the day are the bakes' own.
+   What is here is the vessel, the bar it is judged on, and the look taken. */
+.kvas-art { --contents: var(--kvas); }
+.kvas-art.is-steep { --contents: color-mix(in srgb, var(--kvas) 62%, var(--kvas-dark)); }
+.kvas-art.state-active { --contents: var(--kvas); }
+.kvas-art.is-off { --contents: var(--starter-dormant); }
+.kvas-crusts { fill: var(--kvas-dark); }
+.kvas-cloth { fill: var(--cloth); stroke: var(--cloth-edge); stroke-width: 0.8; }
+.kvas-string { fill: none; stroke: var(--wood-edge); stroke-width: 1.4; }
+.kvas-cap { fill: var(--kvas-dark); }
+.kvas-art-wall { width: 34%; max-width: 110px; }
+
+.kvas-state { display: flex; align-items: center; gap: var(--s-4); }
+.kvas-state > .kvas-art { width: 92px; }
+.kvas-said { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.kvas-said > * { margin: 0; }
+.kvas-said h2 { font-size: var(--text-xl); line-height: var(--leading-tight); }
+.kvas-state.is-ready h2 { color: var(--ok); }
+.kvas-state.is-over h2 { color: var(--danger); }
+.kvas-todo { font-weight: 600; }
+.kvas-when strong { font-variant-numeric: tabular-nums; }
+
+.kvas-bar { position: relative; display: flex; gap: var(--s-0); margin-block: var(--s-2); }
+.kvas-zone {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: var(--s-3) var(--s-0) 0;
+  font-size: var(--text-xs);
+  text-align: center;
+  color: var(--ink-soft);
+  background: linear-gradient(var(--zone), var(--zone)) top / 100% var(--s-2) no-repeat;
+}
+.kvas-zone.is-working { --zone: color-mix(in srgb, var(--accent) 28%, var(--card)); }
+.kvas-zone.is-ready { --zone: color-mix(in srgb, var(--ok) 45%, var(--card)); }
+.kvas-zone.is-over { --zone: color-mix(in srgb, var(--danger) 40%, var(--card)); }
+.kvas-zone.is-now { color: var(--ink); font-weight: 700; }
+.kvas-zone.is-now.is-working { --zone: var(--accent); }
+.kvas-zone.is-now.is-ready { --zone: var(--ok); }
+.kvas-zone.is-now.is-over { --zone: var(--danger); }
+.kvas-dot, .kvas-here { position: absolute; top: var(--s-1); transform: translate(-50%, -50%); }
+.kvas-dot {
+  width: var(--s-3);
+  height: var(--s-3);
+  border-radius: var(--r-pill);
+  background: var(--card);
+  border: 2px solid var(--ink-soft);
+}
+.kvas-here { width: var(--s-1); height: var(--s-5); border-radius: var(--r-xs); background: var(--now); pointer-events: none; }
+
+.kvas-facts { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); font-size: var(--text-sm); }
+.kvas-facts > div { display: flex; align-items: center; }
+.kvas-facts dd { margin: 0; font-weight: 650; }
+
+.kvas-check .rating-choice span { min-height: var(--tap); padding: 0 var(--s-3); font-size: var(--text-md); }
+.kvas-weigh td .small { margin-left: var(--s-1); }
+.kvas-litres { align-items: center; padding: var(--s-3) var(--card-pad); margin: 0; border-top: 1px solid var(--line); }
+.kvas-litres input { width: 6rem; flex: 0 0 auto; }
+.kvas-log li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.kvas-log form { margin: 0; }

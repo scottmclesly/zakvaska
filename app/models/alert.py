@@ -7,9 +7,10 @@ than holding anything in memory.
 
 One table for both kinds, because the lifecycle is the same and so is the
 banner: fire, then acknowledge or snooze. Exactly one of `jar_id`,
-`stage_log_id`, `ingredient_id` and `timer_id` is set, and which one it is
-says what the alert is about. The third is a supply running low
-(`services/supplies.py`), the fourth a timer that ran out (`services/timers.py`).
+`stage_log_id`, `ingredient_id`, `timer_id` and `brew_step_id` is set, and
+which one it is says what the alert is about. The third is a supply running
+low (`services/supplies.py`), the fourth a timer that ran out
+(`services/timers.py`), the last a step of a kvas brew (`services/kvas.py`).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from app.models.types import UtcDateTime
 
 if TYPE_CHECKING:
     from app.models.bake import BakeStageLog
+    from app.models.brew import BrewStep
     from app.models.ingredient import Ingredient
     from app.models.jar import Jar
     from app.models.timer import Timer
@@ -61,6 +63,8 @@ class Alert(Base):
     ingredient_id: Mapped[int | None] = mapped_column(Integer, index=True)
     #: Set on a timer that has run out. A plain integer, for the same reason.
     timer_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    #: Set on a step of a kvas brew. A plain integer, for the same reason.
+    brew_step_id: Mapped[int | None] = mapped_column(Integer, index=True)
     kind: Mapped[AlertKind] = mapped_column(
         Enum(AlertKind, native_enum=False, validate_strings=True, length=16),
         nullable=False,
@@ -102,6 +106,9 @@ class Alert(Base):
     timer: Mapped[Timer | None] = relationship(
         primaryjoin="foreign(Alert.timer_id) == Timer.id", viewonly=True
     )
+    brew_step: Mapped[BrewStep | None] = relationship(
+        primaryjoin="foreign(Alert.brew_step_id) == BrewStep.id", viewonly=True
+    )
 
     @property
     def effective_due_at(self) -> datetime:
@@ -141,6 +148,10 @@ class Alert(Base):
         return self.timer_id is not None
 
     @property
+    def is_about_a_brew(self) -> bool:
+        return self.brew_step_id is not None
+
+    @property
     def subject(self) -> str:
         """What to call this alert in one short phrase.
 
@@ -165,6 +176,8 @@ class Alert(Base):
             return f"{what} is running low"
         if self.timer_id is not None:
             return self.timer.label if self.timer is not None else "Timer"
+        if self.brew_step_id is not None:
+            return self.brew_step.name if self.brew_step is not None else "Kvas"
         return self.jar.name if self.jar is not None else "something"
 
     @property
@@ -176,6 +189,8 @@ class Alert(Base):
             return f"/supplies/{self.ingredient_id}"
         if self.timer_id is not None:
             return "/"
+        if self.brew_step_id is not None:
+            return f"/kvas/{self.brew_step.brew_id}" if self.brew_step is not None else "/kvas"
         return f"/jars/{self.jar_id}/feed"
 
     def __repr__(self) -> str:

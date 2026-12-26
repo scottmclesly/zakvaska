@@ -1,0 +1,54 @@
+{# A brew, drawn: a jar under a cloth while it steeps and ferments, a bottle
+   once it is bottled. Expects `state` (services/kvas.State) and `brew`.
+   Optionally `art_class`.
+
+   It moves by the jars' own `life-*` (app.css): the livelier the brew, the
+   brisker the bubbles, and nothing for a reader who asked for less motion. #}
+{%- set bottle = state.vessel == "bottle" -%}
+{%- set life = "resting" if state.fizz == 0 else ("hungry" if state.fizz < 3 else "active") -%}
+{%- set shape = "M31 8 h10 v9 q0 6 6 11 q6 5 6 13 v47 q0 8 -7 8 h-20 q-7 0 -7 -8 v-47 q0 -8 6 -13 q6 -5 6 -11 z" if bottle else jar_body_path -%}
+{%- set top = 30 if bottle else 34 -%}
+<svg class="jar-art kvas-art {{ art_class or '' }} state-active life-{{ life }} is-{{ state.vessel }}{% if state.key == 'mould' %} is-off{% endif %}"
+     viewBox="0 0 72 103" style="--j: {{ (brew.id or 0) % 5 }}" role="img" aria-label="{{ brew.label }}: {{ state.label }}">
+  <defs><clipPath id="kvas-{{ brew.id }}"><path d="{{ shape }}"/></clipPath></defs>
+  <ellipse class="jar-shadow" cx="36" cy="99" rx="{{ 18 if bottle else 23 }}" ry="3"/>
+  <path class="jar-glass" d="{{ shape }}"/>
+  <g clip-path="url(#kvas-{{ brew.id }})">
+    <rect class="jar-contents" x="10" y="{{ top }}" width="52" height="72"/>
+    {%- if state.vessel == "steep" and brew.style == "crusts" %}
+    <g class="kvas-crusts">
+      <rect x="18" y="31" width="13" height="7" rx="2" transform="rotate(-9 24 34)"/>
+      <rect x="32" y="33" width="12" height="7" rx="2" transform="rotate(6 38 36)"/>
+      <rect x="43" y="30" width="12" height="7" rx="2" transform="rotate(-14 49 33)"/>
+      <rect x="25" y="41" width="12" height="6" rx="2" transform="rotate(14 31 44)"/>
+      <rect x="41" y="42" width="11" height="6" rx="2" transform="rotate(-6 46 45)"/>
+    </g>
+    {%- elif state.vessel == "ferment" and state.fizz > 0 %}
+    <g class="jar-foam">
+      {%- for x, r in [(18, 3.4), (24, 2.6), (30, 3.6), (37, 2.8), (43, 3.5), (49, 2.6), (54, 3.2)] %}
+      <circle class="jar-bubble" cx="{{ x }}" cy="{{ top + 0.6 }}" r="{{ r }}" style="--i: {{ loop.index0 }}"/>
+      {%- endfor %}
+    </g>
+    {%- elif bottle %}
+    <g class="kvas-crusts">
+      <ellipse cx="29" cy="93" rx="2.6" ry="1.8"/><ellipse cx="36" cy="94" rx="2.6" ry="1.8"/>
+      <ellipse cx="43" cy="92.6" rx="2.6" ry="1.8"/>
+    </g>
+    {%- endif %}
+    <g class="jar-fizz">
+      {%- for x, y, r in [(30, 82, 1.7), (43, 74, 1.4), (35, 62, 1.9), (26, 68, 1.3), (47, 88, 1.6), (39, 90, 1.2),
+                          (24, 54, 1.5), (45, 57, 1.3), (32, 47, 1.4), (40, 50, 1.7), (27, 88, 1.2), (37, 76, 1.3)][:state.fizz * 3] %}
+      <circle class="jar-bubble" cx="{{ x }}" cy="{{ y }}" r="{{ r }}" style="--i: {{ loop.index0 }}"/>
+      {%- endfor %}
+    </g>
+  </g>
+  <path class="jar-outline" d="{{ shape }}"/>
+  <path class="jar-shine" d="{{ 'M24 44 q-1 -6 4 -11 v56 q-4 0 -4 -5 z' if bottle else 'M19 38 q1 -5 5 -7 v58 q-5 0 -5 -6 z' }}"/>
+  {%- if bottle %}
+  <rect class="kvas-cap" x="29" y="2" width="14" height="8" rx="2"/>
+  {%- else %}
+  <!-- a cloth tied over the mouth: it lets the gas out -->
+  <path class="kvas-cloth" d="M21 14 q15 -10 30 0 l4 13 q-4 -3 -7 0 q-3 -3 -6 0 q-3 -3 -6 0 q-3 -3 -6 0 q-3 -3 -6 0 q-3 -3 -7 0 z"/>
+  <path class="kvas-string" d="M21.500 18 q14.500 4 29 0"/>
+  {%- endif %}
+</svg>
