@@ -248,7 +248,7 @@ def test_the_chalkboard_says_right_meow(client):
     assert 'aria-label="Right now"' in page
 
 
-def test_the_whole_clock_sets_a_timer(client):
+def test_the_whole_clock_sets_a_timer_when_no_task_is_under_way(client):
     clock = client.get("/").text.split('class="card kitchen-clock"')[1].split("</section>")[0]
     assert 'class="clock-open" type="button" popovertarget="timer-form"' in clock
     assert "</button>" in clock and clock.count("popovertarget") == 1

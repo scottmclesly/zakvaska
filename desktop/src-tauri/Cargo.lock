@@ -5146,7 +5146,7 @@ dependencies = [
 
 [[package]]
 name = "zakvaska-desktop"
-version = "1.31.1"
+version = "1.31.2"
 dependencies = [
  "iana-time-zone",
  "serde_json",

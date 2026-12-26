@@ -725,7 +725,11 @@ code {
 .kitchen-clock { position: relative; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4); }
 .kitchen-clock:has(.clock-open:hover) { border-color: var(--accent); }
 .clock-open { position: absolute; inset: 0; padding: 0; background: none; border: 0; border-radius: inherit; cursor: pointer; }
-.kitchen-clock :is(a, .clock-stop) { position: relative; }
+.kitchen-clock :is(.clock-line-what a, .clock-stop, .clock-art) { position: relative; }
+/* The dial lies over .clock-open and lets presses through, but for its marks. */
+.clock-art { pointer-events: none; }
+.clock-art a { pointer-events: auto; cursor: pointer; }
+.clock-art a:hover .clock-mark > :not(title) { stroke: var(--tape-ink); }
 .clock-art { flex: 0 0 auto; width: clamp(104px, 34%, 132px); height: auto; overflow: visible; }
 .clock-shadow { fill: var(--shade-deep); opacity: 0.35; }
 .clock-rim { fill: var(--wood); stroke: var(--wood-edge); stroke-width: 2; }

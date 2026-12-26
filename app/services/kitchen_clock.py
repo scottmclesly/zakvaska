@@ -66,6 +66,13 @@ class Clock:
     #: Jars whose feed is late, by name; also only when there is no line.
     late_feeds: tuple[str, ...]
 
+    @property
+    def active(self) -> Due | None:
+        """The bake or brew under way that is due next, which is where a
+        press on the clock goes. With none, the press sets a timer: a jar's
+        next feed is always there, and a timer has no page."""
+        return next((due for due in self.lines if due.url), None)
+
 
 def degrees(moment: datetime, tz: ZoneInfo) -> float:
     local = moment.astimezone(tz)

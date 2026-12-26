@@ -7,9 +7,15 @@
    Expects `clock` (kitchen_clock.Clock) and `now`. Drawn in the shelf's pine
    with a cream face, the same in either theme, like the jars. #}
 <section class="card kitchen-clock" aria-label="Kitchen clock">
-  {#- The whole card sets a timer. This lies over it, under the links and
+  {#- The whole card goes to the task that is due next, or sets a timer when
+      none is under way. This lies over it, under the links, the marks and
       the stop buttons, which stay their own. -#}
+  {% if clock.active %}
+  {% set open_it = "Open " ~ clock.active.context ~ ": " ~ clock.active.what %}
+  <a class="clock-open" href="{{ clock.active.url }}" title="{{ open_it }}" aria-label="{{ open_it }}"></a>
+  {% else %}
   <button class="clock-open" type="button" popovertarget="timer-form" title="Set a timer" aria-label="Set a timer"></button>
+  {% endif %}
   <svg class="clock-art" viewBox="0 0 120 120" role="img" aria-label="{{ now | local_time }}">
     <circle class="clock-shadow" cx="60" cy="63" r="56"/>
     <circle class="clock-rim" cx="60" cy="60" r="56"/>
@@ -23,9 +29,12 @@
     <line class="clock-hand clock-hour" x1="60" y1="65" x2="60" y2="38" transform="rotate({{ clock.hour_deg }} 60 60)"/>
     <line class="clock-hand clock-minute" x1="60" y1="67" x2="60" y2="25" transform="rotate({{ clock.minute_deg }} 60 60)"/>
     <circle class="clock-cap" cx="60" cy="60" r="3.6"/>
-    {#- Each kind its own shape, so they are told apart without colour. -#}
+    {#- Each kind its own shape, so they are told apart without colour. A
+        press on one goes to what it is about; the keyboard has the same
+        links beside the dial and on the slate. -#}
     {%- for mark in clock.marks %}
     {%- set due, y = mark.due, 17 + mark.ring * 10 %}
+    {% if due.url %}<a href="{{ due.url }}" tabindex="-1">{% endif -%}
     <g class="clock-mark is-{{ due.kind }}" transform="rotate({{ mark.deg }} 60 60)"
        {%- if due.color %} style="--cap: {{ due.color }}"{% endif %}>
       <title>{{ (due.verb ~ " " ~ due.what) | trim }}, {{ due.at | local_time }}</title>
@@ -39,6 +48,7 @@
       <circle cx="60" cy="{{ y }}" r="5.2"/>
       {%- endif %}
     </g>
+    {%- if due.url %}</a>{% endif %}
     {%- endfor %}
   </svg>
 

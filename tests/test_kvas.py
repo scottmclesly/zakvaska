@@ -261,6 +261,16 @@ class TestAlertsAndClock:
         found = kitchen_clock._brews(session, NOW, cards=[], plans={}, underway=[])
         assert [(one.kind, one.what, one.url) for one in found] == [("brew", "Steep", f"/kvas/{brew.id}")]
 
+    def test_a_press_on_the_clock_goes_to_the_brew_and_not_to_a_timer(self, client, session):
+        def clock():
+            return client.get("/").text.split('class="card kitchen-clock"')[1].split("</section>")[0]
+
+        assert 'popovertarget="timer-form"' in clock()
+        made = client.post("/kvas/start", data={"style": "crusts", "litres": "3"}, follow_redirects=False)
+        url = made.headers["location"]
+        card = clock()
+        assert f'<a class="clock-open" href="{url}"' in card and "popovertarget" not in card
+
 
 def test_it_takes_its_ingredients_from_the_cupboard(session):
     sugar = Ingredient(name="Sugar")

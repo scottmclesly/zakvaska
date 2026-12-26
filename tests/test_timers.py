@@ -212,3 +212,12 @@ class TestTheDial:
         ]
         assert read.lines[0].note == "about 1h 15m behind the plan"
         assert [mark.due.kind for mark in read.marks] == ["bake", "bake"]
+        assert read.active.url == "/bakes/2"  # a press on the clock: the one due next
+
+    def test_a_feed_or_a_timer_is_not_a_task_to_go_to(self, session, frozen_now):
+        timers.start(session, minutes=5, now=frozen_now)
+        session.commit()
+        read = kitchen_clock.read(
+            session, now=frozen_now, tz=NY, cards=[self.jar("Rye", frozen_now + timedelta(hours=2))]
+        )
+        assert read.lines and read.active is None

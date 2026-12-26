@@ -7,6 +7,13 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.31.2] - 2026-12-25
+
+### Changed
+- **The clock opens the task under way.** Pressing it goes to the bake or brew
+  that is due next, and pressing a mark on the dial goes to what that mark is
+  about. It offers to set a timer only when nothing is under way.
+
 ## [1.31.1] - 2026-12-25
 
 ### Fixed

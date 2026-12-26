@@ -90,8 +90,9 @@ Comparing jars and iterating recipes is the point, so the data must be structure
   Hands tell the time; each activity's next action is a mark where the hour
   hand will point, next twelve hours only. A new kind of process that runs
   beside a bake is one more function in `_SOURCES` and a shape in
-  `partials/kitchen_clock.html`. The whole card opens the timer form
-  (`.clock-open`, under its links and stop buttons). Timers (`timer`, `services/timers.py`) ring as
+  `partials/kitchen_clock.html`. A press on the card goes to the bake or
+  brew due next (`Clock.active`) and opens the timer form only when none is under
+  way (`.clock-open`, under its links, marks and stop buttons); a mark goes to its own. Timers (`timer`, `services/timers.py`) ring as
   alerts (`AlertKind.TIMER_DUE`, `Alert.timer_id`), and
   `scheduler.wake_for_timers` brings the next tick forward so they ring on time.
 - Folds and the lid are **not steps**, for the reason the preheat is not: they are
