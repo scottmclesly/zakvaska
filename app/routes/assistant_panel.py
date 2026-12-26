@@ -1,4 +1,4 @@
-"""The assistant panel: a drawer on the home page, the kvas pages and a
+"""The assistant panel: a drawer on the home page, the kvas and cheese pages and a
 bake's page (counter mode included) where the baker chats with the model set up on Settings →
 AI assistant → Use in Zakvaska.
 
@@ -71,21 +71,23 @@ def _panel(request: Request, ctx: ViewContext, chat: AssistantChat) -> HTMLRespo
 
 @router.get("/launcher", response_class=HTMLResponse)
 def launcher(
-    request: Request, ctx: Ctx, bake_id: str | None = None, brew_id: str | None = None
+    request: Request, ctx: Ctx, bake_id: str | None = None, brew_id: str | None = None,
+    cheese_id: str | None = None,
 ) -> HTMLResponse:
     """The Ask button and its drawer, or nothing while the panel is off."""
     cfg = chat_service.config(ctx.session)
     return render(
         request=request, ctx=ctx, name="partials/assistant/launcher.html",
-        context={"panel": cfg, "bake_id": _id(bake_id), "brew_id": _id(brew_id)},
+        context={"panel": cfg, "bake_id": _id(bake_id), "brew_id": _id(brew_id), "cheese_id": _id(cheese_id)},
     )
 
 
 @router.get("/chat", response_class=HTMLResponse)
 def open_chat(
-    request: Request, ctx: Ctx, bake_id: str | None = None, brew_id: str | None = None
+    request: Request, ctx: Ctx, bake_id: str | None = None, brew_id: str | None = None,
+    cheese_id: str | None = None,
 ) -> HTMLResponse:
-    chat = chat_service.open_chat(ctx.session, _id(bake_id), _id(brew_id))
+    chat = chat_service.open_chat(ctx.session, _id(bake_id), _id(brew_id), _id(cheese_id))
     ctx.session.commit()
     return _panel(request, ctx, chat)
 

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block page_class %}page--read{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>How was it?</h1>
+  <p class="sub"><a href="/cheese/{{ cheese.id }}">{{ cheese.label }}</a></p>
+</section>
+<form class="form" method="post" action="/cheese/{{ cheese.id }}/result">
+  <fieldset class="card rating-field">
+    <legend>Rating</legend>
+    <div class="rating-choices">
+      {% for stars in [1, 2, 3, 4, 5] %}
+      <label class="rating-choice"><input type="radio" name="rating" value="{{ stars }}"{% if cheese.rating == stars %} checked{% endif %}><span>{{ stars }}</span></label>
+      {% endfor %}
+      <label class="rating-choice"><input type="radio" name="rating" value=""{% if not cheese.rating %} checked{% endif %}><span>—</span></label>
+    </div>
+  </fieldset>
+  <div class="card form">
+    <div class="field-row">
+      <label><span>Taste</span><input name="taste" maxlength="120" list="cheese-tastes" value="{{ cheese.taste or '' }}"></label>
+      <label><span>Texture</span><input name="texture" maxlength="120" list="cheese-textures" value="{{ cheese.texture or '' }}"></label>
+    </div>
+    <label><span>Next time <em>the point of writing it down</em></span>
+      <textarea name="next_time" placeholder="e.g. less salt, drain it longer">{{ cheese.next_time or '' }}</textarea></label>
+  </div>
+  <datalist id="cheese-tastes">{% for one in ["mild", "milky", "buttery", "sour", "sharp", "salty", "too salty", "bitter"] %}<option value="{{ one }}">{% endfor %}</datalist>
+  <datalist id="cheese-textures">{% for one in (["thin", "thick", "lumpy", "fizzy"] if cheese.kind == "kefir" else ["creamy", "crumbly", "dry", "grainy", "firm", "wet"]) %}<option value="{{ one }}">{% endfor %}</datalist>
+  <div class="row-actions">
+    <button class="btn btn-big" type="submit">Save the result</button>
+    <a class="btn btn-secondary" href="/cheese/{{ cheese.id }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

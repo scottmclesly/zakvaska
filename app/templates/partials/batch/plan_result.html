@@ -1,7 +1,9 @@
-{# The answer: the days drawn out, what to weigh, and the button. #}
+{# A planner's answer: the days drawn out, what to weigh, and the button.
+   Expects what `routes/followed.plan_context` gives, `section` ("/kvas"),
+   `weigh_part` and `start_label`. #}
 {% from "partials/icons.html" import icon %}
 <div id="plan-result">
-  <section class="card" data-chart="kvas-plan">
+  <section class="card" data-chart="batch-plan">
     <div class="chart-head">
       <h2 class="section-title">
         {%- if mode == "ready" %}Start {{ plan.start | local_dt("%a %H:%M") }}
@@ -21,18 +23,18 @@
         {% endfor %}
       </ul>
       {% if workable %}
-      <button class="btn btn-small btn-secondary" type="submit" form="kvas-form" name="offset"
+      <button class="btn btn-small btn-secondary" type="submit" form="plan-form" name="offset"
               value="{{ (((workable.start if mode == 'start' else workable.plan.end) - now).total_seconds() / 60) | round | int }}">
         Move it to {{ workable.start | local_dt("%a %H:%M") }}</button>
       {% endif %}
     </div>
     {% endif %}
     <div class="row-actions">
-      <button class="btn btn-big" type="submit" form="kvas-form" formmethod="post" formaction="/kvas/start">Start this brew</button>
+      <button class="btn btn-big" type="submit" form="plan-form" formmethod="post" formaction="{{ section }}/start">{{ start_label }}</button>
     </div>
   </section>
 
-  <div class="card table-card">{% include "kvas/weigh.html" %}</div>
+  <div class="card table-card">{% include weigh_part %}</div>
 
   <section class="card">
     <table class="steps">
@@ -50,4 +52,4 @@
     </table>
   </section>
 </div>
-{% if swap_at %}{% include "kvas/at_field.html" %}{% endif %}
+{% if swap_at %}{% include "partials/batch/at_field.html" %}{% endif %}

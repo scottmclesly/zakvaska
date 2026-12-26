@@ -19,6 +19,6 @@
       hx-swap="outerHTML" hx-on::after-request="if (event.detail.successful) this.reset()">
   <label class="sr-only" for="assistant-text">Ask the assistant</label>
   <textarea id="assistant-text" name="text" rows="1" maxlength="4000" required
-            placeholder="{{ "Ask about this brew" if chat.brew_id else "Ask, or say what you did" }}"></textarea>
+            placeholder="{{ "Ask about this brew" if chat.brew_id else "Ask about this batch" if chat.cheese_id else "Ask, or say what you did" }}"></textarea>
   <button class="btn" type="submit">Send</button>
 </form>

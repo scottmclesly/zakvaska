@@ -29,7 +29,8 @@ from app.models.jar import Jar
 from app.models.recipe import RecipeVersion
 from app.models.timer import Timer
 from app.models.brew import BrewStep
-from app.services import followalong, kvas, timers
+from app.models.cheese import CheeseStep
+from app.services import cheese, followalong, kvas, timers
 from app.services.schedule import last_feeding, next_due_at
 from app.services.units import format_temp
 
@@ -170,6 +171,7 @@ def reconcile(session: Session, now: datetime) -> ReconcileResult:
     supplies.reconcile_alerts(session, now, result)
     timers.reconcile_alerts(session, now, result)
     kvas.reconcile_alerts(session, now, result)
+    cheese.reconcile_alerts(session, now, result)
 
     session.flush()
     return result
@@ -290,6 +292,8 @@ def headline(alert: Alert, temp_unit: str = "F") -> str:
     """
     if alert.kind.is_brew:
         return kvas.headline(alert)
+    if alert.kind.is_cheese:
+        return cheese.headline(alert)
     log = alert.stage_log
     if log is None:
         return alert.subject
@@ -344,6 +348,7 @@ def showing(session: Session, now: datetime) -> list[Alert]:
                 selectinload(Alert.ingredient),
                 selectinload(Alert.timer),
                 selectinload(Alert.brew_step).selectinload(BrewStep.brew),
+                selectinload(Alert.cheese_step).selectinload(CheeseStep.cheese),
                 selectinload(Alert.stage_log)
                 .selectinload(BakeStageLog.bake)
                 .selectinload(Bake.version)

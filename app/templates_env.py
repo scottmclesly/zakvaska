@@ -187,6 +187,7 @@ templates.env.filters.update(
     weigh_total=weigh_total,
     weigh_input=weigh_input,
     weigh_total_input=weigh_total_input,
+    volume=measures.volume_text,
     filesize=filesize,
     mm=mm,
     num=num,

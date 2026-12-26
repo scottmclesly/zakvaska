@@ -1,0 +1,16 @@
+{# The right of a planner: the slider, and under it the answer. #}
+<div class="stack">
+  <section class="card scrubber">
+    <form hx-get="{{ section }}/new/steps" hx-target="#plan-result" hx-swap="outerHTML"
+          hx-include="#plan-form" hx-trigger="input changed delay:200ms">
+      <label><span>Move the {{ "finish" if mode == "ready" else "start" }}</span>
+        <input type="range" name="offset" class="scrub" min="{{ slider_min }}" max="{{ slider_max }}" step="15"
+               value="{{ slider_value }}"></label>
+      <p class="muted small scrub-ends">
+        <span>{{ (now + timedelta_minutes(slider_min)) | local_dt("%a %H:%M") }}</span>
+        <span>{{ (now + timedelta_minutes(slider_max)) | local_dt("%a %H:%M") }}</span>
+      </p>
+    </form>
+  </section>
+  {% include "partials/batch/plan_result.html" %}
+</div>

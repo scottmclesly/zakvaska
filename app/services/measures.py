@@ -79,6 +79,8 @@ DENSITIES: dict[str, float] = {
     "water": 236.0,
     "milk": 244.0,
     "buttermilk": 242.0,
+    "kefir": 242.0,
+    "kefir grains": 240.0,
     "kvass": 240.0,
     "beer": 236.0,
     "oil": 218.0,
@@ -597,6 +599,62 @@ def parse_quantity(
     if grams < 0:
         raise QuantityError("An amount cannot be negative")
     return grams
+
+
+#: Litres in each way of writing a volume of milk or whey, and the word a
+#: bare number means.
+LITRES_PER_WORD: dict[str, float] = {
+    **dict.fromkeys(("l", "litre", "litres", "liter", "liters"), 1.0),
+    **dict.fromkeys(("ml", "millilitre", "millilitres", "milliliter", "milliliters"), 0.001),
+    **dict.fromkeys(("gal", "gals", "gallon", "gallons"), 3.785411784),
+    **dict.fromkeys(("qt", "qts", "quart", "quarts"), 0.946352946),
+    **dict.fromkeys(("pt", "pts", "pint", "pints"), 0.473176473),
+    **dict.fromkeys(("c", "cup", "cups"), 0.2365882365),
+    "floz": 0.0295735296,
+}
+#: A litre of milk, in grams; near enough whey's too.
+MILK_G_PER_L = 1030.0
+
+
+def _volume_word(unit: str) -> str:
+    return "l" if unit == METRIC else "gallon"
+
+
+def parse_volume(text: str | None, unit: str = METRIC) -> float | None:
+    """Litres of milk or whey, however they were written down: "5 gal",
+    "3 qt", "2.5 l", or a weight ("4 kg"). A bare number is litres, or
+    gallons while a US unit is on display."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    if re.search(r"(?:^|[\s(])-\s*[\d.]", raw):
+        raise QuantityError("an amount cannot be negative")
+    litres, pending = 0.0, None
+    words = [one for one in _tokens(_normalize(raw)) if one not in FILLER_WORDS]
+    for token in words:
+        if token[0].isdigit() or token[0] in "./":
+            pending = (pending or 0.0) + _number(token)
+            continue
+        if pending is None or not (token in LITRES_PER_WORD or token in GRAMS_PER_WORD):
+            raise QuantityError(f'could not read "{raw}" as a volume. Try 4 l, 5 gal or 3 qt')
+        each = LITRES_PER_WORD.get(token) or GRAMS_PER_WORD[token] / MILK_G_PER_L
+        litres, pending = litres + pending * each, None
+    if pending is not None:
+        litres += pending * LITRES_PER_WORD[_volume_word(unit)]
+    return litres
+
+
+def volume_text(litres: float | None, unit: str = METRIC) -> str:
+    """Litres, or gallons and quarts while a US unit is on display."""
+    if litres is None:
+        return ""
+    if unit == METRIC:
+        return f"{_trim(litres, 2)} L" if litres >= 1 else f"{round(litres * 1000)} ml"
+    for word in ("gal", "qt"):
+        if litres >= LITRES_PER_WORD[word] * 0.995:
+            return f"{_trim(litres / LITRES_PER_WORD[word], 2)} {word}"
+    cups = litres / LITRES_PER_WORD["cup"]
+    return f"{_trim(cups, 2)} cup{'' if abs(cups - 1) < 0.005 else 's'}"
 
 
 def parse_total(

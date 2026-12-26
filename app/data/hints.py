@@ -75,6 +75,13 @@ PLACES = {
     "kvas_strain": "Straining the kvas and starting it.",
     "kvas_ferment": "The kvas fermenting.",
     "kvas_bottle": "Bottling the kvas.",
+    # A batch of cheese or kefir.
+    "cheese_mix": "Mixing the culture into the milk.",
+    "cheese_set": "The milk setting into curd.",
+    "cheese_drain": "The curd draining.",
+    "cheese_salt": "Salting and flavouring the curd.",
+    "cheese_press": "The cheese in its press.",
+    "cheese_chill": "Cheese or kefir in the fridge.",
     # Settings → AI assistant.
     "assistant": "The page for connecting an AI assistant.",
 }
@@ -819,6 +826,46 @@ HINTS: tuple[Hint, ...] = (
         text=(
             "Plastic, not glass: a bottle that has gone hard is telling you to "
             "chill it, and glass gives no warning before it bursts."
+        ),
+    ),
+    # --- Cheese ---------------------------------------------------------
+    Hint(
+        id="cheese-milk",
+        place="cheese_mix",
+        text="Pasteurized milk, not ultra-pasteurized: that one sets poorly or not at all.",
+    ),
+    Hint(
+        id="cheese-clean-break",
+        place="cheese_set",
+        text=(
+            "Slide a knife in and lift. A clean split that fills with clear, "
+            "yellowish whey is ready; milky whey wants longer."
+        ),
+    ),
+    Hint(
+        id="cheese-tare",
+        place="cheese_drain",
+        text="Weigh the bowl and cloth empty first, so the curd can be weighed without them.",
+    ),
+    Hint(
+        id="cheese-salt-half",
+        place="cheese_salt",
+        text=(
+            "Crumble the curd, work in half the salt, taste, then add the rest. "
+            "It tastes saltier once it has been pressed."
+        ),
+    ),
+    Hint(
+        id="cheese-press-cold",
+        place="cheese_press",
+        text="Press it in the fridge, never overnight on the counter.",
+    ),
+    Hint(
+        id="cheese-throw-out",
+        place="cheese_chill",
+        text=(
+            "Throw it out for mould, pink or yellow patches, slime, or a smell "
+            "of yeast or ammonia. Garlic and herbs make it keep less long."
         ),
     ),
     # --- Settings → AI assistant --------------------------------------

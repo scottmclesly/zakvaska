@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session, object_session
 from app.models.alert import Alert
 from app.models.bake import Bake, BakeIngredientUse
 from app.models.brew import Brew, BrewIngredientUse
+from app.models.cheese import Cheese, CheeseIngredientUse
 from app.models.base import utcnow
 from app.models.enums import AlertKind, IngredientRole
 from app.models.feeding import Feeding
@@ -290,6 +291,13 @@ def usage(session: Session) -> dict[int, list[Use]]:
     )
     for use, brew in brewed:
         out[use.ingredient_id].append((brew.at, use.grams, f"kvas {brew.id}"))
+    curdled = session.execute(
+        select(CheeseIngredientUse, Cheese)
+        .join(Cheese, Cheese.id == CheeseIngredientUse.cheese_id)
+        .where(Cheese.archived.is_(False))
+    )
+    for use, cheese in curdled:
+        out[use.ingredient_id].append((cheese.at, use.grams, cheese.label.lower()))
     for uses in out.values():
         uses.sort(key=lambda use: use[0])
     return out

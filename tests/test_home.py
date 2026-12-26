@@ -47,15 +47,15 @@ def test_a_page_the_header_does_not_name_says_its_own_name(client):
         assert "<h1>Settings</h1>" in client.get(path).text, path
 
 
-def test_the_header_has_four_sections_and_settings(client):
-    """Jars, recipes, bakes, kvas: what the notebook is. Settings stands apart."""
+def test_the_header_has_five_sections_and_settings(client):
+    """Jars, recipes, bakes, kvas, cheese: what the notebook is. Settings stands apart."""
     page = client.get("/").text
     nav = page.split('<nav class="sectionnav"')[1].split("</nav>")[0]
 
     assert [
         part.split('"')[0] for part in nav.split('href="')[1:]
-    ] == ["/", "/recipes", "/bakes", "/kvas", "/settings"]
-    assert nav.count('class="navlink') == 5
+    ] == ["/", "/recipes", "/bakes", "/kvas", "/cheese", "/settings"]
+    assert nav.count('class="navlink') == 6
     assert 'class="navlink nav-settings' in nav
 
 
@@ -74,6 +74,7 @@ def test_each_section_explains_itself_in_its_tooltip(client):
 def test_the_section_you_are_in_is_marked(client):
     for path, label in (
         ("/", "Jars"), ("/recipes", "Recipes"), ("/bakes", "Bakes"),
+        ("/kvas", "Kvas"), ("/cheese", "Cheese"),
         # Planning is part of baking; equipment is part of settings.
         ("/plan", "Bakes"), ("/equipment", "Settings"), ("/settings", "Settings"),
     ):
@@ -175,14 +176,14 @@ def test_the_clock_refreshes_with_the_rest_of_right_now(client, session):
 
 
 def test_the_sections_stand_centre_in_one_group():
-    """Wider than a phone the header is the four sections between two equal
+    """Wider than a phone the header is the five sections between two equal
     tracks, which is what keeps the group in the middle, always in order."""
     from pathlib import Path
 
     css = (
         Path(__file__).resolve().parent.parent / "app/static/css/app.css"
     ).read_text(encoding="utf-8")
-    assert "minmax(0, 1fr) repeat(4, auto) minmax(0, 1fr)" in css
+    assert "minmax(0, 1fr) repeat(5, auto) minmax(0, 1fr)" in css
 
 
 def test_every_header_glyph_is_one_size():
@@ -198,10 +199,10 @@ def test_every_header_glyph_is_one_size():
 
 
 def test_nav_links_keep_their_order_in_the_page(client):
-    for path in ("/", "/recipes", "/bakes", "/kvas", "/settings"):
+    for path in ("/", "/recipes", "/bakes", "/kvas", "/cheese", "/settings"):
         nav = client.get(path).text.split('<nav class="sectionnav"')[1].split("</nav>")[0]
         order = [nav.index(f"<span>{label}</span>")
-                 for label in ("Jars", "Recipes", "Bakes", "Kvas", "Settings")]
+                 for label in ("Jars", "Recipes", "Bakes", "Kvas", "Cheese", "Settings")]
         assert order == sorted(order), path
 
 

@@ -1,0 +1,25 @@
+{# What goes in. Expects `lines` (services/cheese.Line) and `vessels`. The
+   salt has no amount until the curd is weighed. #}
+<table class="data kvas-weigh">
+  <thead>
+    <tr>
+      <th scope="col">Ingredient</th>
+      <th scope="col" class="numeric">g per litre</th>
+      <th scope="col" class="numeric">Amount</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for line in lines %}
+    <tr>
+      <td>{{ line.name }}
+        {%- if line.note %} <span class="muted small">{{ line.note }}</span>{% endif %}
+        {%- if line.litres and vessels and vessels > 1 %} <span class="muted small">in {{ vessels }} vessels</span>{% endif %}</td>
+      <td class="numeric">{{ line.per_l | num if line.per_l else "" }}</td>
+      <td class="numeric strong">
+        {%- if line.litres %}{{ line.litres | volume(weight_unit) }}
+        {%- elif line.grams %}{{ line.grams | weigh(weight_unit, line.name, line.role) }}
+        {%- else %}<span class="muted" title="Worked out once the drained curd is weighed">—</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>

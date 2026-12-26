@@ -48,8 +48,9 @@ class AssistantChat(Base):
     # integer, like every new pointer at a table the migrations never
     # rebuild (see CLAUDE.md).
     bake_id: Mapped[int | None] = mapped_column(Integer, index=True)
-    # Or the kvas brew it is about; never both.
+    # Or the kvas brew, or the cheese, it is about; only ever one of them.
     brew_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    cheese_id: Mapped[int | None] = mapped_column(Integer, index=True)
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = mapped_column(
         UtcDateTime, nullable=False, default=utcnow

@@ -185,6 +185,7 @@ _TAGS = {
     AlertKind.REORDER: ("shopping_cart",),
     AlertKind.TIMER_DUE: ("alarm_clock",),
     AlertKind.BREW_DUE: ("beers",),
+    AlertKind.CHEESE_DUE: ("cheese",),
 }
 
 
@@ -230,9 +231,11 @@ def _plain_message(
             click=click,
         )
 
-    if alert.kind.is_brew:
+    if alert.kind.is_brew or alert.kind.is_cheese:
+        step = alert.cheese_step
+        what = "Kvas" if alert.kind.is_brew else step.cheese.kind_label if step else "Cheese"
         return Message(
-            title=f"Kvas: {alert_service.headline(alert, temp_unit)}",
+            title=f"{what}: {alert_service.headline(alert, temp_unit)}",
             body=f"Due at {when}.",
             priority="high",
             tags=tags,

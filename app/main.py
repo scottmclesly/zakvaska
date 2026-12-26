@@ -20,6 +20,7 @@ from app.routes import (
     backup,
     bakes,
     box,
+    cheese,
     compare,
     demo,
     devices,
@@ -94,6 +95,7 @@ def create_app() -> FastAPI:
     app.include_router(bakes.router)
     app.include_router(plan.router)
     app.include_router(kvas.router)
+    app.include_router(cheese.router)
     app.include_router(photos.router)
     app.include_router(backup.router)
     app.include_router(about.router)

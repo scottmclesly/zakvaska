@@ -1,5 +1,5 @@
-{#- Where a page puts the assistant panel: home, a bake's page and the kvas pages. Fetched
+{#- Where a page puts the assistant panel: home, a bake's page, the kvas and the cheese pages. Fetched
     after the page has drawn, so a page never waits on it. Expects
-    `assistant_bake_id` or `assistant_brew_id` (neither: the general conversation). -#}
-<div class="assistant-mount" hx-get="/assistant/launcher{% if assistant_bake_id %}?bake_id={{ assistant_bake_id }}{% elif assistant_brew_id %}?brew_id={{ assistant_brew_id }}{% endif %}"
+    `assistant_bake_id`, `assistant_brew_id` or `assistant_cheese_id` (none: the general conversation). -#}
+<div class="assistant-mount" hx-get="/assistant/launcher{% if assistant_bake_id %}?bake_id={{ assistant_bake_id }}{% elif assistant_brew_id %}?brew_id={{ assistant_brew_id }}{% elif assistant_cheese_id %}?cheese_id={{ assistant_cheese_id }}{% endif %}"
      hx-trigger="load" hx-swap="innerHTML"></div>

@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
-from app.services import followalong, kvas, timers
+from app.services import cheese, followalong, kvas, timers
 
 #: What the dial can show without one place meaning two times.
 DIAL = timedelta(hours=12)
@@ -30,12 +30,12 @@ APART = 9.0
 class Due:
     """The next action of one activity."""
 
-    kind: str  # "bake", "brew", "timer" or "feed": the mark's shape and colour
+    kind: str  # "bake", "brew", "cheese", "timer" or "feed": the mark's shape and colour
     what: str
     at: datetime | None
     url: str | None = None
     verb: str = ""
-    #: Which bake or brew it is, over the line.
+    #: Which bake, brew or cheese it is, over the line.
     context: str = ""
     note: str = ""
     color: str | None = None
@@ -58,7 +58,7 @@ class Clock:
     hour_deg: float
     minute_deg: float
     marks: tuple[Mark, ...]
-    #: Bakes, brews and timers, soonest first: these get a line each.
+    #: Bakes, brews, cheeses and timers, soonest first: these get a line each.
     lines: tuple[Due, ...]
     #: The next feed, said only when there is no line. The jars' own times
     #: are on the slate under the clock.
@@ -68,7 +68,7 @@ class Clock:
 
     @property
     def active(self) -> Due | None:
-        """The bake or brew under way that is due next, which is where a
+        """The bake, brew or cheese under way that is due next, which is where a
         press on the clock goes. With none, the press sets a timer: a jar's
         next feed is always there, and a timer has no page."""
         return next((due for due in self.lines if due.url), None)
@@ -115,6 +115,14 @@ def _brews(session, now, *, cards, plans, underway) -> list[Due]:
     return found
 
 
+def _cheeses(session, now, *, cards, plans, underway) -> list[Due]:
+    found = []
+    for one in cheese.live_cheeses(session):
+        what, at, verb = _next_step(followalong.now_view(one, now=now), now)
+        found.append(Due(kind="cheese", what=what, at=at, verb=verb, url=f"/cheese/{one.id}", context=one.kind_label))
+    return found
+
+
 def _length(minutes: float) -> str:
     whole = round(minutes)
     return f"{whole} min" if whole < 60 else f"{whole // 60}h {whole % 60:02d}m"
@@ -149,7 +157,7 @@ def _feeds(session, now, *, cards, plans, underway) -> list[Due]:
     return found
 
 
-_SOURCES = (_bakes, _brews, _timers, _feeds)
+_SOURCES = (_bakes, _brews, _cheeses, _timers, _feeds)
 
 
 def read(session: Session, *, now: datetime, tz: ZoneInfo, cards=(), plans=None, underway=()) -> Clock:

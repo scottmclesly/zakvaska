@@ -1,0 +1,34 @@
+{# How the batch is doing. Expects `cheese`, `state`, `made`, `keeps_until`,
+   `ready_ph`. #}
+{% from "partials/icons.html" import icon %}
+{%- set us = weight_unit != "g" -%}
+<section class="card kvas-state is-{{ state.tone }}">
+  {% include "partials/cheese_art.html" %}
+  <div class="kvas-said">
+    <h2>{{ state.label }}</h2>
+    {% if state.todo %}<p class="kvas-todo">{{ state.todo }}</p>{% endif %}
+    {% include "partials/batch/bar.html" %}
+    {% if state.temp_c is not none or state.ph is not none or made or cheese.whey_l or keeps_until %}
+    <dl class="kvas-facts">
+      {% if state.temp_c is not none %}
+      <div title="{{ 'Read in the proofing box' if cheese.in_box else 'The last temperature given' }}">
+        <dt>{{ icon("thermo") }}<span class="sr-only">Temperature</span></dt><dd>{{ state.temp_c | temp(temp_unit) }}</dd></div>
+      {% endif %}
+      {% if state.ph is not none %}
+      <div title="Ready at pH {{ ready_ph }} and under; sharp under {{ words.KINDS[cheese.kind].ph_sharp }}"><dt>{{ icon("drop") }}<span class="sr-only">Acidity</span></dt><dd>pH {{ state.ph | num }}</dd></div>
+      {% endif %}
+      {% if made %}
+      <div title="Drained curd, {{ (made.per_l_g * (gallon_l if us else 1)) | round | weigh_total(weight_unit) }} to a {{ "gallon" if us else "litre" }} of milk, {{ made.percent | round(1) }}% of its weight. Skim cottage cheese gives {{ words.YIELD_USUAL[0] }} to {{ words.YIELD_USUAL[1] }}%; fatter milk gives more.">
+        <dt>{{ icon("scale") }}<span class="sr-only">Curd</span></dt>
+        <dd>{{ made.curd_g | weigh_total(weight_unit) }} curd · {{ made.percent | round(1) }}%</dd></div>
+      {% endif %}
+      {% if cheese.whey_l %}
+      <div title="Saved from the cloth"><dt>{{ icon("bottle") }}<span class="sr-only">Whey</span></dt><dd>{{ cheese.whey_l | volume(weight_unit) }} whey</dd></div>
+      {% endif %}
+      {% if keeps_until %}
+      <div title="In the fridge.{% if cheese.flavour %} Shorter with {{ cheese.flavour }} in it.{% endif %} An estimate: look and smell first."><dt>{{ icon("calendar") }}<span class="sr-only">Keeps</span></dt><dd>keeps until {{ keeps_until | local_day }}</dd></div>
+      {% endif %}
+    </dl>
+    {% endif %}
+  </div>
+</section>

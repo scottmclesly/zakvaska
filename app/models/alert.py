@@ -7,10 +7,12 @@ than holding anything in memory.
 
 One table for both kinds, because the lifecycle is the same and so is the
 banner: fire, then acknowledge or snooze. Exactly one of `jar_id`,
-`stage_log_id`, `ingredient_id`, `timer_id` and `brew_step_id` is set, and
+`stage_log_id`, `ingredient_id`, `timer_id`, `brew_step_id` and
+`cheese_step_id` is set, and
 which one it is says what the alert is about. The third is a supply running
 low (`services/supplies.py`), the fourth a timer that ran out
-(`services/timers.py`), the last a step of a kvas brew (`services/kvas.py`).
+(`services/timers.py`), the last two a step of a kvas brew or of a cheese
+(`services/kvas.py`, `services/cheese.py`).
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from app.models.types import UtcDateTime
 if TYPE_CHECKING:
     from app.models.bake import BakeStageLog
     from app.models.brew import BrewStep
+    from app.models.cheese import CheeseStep
     from app.models.ingredient import Ingredient
     from app.models.jar import Jar
     from app.models.timer import Timer
@@ -65,6 +68,8 @@ class Alert(Base):
     timer_id: Mapped[int | None] = mapped_column(Integer, index=True)
     #: Set on a step of a kvas brew. A plain integer, for the same reason.
     brew_step_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    #: Set on a step of a cheese or a kefir. Likewise.
+    cheese_step_id: Mapped[int | None] = mapped_column(Integer, index=True)
     kind: Mapped[AlertKind] = mapped_column(
         Enum(AlertKind, native_enum=False, validate_strings=True, length=16),
         nullable=False,
@@ -109,6 +114,9 @@ class Alert(Base):
     brew_step: Mapped[BrewStep | None] = relationship(
         primaryjoin="foreign(Alert.brew_step_id) == BrewStep.id", viewonly=True
     )
+    cheese_step: Mapped[CheeseStep | None] = relationship(
+        primaryjoin="foreign(Alert.cheese_step_id) == CheeseStep.id", viewonly=True
+    )
 
     @property
     def effective_due_at(self) -> datetime:
@@ -152,6 +160,10 @@ class Alert(Base):
         return self.brew_step_id is not None
 
     @property
+    def is_about_a_cheese(self) -> bool:
+        return self.cheese_step_id is not None
+
+    @property
     def subject(self) -> str:
         """What to call this alert in one short phrase.
 
@@ -178,6 +190,8 @@ class Alert(Base):
             return self.timer.label if self.timer is not None else "Timer"
         if self.brew_step_id is not None:
             return self.brew_step.name if self.brew_step is not None else "Kvas"
+        if self.cheese_step_id is not None:
+            return self.cheese_step.name if self.cheese_step is not None else "Cheese"
         return self.jar.name if self.jar is not None else "something"
 
     @property
@@ -191,6 +205,8 @@ class Alert(Base):
             return "/"
         if self.brew_step_id is not None:
             return f"/kvas/{self.brew_step.brew_id}" if self.brew_step is not None else "/kvas"
+        if self.cheese_step_id is not None:
+            return f"/cheese/{self.cheese_step.cheese_id}" if self.cheese_step is not None else "/cheese"
         return f"/jars/{self.jar_id}/feed"
 
     def __repr__(self) -> str:

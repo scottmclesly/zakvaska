@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block content %}
+<h1 class="sr-only">Cheese</h1>
+{% if live_cards %}
+<div id="cheese-live" {{ live("/cheese", "#cheese-live") }}>
+<section class="shelf" aria-label="Cheese and kefir under way">
+  <div class="shelf-inner">
+    <ul class="shelf-jars">
+      {% for card in live_cards %}
+      {% set cheese, state = card.cheese, card.state %}
+      <li class="shelf-slot">
+        {% if state.tone != "working" %}<span class="shelf-tag">{{ state.label | lower }}</span>{% endif %}
+        <a class="shelf-jar" href="/cheese/{{ cheese.id }}" aria-describedby="cheese-glance-{{ cheese.id }}">
+          {% with art_class = "jar-art-shelf" %}{% include "partials/cheese_art.html" %}{% endwith %}
+        </a>
+        <div class="jar-glance" id="cheese-glance-{{ cheese.id }}" popover="manual" role="tooltip">
+          <p class="jg-head"><strong>{{ cheese.label }}</strong><span class="jg-band">{{ state.label }}</span></p>
+          <dl class="jg-facts">
+            {% if state.ready_at %}
+            <div><dt>{{ icon("clock") }}{{ state.ready_label }}</dt><dd>{{ state.ready_at | until(now) }}</dd></div>
+            {% endif %}
+            {% if state.temp_c is not none %}
+            <div><dt>{{ icon("thermo") }}At</dt><dd>{{ state.temp_c | temp(temp_unit) }}</dd></div>
+            {% endif %}
+            {% if state.ph is not none %}
+            <div><dt>{{ icon("drop") }}Acidity</dt><dd>pH {{ state.ph | num }}</dd></div>
+            {% endif %}
+            <div><dt>{{ icon("bottle") }}Milk</dt><dd>{{ cheese.litres | volume(weight_unit) }}</dd></div>
+          </dl>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="shelf-plank" aria-hidden="true"></div>
+  </div>
+</section>
+</div>
+{% endif %}
+
+<div class="bakes-top">
+  <a class="card plan-cta" href="/cheese/new">
+    {{ icon("clock") }}
+    <span class="plan-cta-text">
+      <strong>Make cheese or kefir</strong>
+      <span class="small">Fit it to your day</span>
+    </span>
+  </a>
+</div>
+
+{% if past_cards %}
+<ul class="plain bake-list bake-wall">
+  {% for card in past_cards %}
+  {% set cheese, state = card.cheese, card.state %}
+  <li class="card bake-row" data-family="cheese">
+    <div class="bake-shot{% if card.cover %} has-photo{% endif %}">
+      {% if card.cover %}
+      <img src="{{ card.cover.thumb_url }}" loading="lazy" decoding="async"
+           alt="{{ card.cover.caption or cheese.label }}">
+      {% else %}
+      {% with art_class = "kvas-art-wall" %}{% include "partials/cheese_art.html" %}{% endwith %}
+      {% endif %}
+    </div>
+    <div class="bake-row-body">
+      <div class="bake-row-head">
+        <h2><a class="bake-row-link" href="/cheese/{{ cheese.id }}">{{ cheese.label }}</a></h2>
+        <div class="bake-row-end">
+          {% if cheese.rating %}{% with bake = {"result": cheese} %}{% include "partials/stars.html" %}{% endwith %}{% endif %}
+          {% if cheese.status.value == "failed" %}<span class="badge badge-status status-failed">{{ cheese.status.label }}</span>{% endif %}
+        </div>
+      </div>
+      <p class="bake-meta muted">{{ cheese.at | local_day }} · {{ cheese.litres | volume(weight_unit) }}
+        {%- if cheese.curd_g %} · {{ cheese.curd_g | weigh_total(weight_unit) }} curd{% endif %}</p>
+      {% if cheese.next_time %}
+      <p class="bake-verdict"><span class="bake-next-label">Next time</span>{{ cheese.next_time }}</p>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% include "partials/assistant/mount.html" %}
+{% endblock %}

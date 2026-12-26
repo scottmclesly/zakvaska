@@ -12,7 +12,7 @@
       <strong>{{ state.ready_at | local_day }}</strong>
     </p>
     {% endif %}
-    {% include "kvas/bar.html" %}
+    {% include "partials/batch/bar.html" %}
     {% if state.drying %}{% with dry = state.drying %}{% include "kvas/dry_line.html" %}{% endwith %}{% endif %}
     {% if state.temp_c is not none or state.ph is not none or state.sugar %}
     <dl class="kvas-facts">

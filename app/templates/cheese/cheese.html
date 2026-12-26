@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block page_class %}page--wide{% endblock %}
+
+{% block content %}
+{#- A brew's page, for a cheese or a kefir. -#}
+<section class="hero">
+  <div class="jar-title">
+    <h1>{{ cheese.label }}</h1>
+    <span class="badge badge-status status-{{ cheese.status.value }}">{{ cheese.status.label }}</span>
+    {% if cheese.archived %}<span class="badge">archived</span>{% endif %}
+  </div>
+  <p class="sub">{{ cheese.litres | volume(weight_unit) }} of milk · {{ cheese.culture_label }}
+    {%- if cheese.pressed %} · Pressed{% endif %}
+    {%- if cheese.flavour %} · {{ cheese.flavour }}{% endif %}</p>
+</section>
+
+<div id="cheese-live" {{ live("/cheese/" ~ cheese.id, "#cheese-live") }}>
+<div class="bake-top">
+<div class="bake-top-side">
+{% include "cheese/state.html" %}
+{% if not cheese.status.is_finished %}{% include "partials/bake_now.html" %}{% endif %}
+</div>
+{% if timeline %}
+<section class="card ribbon-card bake-day" data-chart="batch-days">
+  {% include "partials/bake_timeline.html" %}
+</section>
+{% endif %}
+</div>
+</div>
+
+<div class="split bake-page">
+<div class="stack">
+{% if asks %}{% include "cheese/check.html" %}{% endif %}
+
+<h2 class="section-title">Weigh out</h2>
+<div class="card table-card">
+  {% include "cheese/weigh.html" %}
+  {% if ask_curd %}
+  <form class="form cheese-curd" method="post" action="/cheese/{{ cheese.id }}/curd">
+    <div class="field-row">
+      <label><span>Drained curd <em>{{ total_unit_label(weight_unit) }}</em></span>
+        <input name="grams" inputmode="decimal" value="{{ cheese.curd_g | weigh_total_input(weight_unit) }}"
+               {% if on_scale %}list="on-scale" placeholder="{{ on_scale | weigh_total(weight_unit) }} on the scale"{% endif %}>
+        {% if on_scale %}<datalist id="on-scale"><option value="{{ on_scale | round | int }} g">from the scale</option></datalist>{% endif %}</label>
+      <label><span>Whey</span>
+        <input name="whey" value="{{ cheese.whey_l | volume(weight_unit) }}" title="2 l, 3 qt or 1.5 kg"></label>
+      <label><span>Salt <em>%</em></span>
+        <input name="salt" type="number" min="0" max="{{ words.SALT_MOST | num }}" step="any" inputmode="decimal" value="{{ cheese.salt_pct | num }}"></label>
+    </div>
+    <div class="row-actions"><button class="btn btn-small btn-secondary" type="submit">Work out the salt</button></div>
+  </form>
+  {% endif %}
+</div>
+
+{% with owner_type = "cheese", owner_id = cheese.id, gallery_title = "Photos" %}
+{% include "partials/photo_gallery.html" %}
+{% endwith %}
+
+{% if cheese.checks %}
+<details class="card disclosure">
+  <summary>What you wrote down</summary>
+  <ul class="plain kvas-log">
+    {% for one in cheese.checks | reverse %}
+    <li>
+      <span><strong>{{ one.at | local_dt("%a %H:%M") }}</strong>
+        {%- if one.look %} · {{ looks[one.look] }}{% endif %}
+        {%- if one.taste %} · {{ words.TASTES[one.taste] }}{% endif %}
+        {%- if one.ph is not none %} · pH {{ one.ph | num }}{% endif %}
+        {%- if one.temp_c is not none %} · {{ one.temp_c | temp(temp_unit) }}{% endif %}
+        {%- if one.spoiled %} · spoiled{% endif %}</span>
+      <form method="post" action="/cheese/{{ cheese.id }}/checks/{{ one.id }}/undo">
+        <button class="btn btn-small btn-secondary" type="submit">Undo</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+
+{% if cheese.status.is_finished or now_view.is_done %}
+<h2 class="section-title">Result</h2>
+<section class="card result">
+  {% if cheese.rating %}<p class="result-rating">{% with bake = {"result": cheese} %}{% include "partials/stars.html" %}{% endwith %}</p>{% endif %}
+  {% if cheese.taste or cheese.texture %}
+  <dl class="stats stats-wide">
+    {% if cheese.taste %}<div><dt>{{ icon("taste") }}Taste</dt><dd>{{ cheese.taste }}</dd></div>{% endif %}
+    {% if cheese.texture %}<div><dt>{{ icon("crumb") }}Texture</dt><dd>{{ cheese.texture }}</dd></div>{% endif %}
+  </dl>
+  {% endif %}
+  {% if cheese.next_time %}<p class="next-time"><strong>Next time:</strong> {{ cheese.next_time }}</p>{% endif %}
+  {% set written = cheese.rating or cheese.taste or cheese.texture or cheese.next_time %}
+  <div class="row-actions">
+    <a class="btn{% if written %} btn-secondary{% else %} btn-big{% endif %}" href="/cheese/{{ cheese.id }}/result">{{ "Edit the result" if written else "Record the result" }}</a>
+    {% if cheese.status.is_finished %}<a class="btn" href="/cheese/new?again={{ cheese.id }}">Make it again</a>{% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% include "bakes/parts/manage.html" %}
+</div>
+
+{% include "bakes/parts/sheet.html" %}
+</div>
+{% with assistant_cheese_id = cheese.id %}{% include "partials/assistant/mount.html" %}{% endwith %}
+{% endblock %}

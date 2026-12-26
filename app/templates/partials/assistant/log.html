@@ -5,7 +5,7 @@
      {% if busy %}hx-get="/assistant/chat/{{ chat.id }}/log" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   {% if not chat_messages %}
   <p class="muted small assistant-empty">
-    {% if chat.brew_id %}Ask how it is doing or what to do next. It reads this brew; the buttons on the page write to it.{% else %}
+    {% if chat.brew_id or chat.cheese_id %}Ask how it is doing or what to do next. It reads this {{ "brew" if chat.brew_id else "batch" }}; the buttons on the page write to it.{% else %}
     Ask about a jar or a bake, or what to do next. Tell it what you just did (“fed Old Rye 50/50/50”) and it writes it down.{% endif %}
   </p>
   {% endif %}

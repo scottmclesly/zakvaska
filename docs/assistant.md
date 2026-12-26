@@ -66,6 +66,7 @@ one that was already open does not see the tools.
 | `list_jars`, `get_jar` | reads | Jars, their last feeds and readiness |
 | `list_bakes`, `get_bake` | reads | Bakes and their steps |
 | `get_brew` | reads | A brew of kvas: amounts, steps, checks and how it is doing |
+| `get_cheese` | reads | A cheese or a kefir: milk, steps, checks, curd and yield, salt |
 | `list_recipes`, `get_recipe` | reads | Recipes, scaled to a flour or dough weight |
 | `plan_timing` | reads | A bake's times, worked out and not saved |
 | `box_readings` | reads | The proofing box's temperatures and rise |

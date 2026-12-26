@@ -1,0 +1,96 @@
+{# The question on the left, the answer on the right, as for kvas. An hours
+   field left empty means the usual hours, which it shows in grey. #}
+{%- set is_kefir = mix.kind == "kefir" -%}
+{%- macro hours(name, label, own, usual) %}
+<label><span>{{ label }} <em>hours</em></span>
+  <input name="{{ name }}" id="cheese-{{ name }}" type="number" min="0.25" max="120" step="any" inputmode="decimal"
+         value="{{ own | num if own else '' }}" placeholder="{{ usual | round | int }}"></label>
+{%- endmacro %}
+{%- macro either(name, label, on, no, yes) %}
+<label><span>{{ label }}</span>
+  <select name="{{ name }}" id="cheese-{{ name }}">
+    <option value="0"{% if not on %} selected{% endif %}>{{ no }}</option>
+    <option value="1"{% if on %} selected{% endif %}>{{ yes }}</option>
+  </select></label>
+{%- endmacro %}
+<div class="split split--form plan-page" id="cheese-planner">
+<form class="card form" id="plan-form" method="get" action="/cheese/new"
+      hx-get="/cheese/new/form" hx-target="#cheese-planner" hx-swap="outerHTML" hx-trigger="change delay:300ms">
+  <input type="hidden" name="was_kind" value="{{ mix.kind }}">
+  <input type="hidden" name="was_culture" value="{{ mix.culture }}">
+  <input type="hidden" name="was_pressed" value="{{ 1 if mix.pressed else 0 }}">
+  <input type="hidden" name="was_mode" value="{{ mode }}">
+  {% if notes %}
+  <div class="errors" role="alert"><ul>{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  <div class="field-row">
+    <label><span>Make</span>
+      <select name="kind" id="cheese-kind">
+        {% for one in words.KINDS.values() %}
+        <option value="{{ one.key }}"{% if one.key == mix.kind %} selected{% endif %}>{{ one.label }}</option>
+        {% endfor %}
+      </select></label>
+    <label><span>Milk</span>
+      <input name="litres" id="cheese-litres" value="{{ mix.litres | volume(weight_unit) }}" title="4 l, 5 gal, 3 qt or 4 kg"></label>
+    <label><span>One vessel holds</span>
+      <input name="vessel_l" id="cheese-vessel" value="{{ mix.vessel_l | volume(weight_unit) }}" placeholder="any size"></label>
+  </div>
+
+  <div class="field-row">
+    <label><span>Started with</span>
+      <select name="culture" id="cheese-culture">
+        {% for one in cultures.values() %}
+        <option value="{{ one.key }}"{% if one.key == mix.culture %} selected{% endif %}>{{ one.label }}</option>
+        {% endfor %}
+      </select></label>
+    <label><span>Of it <em>g per litre</em></span>
+      <input name="culture_per_l" id="cheese-dose" type="number" min="1" max="1000" step="any" value="{{ mix.culture_per_l | num }}"></label>
+  </div>
+
+  <div class="field-row">
+    <label><span>Kept at <em>°{{ temp_unit }}</em></span>
+      <input name="temp" id="cheese-temp" type="number" step="1" value="{{ temp_display }}"></label>
+    {{ hours("set_h", "Ferments for" if is_kefir else "Sets for", mix.set_h, usual_set_h) }}
+  </div>
+  {% if box %}
+  <label class="checkbox"><input type="checkbox" name="in_box" id="cheese-box" value="1"{% if mix.in_box %} checked{% endif %}>
+    <span>In the proofing box</span></label>
+  {% endif %}
+
+  {% if not is_kefir %}
+  <div class="field-row">
+    {{ either("warm", "The curd is", mix.warm_c, "not warmed", "warmed") }}
+    {% if mix.warm_c %}
+    <label><span>Warmed to <em>°{{ temp_unit }}</em></span>
+      <input name="warm_c" id="cheese-warm-c" type="number" step="1" value="{{ warm_display }}"></label>
+    {% endif %}
+    {{ hours("drain_h", "Drains for", mix.drain_h, words.DRAIN_H) }}
+  </div>
+  <div class="field-row">
+    {{ either("pressed", "It is", mix.pressed, "left loose", "pressed") }}
+    {% if mix.pressed %}{{ hours("press_h", "In the press", mix.press_h, words.PRESS_H) }}{% endif %}
+  </div>
+  <div class="field-row">
+    <label><span>Salt <em>% of the curd</em></span>
+      <input name="salt_pct" id="cheese-salt" type="number" min="0" max="{{ words.SALT_MOST | num }}" step="any" value="{{ mix.salt_pct | num }}"></label>
+    <label><span>Herbs, garlic</span>
+      <input name="flavour" id="cheese-flavour" maxlength="120" value="{{ mix.flavour or '' }}" placeholder="none"></label>
+  </div>
+  {% if mix.salt_pct > words.SALT_LOTS %}
+  <p class="clash-note">That is very salty: {{ words.SALT_LOOSE | num }} to 2% is usual.</p>
+  {% endif %}
+  {% endif %}
+
+  <div class="field-row">
+    <label><span>Work it out</span>
+      <select name="mode" id="cheese-mode">
+        <option value="start"{% if mode == "start" %} selected{% endif %}>from when I start</option>
+        <option value="ready"{% if mode == "ready" %} selected{% endif %}>back from when I want it</option>
+      </select></label>
+    <label><span>{{ "Ready by" if mode == "ready" else "Start at" }}</span>
+      {% include "partials/batch/at_field.html" %}</label>
+  </div>
+  <noscript><div class="row-actions"><button class="btn" type="submit">Work it out</button></div></noscript>
+</form>
+{% include "partials/batch/plan_answer.html" %}
+</div>

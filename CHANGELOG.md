@@ -7,6 +7,20 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.33.0] - 2026-12-26
+
+### Added
+- **Cheese and kefir.** A section of their own beside Kvas, in cream. Say how
+  much milk ("5 gal" is fine), what it is started with and how warm it stands,
+  and the plan is laid on your day, forward from now or back from when you want
+  it. Warming the curd, pressing, salt and herbs are there if you choose them.
+- **A batch says how it is doing.** The hours and the temperature first, then
+  what you see, taste or measure: a look or a pH moves the plan and its alerts.
+- **The salt is worked out from the curd.** Weigh what came out of the cloth
+  and it says how many grams, with the yield, the whey and how long it keeps.
+- Its steps are on the kitchen clock and among the alerts, milk and salt come
+  out of your supplies, and the assistant can read a batch.
+
 ## [1.32.1] - 2026-12-26
 
 ### Fixed

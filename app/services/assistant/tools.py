@@ -41,10 +41,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.data import cheese as cheese_words
 from app.models.alert import Alert
 from app.models.bake import Bake, BakeStageLog
 from app.models.base import utcnow
 from app.models.brew import Brew
+from app.models.cheese import Cheese
 from app.models.enums import (
     BakeMethod,
     BakeStatus,
@@ -62,6 +64,7 @@ from app.services import alerts as alert_service
 from app.services import bakeplan
 from app.services import bakes as bake_service
 from app.services import box as box_service
+from app.services import cheese as cheese_service
 from app.services import derived, followalong, kvas, measures, scaling, settings_store
 from app.services import hints as hint_service
 from app.services import jars as jar_service
@@ -1100,7 +1103,7 @@ def hints_for_step(ctx: ViewContext, args: dict) -> dict:
     "What is happening now",
     "Start here. The time in the kitchen and the units the baker reads, every "
     "bake under way or planned with the step it is on and what comes next, "
-    "the kvas brews and how they are doing, the alerts showing now, and each "
+    "the kvas brews, cheeses and kefirs and how they are doing, the alerts showing now, and each "
     "jar's state and next feed.",
 )
 def whats_happening(ctx: ViewContext, args: dict) -> dict:
@@ -1115,6 +1118,7 @@ def whats_happening(ctx: ViewContext, args: dict) -> dict:
             for bake in followalong.live_bakes(ctx.session)
         ],
         "brews": [_brew_brief(ctx, brew) for brew in kvas.live_brews(ctx.session)],
+        "cheeses": [_cheese_brief(ctx, one) for one in cheese_service.live_cheeses(ctx.session)],
         "alerts": [_alert(ctx, one) for one in alert_service.showing(ctx.session, ctx.now)],
         "jars": [_jar_brief(ctx, card) for card in jar_service.dashboard(ctx.session, ctx.now)],
     }
@@ -1155,17 +1159,7 @@ def get_brew(ctx: ViewContext, args: dict) -> dict:
             }
             for line in kvas.lines(brew)
         ],
-        "steps": [
-            {
-                "name": step.name,
-                "planned_start": _when(ctx, step.planned_start),
-                "planned_minutes": step.planned_min,
-                "started": _when(ctx, step.actual_start),
-                "finished": _when(ctx, step.actual_end),
-                "notes": step.notes,
-            }
-            for step in brew.stage_logs
-        ],
+        "steps": _batch_steps(ctx, brew),
         "checks": [
             {
                 "at": _when(ctx, one.at),
@@ -1201,6 +1195,90 @@ def _brew_brief(ctx: ViewContext, brew: Brew) -> dict:
     }
 
 
+def _batch_steps(ctx: ViewContext, batch) -> list[dict]:
+    return [
+        {
+            "name": step.name,
+            "planned_start": _when(ctx, step.planned_start),
+            "planned_minutes": step.planned_min,
+            "started": _when(ctx, step.actual_start),
+            "finished": _when(ctx, step.actual_end),
+            "notes": step.notes,
+        }
+        for step in batch.stage_logs
+    ]
+
+
+@tool(
+    "get_cheese",
+    "Read one cheese or kefir",
+    "One batch of fresh cheese or kefir in full: the milk and culture, how it "
+    "is doing, every step with its planned time and what really happened, "
+    "what was seen, tasted and measured, the drained curd, its yield and the "
+    "salt for it, how long it keeps, and the result.",
+    params={"cheese_id": {"type": "integer", "description": "From whats_happening."}},
+    required=("cheese_id",),
+)
+def get_cheese(ctx: ViewContext, args: dict) -> dict:
+    cheese = cheese_service.get_cheese(ctx.session, _int(args, "cheese_id"))
+    if cheese is None:
+        raise ToolError("There is no such cheese.")
+    made = cheese_service.yield_of(cheese)
+    return {
+        **_cheese_brief(ctx, cheese),
+        "status": cheese.status.value,
+        "started_with": cheese.culture_label,
+        "kept_at": _temp(ctx, cheese.temp_c),
+        "curd_warmed_to": _temp(ctx, cheese.warm_c),
+        "pressed": cheese.pressed,
+        "herbs_and_garlic": cheese.flavour,
+        "ingredients": [
+            {
+                "name": line.name,
+                "note": line.note or None,
+                "amount": measures.volume_text(line.litres, ctx.weight_unit) if line.litres
+                else _weight(ctx, line.grams, line.name, line.role) if line.grams else "once the curd is weighed",
+            }
+            for line in cheese_service.lines(cheese)
+        ],
+        "drained_curd_g": round(made.curd_g) if made else None,
+        "yield_percent_of_milk": round(made.percent, 1) if made else None,
+        "whey": measures.volume_text(cheese.whey_l, ctx.weight_unit) or None,
+        "keeps_until": _when(ctx, cheese_service.keeps_until(cheese)),
+        "steps": _batch_steps(ctx, cheese),
+        "checks": [
+            {
+                "at": _when(ctx, one.at),
+                "look": cheese_words.LOOKS[cheese.kind][one.look] if one.look else None,
+                "taste": cheese_words.TASTES[one.taste] if one.taste else None,
+                "ph": one.ph,
+                "temperature": _temp(ctx, one.temp_c),
+                "spoiled": one.spoiled,
+            }
+            for one in cheese.checks
+        ],
+        "result": {
+            "rating": cheese.rating, "taste": cheese.taste, "texture": cheese.texture,
+            "next_time": cheese.next_time,
+        } if cheese.rating or cheese.taste or cheese.texture or cheese.next_time else None,
+    }
+
+
+def _cheese_brief(ctx: ViewContext, cheese: Cheese) -> dict:
+    state = cheese_service.state_of(ctx.session, cheese, now=ctx.now)
+    view = followalong.now_view(cheese, now=ctx.now)
+    return {
+        "cheese_id": cheese.id,
+        "making": cheese.kind,
+        "milk": measures.volume_text(cheese.litres, ctx.weight_unit),
+        "state": state.label,
+        "advice": state.todo or None,
+        "on_now": view.running.name if view.running else None,
+        "ready_at": _when(ctx, state.ready_at),
+        "next": view.next_up.name if view.next_up else None,
+    }
+
+
 def _alert(ctx: ViewContext, alert: Alert) -> dict:
     return {
         "alert_id": alert.id,
@@ -1211,6 +1289,7 @@ def _alert(ctx: ViewContext, alert: Alert) -> dict:
         "bake_id": alert.stage_log.bake_id if alert.stage_log else None,
         "step_id": alert.stage_log_id,
         "brew_id": alert.brew_step.brew_id if alert.brew_step else None,
+        "cheese_id": alert.cheese_step.cheese_id if alert.cheese_step else None,
     }
 
 

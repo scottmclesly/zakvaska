@@ -12,8 +12,9 @@
 {%- set back_to = back | default(request.url.path) -%}
 {%- set low = alerts | selectattr("is_about_a_supply") | list -%}
 {%- set rung = alerts | selectattr("is_about_a_timer") | list -%}
-{%- set feeds = alerts | rejectattr("is_about_a_bake") | rejectattr("is_about_a_supply") | rejectattr("is_about_a_timer") | rejectattr("is_about_a_brew") | list -%}
+{%- set feeds = alerts | rejectattr("is_about_a_bake") | rejectattr("is_about_a_supply") | rejectattr("is_about_a_timer") | rejectattr("is_about_a_brew") | rejectattr("is_about_a_cheese") | list -%}
 {%- set brews = alerts | selectattr("is_about_a_brew") | list -%}
+{%- set cheeses = alerts | selectattr("is_about_a_cheese") | list -%}
 {%- set steps = alerts | selectattr("is_about_a_bake") | list -%}
 {%- set preheats = steps | selectattr("kind.is_preheat") | list -%}
 <aside class="alert-banner" role="alert" aria-label="Alerts">
@@ -24,7 +25,9 @@
       timer{{ "" if rung | length == 1 else "s" }} done
       {%- elif brews | length == alerts | length %}
       kvas step{{ "" if brews | length == 1 else "s" }} due
-      {%- elif rung or brews %}
+      {%- elif cheeses | length == alerts | length %}
+      cheese step{{ "" if cheeses | length == 1 else "s" }} due
+      {%- elif rung or brews or cheeses %}
       things need you
       {%- elif low and not steps and not feeds %}
       suppl{{ "y" if low | length == 1 else "ies" }} running low
@@ -58,6 +61,8 @@
             {{ alert.stage_log.bake.label }} ·
             {%- elif alert.is_about_a_brew %}
             Kvas ·
+            {%- elif alert.is_about_a_cheese and alert.cheese_step %}
+            {{ alert.cheese_step.cheese.kind_label }} ·
             {%- endif %}
             {{ alert.due_at | until(now) }}
           </span>
@@ -68,6 +73,8 @@
           <a class="btn btn-small" href="{{ alert.url }}">Open the bake</a>
           {% elif alert.is_about_a_brew %}
           <a class="btn btn-small" href="{{ alert.url }}">Open the brew</a>
+          {% elif alert.is_about_a_cheese %}
+          <a class="btn btn-small" href="{{ alert.url }}">Open it</a>
           {% elif alert.is_about_a_supply %}
           <a class="btn btn-small" href="{{ alert.url }}#purchase">Bought more</a>
           {% elif alert.is_about_a_timer %}

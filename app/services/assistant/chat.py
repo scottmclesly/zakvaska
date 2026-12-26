@@ -44,6 +44,7 @@ from app.models.assistant_chat import (
 )
 from app.models.bake import Bake
 from app.models.brew import Brew
+from app.models.cheese import Cheese
 from app.models.base import utcnow
 from app.models.jar import Jar
 from app.services import settings_store
@@ -226,28 +227,33 @@ def usage_for(session: Session, month: str) -> dict[str, list[int]]:
 
 
 def current(
-    session: Session, bake_id: int | None, brew_id: int | None = None
+    session: Session, bake_id: int | None, brew_id: int | None = None, cheese_id: int | None = None
 ) -> AssistantChat | None:
     query = select(AssistantChat).where(AssistantChat.archived.is_(False))
     query = query.where(
         AssistantChat.bake_id.is_not_distinct_from(bake_id),
         AssistantChat.brew_id.is_not_distinct_from(brew_id),
+        AssistantChat.cheese_id.is_not_distinct_from(cheese_id),
     )
     return session.scalar(query.order_by(AssistantChat.id.desc()).limit(1))
 
 
 def open_chat(
-    session: Session, bake_id: int | None, brew_id: int | None = None
+    session: Session, bake_id: int | None, brew_id: int | None = None, cheese_id: int | None = None
 ) -> AssistantChat:
-    """The conversation for this bake or brew (or the general one), made if
-    need be."""
+    """The conversation for this bake, brew or cheese (or the general one),
+    made if need be."""
     if bake_id is not None and session.get(Bake, bake_id) is None:
         bake_id = None
     if brew_id is not None and (bake_id is not None or session.get(Brew, brew_id) is None):
         brew_id = None
-    found = current(session, bake_id, brew_id)
+    if cheese_id is not None and (
+        bake_id is not None or brew_id is not None or session.get(Cheese, cheese_id) is None
+    ):
+        cheese_id = None
+    found = current(session, bake_id, brew_id, cheese_id)
     if found is None:
-        found = AssistantChat(bake_id=bake_id, brew_id=brew_id, updated_at=utcnow())
+        found = AssistantChat(bake_id=bake_id, brew_id=brew_id, cheese_id=cheese_id, updated_at=utcnow())
         session.add(found)
         session.flush()
     return found
@@ -257,7 +263,7 @@ def new_chat(session: Session, chat: AssistantChat) -> AssistantChat:
     """Put this conversation away (never deleted) and start a fresh one."""
     chat.archived = True
     session.flush()
-    return open_chat(session, chat.bake_id, chat.brew_id)
+    return open_chat(session, chat.bake_id, chat.brew_id, chat.cheese_id)
 
 
 def is_busy(chat: AssistantChat, now: datetime) -> bool:
@@ -329,6 +335,9 @@ usually wants a day). get_bake says which dough it is.
 - Kvas is a drink fermented from rye, not a loaf: get_brew says how a brew is \
 doing. You can read a brew but not write to it, so when the baker did or \
 tasted something, tell them which button on the brew's page to press.
+- Cheese here is fresh cheese set by souring, with no rennet, and kefir: \
+get_cheese says how a batch is doing. It is read only too. Salt is worked \
+out from the drained curd's weight, never from the milk.
 - Short answers: the baker may be reading with flour on their hands. Plain \
 words, no tables.
 """
@@ -349,6 +358,11 @@ def system_prompt(session: Session, chat: AssistantChat) -> str:
         text += (
             f"\nThis conversation is about kvas brew {chat.brew_id}. Start from "
             f"get_brew with brew_id {chat.brew_id} when you need its state.\n"
+        )
+    if chat.cheese_id is not None:
+        text += (
+            f"\nThis conversation is about cheese or kefir batch {chat.cheese_id}. Start from "
+            f"get_cheese with cheese_id {chat.cheese_id} when you need its state.\n"
         )
     return text
 
@@ -677,6 +691,9 @@ def about_label(session: Session, chat: AssistantChat) -> str | None:
     if chat.brew_id is not None:
         brew = session.get(Brew, chat.brew_id)
         return brew.label if brew is not None else None
+    if chat.cheese_id is not None:
+        cheese = session.get(Cheese, chat.cheese_id)
+        return cheese.label if cheese is not None else None
     if chat.bake_id is None:
         return None
     bake = session.get(Bake, chat.bake_id)

@@ -290,6 +290,36 @@
   }
 }
 
+/* Cheese is the light one: milk white and cream with a butter accent. Its
+   dark is still a dark, but a step up from the other sections'. */
+.is-cheese {
+  --paper: #fffcf3;
+  --card: #ffffff;
+  --line: #ece2c6;
+  --ink: #2b2512;
+  --ink-soft: #6b6144;
+  --accent: #7d5a00;
+}
+/* Milk, curd and whey, the same in either theme. */
+:root {
+  --milk: #fffdf6; --curd: #fff6dc; --curd-edge: #cdb67c; --whey: #ebdf9c; --butter: #e9bd45; --rind: #f0d27e;
+  --enamel: #f4f1e8; --enamel-edge: #a9b7c2;
+}
+
+@media (prefers-color-scheme: dark) {
+  .is-cheese {
+    --paper: #2a261b;
+    --card: #373226;
+    --line: #544c38;
+    --ink: #fbf5e3;
+    --ink-soft: #cdc1a0;
+    --accent: #f0cd72;
+    --accent-ink: #2a2107;
+    --danger: #ff9d92;
+    --danger-bg: #45281f;
+  }
+}
+
 /* === 2. Base ============================================================ */
 
 * { box-sizing: border-box; }
@@ -417,7 +447,7 @@ h2:not(.section-title),
 .nav-settings,
 .nav-settings.is-here { font-size: var(--text-md); padding: 0 var(--s-3); }
 
-/* Wider than a phone, the four sections stand in the centre of the header,
+/* Wider than a phone, the five sections stand in the centre of the header,
    the name at one end and Settings at the other, always in the same order,
    and the one you are in is the large one. The outer two tracks share what
    is left equally, which is what keeps the group in the middle.
@@ -428,18 +458,18 @@ h2:not(.section-title),
   .topbar {
     --settings-w: 7.25rem;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) repeat(4, auto) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) repeat(5, auto) minmax(0, 1fr);
     column-gap: var(--s-2);
   }
   .brand { grid-column: 1; grid-row: 1; justify-self: start; }
   .sectionnav > .navlink { grid-row: 1; }
   .nav-settings {
-    grid-column: 6;
+    grid-column: 7;
     justify-self: end;
     justify-content: flex-end;
   }
   .topnav {
-    grid-column: 6;
+    grid-column: 7;
     grid-row: 1;
     justify-self: end;
     margin: 0 var(--settings-w) 0 0;
@@ -464,10 +494,14 @@ h2:not(.section-title),
   .nav-settings { transition: gap 160ms, color 120ms, border-color 120ms, background-color 120ms; }
   .nav-settings > span { transition: max-width 200ms, opacity 160ms; }
 }
-/* A narrow window has room for the four names, not their glyphs too. */
-@media (min-width: 640px) and (max-width: 899px) {
+/* A narrow window has room for the five names, not their glyphs too. */
+@media (min-width: 640px) and (max-width: 979px) {
   .sectionnav > .navlink:not(.nav-settings) { padding: 0 var(--s-2); }
   .sectionnav > .navlink:not(.nav-settings) .nav-icon { display: none; }
+}
+/* Narrower still, the jar stands for the notebook's name. */
+@media (min-width: 640px) and (max-width: 759px) {
+  .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 /* Where there is not room for a page's actions beside all that, they take
    a line of their own under it. */
@@ -741,6 +775,8 @@ code {
 .clock-mark > :not(title) { fill: var(--mark); stroke: var(--tape); stroke-width: 1.4; }
 .is-bake { --mark: var(--stage-bake); }
 .is-brew { --mark: var(--kvas); }
+.clock-mark.is-cheese, .clock-line.is-cheese { --mark: var(--butter); }
+.clock-mark.is-cheese > :not(title) { stroke: var(--tape-ink); }
 .is-timer { --mark: var(--series-2); }
 .is-feed { --mark: var(--cap, var(--stage-bake)); }
 .clock-hand { stroke: var(--tape-ink); stroke-linecap: round; }
@@ -756,6 +792,7 @@ code {
 .clock-line form { display: contents; }
 .clock-key { grid-area: 1 / 1; width: 10px; height: 10px; border-radius: 2px; background: var(--mark); }
 .clock-line.is-brew .clock-key { border-radius: 0 50% 50% 50%; transform: rotate(45deg); }
+.clock-line.is-cheese .clock-key { border-radius: 0 60% 0 0; }
 .clock-line.is-timer .clock-key { transform: rotate(45deg) scale(0.85); border-radius: 1px; }
 .clock-line-what { grid-area: 1 / 2; display: flex; flex-direction: column; min-width: 0; line-height: var(--leading-tight); overflow-wrap: anywhere; }
 .clock-line-what a { color: inherit; text-decoration: none; }
@@ -1977,6 +2014,7 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
 .bake-wall > .bake-row[data-family="rye"] { --tint: var(--loaf-rye); }
 .bake-wall > .bake-row[data-family="wheat"] { --tint: var(--loaf-wheat); }
 .bake-wall > .bake-row[data-family="enriched"] { --tint: var(--loaf-enriched); }
+.bake-wall > .bake-row[data-family="cheese"] { --tint: var(--butter); }
 .bake-wall > .bake-row[data-family="other"] { --tint: var(--role-other); }
 .bake-wall > .bake-row:hover,
 .bake-wall > .bake-row:focus-within {
@@ -5254,3 +5292,25 @@ form[data-sending] .btn:disabled { cursor: progress; }
 .kvas-fresh { padding: var(--s-3) var(--card-pad); border-top: 1px solid var(--line); }
 .kvas-fresh > summary { cursor: pointer; font-weight: 600; }
 .kvas-fresh .form { margin-top: var(--s-3); }
+
+/* --- Cheese -------------------------------------------------------------- */
+/* Everything else on its pages is the kvas pages' own. */
+.cheese-art, .cheese-art.state-active { --contents: var(--milk); --bubble: var(--curd-edge); }
+.cheese-art.is-off { --contents: var(--starter-dormant); }
+.cheese-line { fill: none; stroke: var(--curd-edge); stroke-width: 1.5; stroke-linejoin: round; }
+.cheese-pot { fill: var(--enamel); stroke: var(--enamel-edge); stroke-width: 1.5; }
+.cheese-rim { fill: var(--enamel); stroke: var(--enamel-edge); stroke-width: 2; }
+.cheese-milk { fill: var(--milk); }
+.cheese-whey { fill: var(--whey); }
+.cheese-curds > * { fill: var(--curd); stroke: var(--curd-edge); stroke-width: 0.9; }
+.cheese-cut, .cheese-fold { fill: none; stroke: var(--curd-edge); stroke-width: 1; }
+.cheese-wood { fill: none; stroke: var(--wood); stroke-linecap: round; }
+.cheese-screw { fill: none; stroke: var(--machine-button); stroke-width: 3.5; stroke-linecap: round; }
+.cheese-plate { fill: var(--machine-button); }
+.cheese-drop { fill: var(--whey); stroke: var(--curd-edge); stroke-width: 0.6; }
+.cheese-cap { fill: var(--butter); }
+.cheese-body { fill: var(--curd); stroke: var(--curd-edge); stroke-width: 1.2; }
+.cheese-rind { fill: var(--rind); }
+.cheese-inside { fill: var(--milk); }
+.cheese-herb { fill: none; stroke: var(--ok); stroke-width: 1.8; stroke-linecap: round; }
+.cheese-curd { padding: var(--s-3) var(--card-pad); border-top: 1px solid var(--line); }

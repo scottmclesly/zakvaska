@@ -3,7 +3,7 @@
    the ratios, the litres and the times. #}
 {%- set style, culture = words.STYLES[mix.style], words.CULTURES[mix.culture] -%}
 <div class="split split--form plan-page" id="kvas-planner">
-<form class="card form" id="kvas-form" method="get" action="/kvas/new"
+<form class="card form" id="plan-form" method="get" action="/kvas/new"
       hx-get="/kvas/new/form" hx-target="#kvas-planner" hx-swap="outerHTML" hx-trigger="change delay:300ms">
   <input type="hidden" name="was_style" value="{{ mix.style }}">
   <input type="hidden" name="was_culture" value="{{ mix.culture }}">
@@ -95,24 +95,10 @@
         <option value="ready"{% if mode == "ready" %} selected{% endif %}>back from when I drink it</option>
       </select></label>
     <label><span>{{ "Ready by" if mode == "ready" else "Start at" }}</span>
-      {% include "kvas/at_field.html" %}</label>
+      {% include "partials/batch/at_field.html" %}</label>
   </div>
   <noscript><div class="row-actions"><button class="btn" type="submit">Work it out</button></div></noscript>
 </form>
 
-<div class="stack">
-  <section class="card scrubber">
-    <form hx-get="/kvas/new/steps" hx-target="#plan-result" hx-swap="outerHTML"
-          hx-include="#kvas-form" hx-trigger="input changed delay:200ms">
-      <label><span>Move the {{ "finish" if mode == "ready" else "start" }}</span>
-        <input type="range" name="offset" class="scrub" min="{{ slider_min }}" max="{{ slider_max }}" step="15"
-               value="{{ slider_value }}"></label>
-      <p class="muted small scrub-ends">
-        <span>{{ (now + timedelta_minutes(slider_min)) | local_dt("%a %H:%M") }}</span>
-        <span>{{ (now + timedelta_minutes(slider_max)) | local_dt("%a %H:%M") }}</span>
-      </p>
-    </form>
-  </section>
-  {% include "kvas/result_part.html" %}
-</div>
+{% include "partials/batch/plan_answer.html" %}
 </div>

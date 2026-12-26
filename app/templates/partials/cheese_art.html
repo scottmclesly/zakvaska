@@ -1,0 +1,95 @@
+{# A cheese or a kefir, drawn by where it has got to: milk in a pot under a
+   cloth, the set curd scored by a knife, curds in whey, the cloth hung over
+   a bowl, the press, a bowl of curds or a cut wheel; for kefir a jar, then a
+   bottle. Expects `state` (services/cheese.State) and `cheese`. Optionally
+   `art_class`. It moves only by the jars' own `life-*`. #}
+{%- set at = state.vessel -%}
+{%- set life = "hungry" if state.fizz else "resting" -%}
+{%- set in_glass = at in ("jar", "bottle") -%}
+{%- set shape = "M31 8 h10 v9 q0 6 6 11 q6 5 6 13 v47 q0 8 -7 8 h-20 q-7 0 -7 -8 v-47 q0 -8 6 -13 q6 -5 6 -11 z" if at == "bottle" else jar_body_path -%}
+{%- set pot = "M8 48 h56 v38 q0 10 -10 10 h-36 q-10 0 -10 -10 z" -%}
+<svg class="jar-art cheese-art {{ art_class or '' }} state-active life-{{ life }} is-{{ at }}{% if state.key == 'spoiled' %} is-off{% endif %}"
+     viewBox="0 0 72 103" style="--j: {{ (cheese.id or 0) % 5 }}" role="img" aria-label="{{ cheese.label }}: {{ state.label }}">
+  <ellipse class="jar-shadow" cx="36" cy="99" rx="{{ 18 if at == 'bottle' else 23 if at == 'jar' else 30 }}" ry="3"/>
+  {%- if in_glass %}
+  <defs><clipPath id="cheese-{{ cheese.id }}"><path d="{{ shape }}"/></clipPath></defs>
+  <path class="jar-glass" d="{{ shape }}"/>
+  <g clip-path="url(#cheese-{{ cheese.id }})">
+    <rect class="jar-contents" x="10" y="{{ 26 if at == 'bottle' else 34 }}" width="52" height="72"/>
+    {%- if at == "jar" and cheese.culture == "grains" %}
+    <g class="cheese-curds">
+      {%- for x, y, r in [(19, 37, 3.4), (25, 39, 4.2), (32, 37, 3.8), (39, 39, 4.4), (46, 37, 3.6), (52, 39, 3.6), (29, 44, 3), (43, 45, 3.2)] %}
+      <circle cx="{{ x }}" cy="{{ y }}" r="{{ r }}"/>
+      {%- endfor %}
+    </g>
+    {%- endif %}
+    <g class="jar-fizz">
+      {%- for x, y, r in [(30, 82, 1.7), (43, 74, 1.4), (35, 62, 1.9), (26, 68, 1.3), (47, 88, 1.6), (39, 90, 1.2)][:state.fizz * 3] %}
+      <circle class="jar-bubble" cx="{{ x }}" cy="{{ y }}" r="{{ r }}" style="--i: {{ loop.index0 }}"/>
+      {%- endfor %}
+    </g>
+  </g>
+  <path class="cheese-line" d="{{ shape }}"/>
+  {%- if at == "bottle" %}
+  <rect class="cheese-cap" x="29" y="2" width="14" height="8" rx="2"/>
+  {%- else %}
+  <path class="kvas-cloth" d="M21 14 q15 -10 30 0 l4 13 q-4 -3 -7 0 q-3 -3 -6 0 q-3 -3 -6 0 q-3 -3 -6 0 q-3 -3 -6 0 q-3 -3 -7 0 z"/>
+  <path class="kvas-string" d="M21.500 18 q14.500 4 29 0"/>
+  {%- endif %}
+
+  {%- elif at in ("milk", "set", "curd") %}
+  {#- An enamel pot, seen a little from above. -#}
+  <path class="cheese-pot" d="M4 60 q-3 0 -3 4 t3 4 h5 v-8 zM68 60 q3 0 3 4 t-3 4 h-5 v-8 z"/>
+  <path class="cheese-pot" d="{{ pot }}"/>
+  <ellipse class="cheese-rim" cx="36" cy="48" rx="28" ry="10"/>
+  <ellipse class="{{ 'cheese-whey' if at == 'curd' else 'cheese-milk' }}" cx="36" cy="49" rx="24.500" ry="7.500"/>
+  {%- if at == "curd" %}
+  <g class="cheese-curds">
+    {%- for x, y, turn in [(17, 47, 8), (25, 44, -10), (33, 48, 14), (41, 44, 4), (49, 47, -12), (24, 50, 20), (42, 50.500, -6)] %}
+    <rect x="{{ x }}" y="{{ y }}" width="6.500" height="4.500" rx="1.300" transform="rotate({{ turn }} {{ x + 3 }} {{ y + 2 }})"/>
+    {%- endfor %}
+  </g>
+  {%- elif at == "set" %}
+  <path class="cheese-cut" d="M15 46 l34 9 M22 43.200 l33 8.500 M32 42 l25 6 M22 54 l20 -12 M32 56 l20 -12 M43 56 l15 -8.500"/>
+  {%- else %}
+  <path class="kvas-cloth" d="M8 47 q28 -15 56 0 l3 12 q-5 -3 -8.500 0 q-4 -4 -9 0 q-4 -4 -9 0 q-4 -4 -9 0 q-4 -4 -9 0 q-4 -4 -9 0 q-4 -3 -8.500 0 z"/>
+  {%- endif %}
+
+  {%- elif at == "drain" %}
+  <path class="cheese-wood" d="M6 8 h60" stroke-width="5"/>
+  <path class="kvas-string" d="M36 9 v14"/>
+  <path class="kvas-cloth" d="M31 17 q5 4 10 0 l-2 8 q17 12 14 27 q-3 13 -17 13 q-14 0 -17 -13 q-3 -15 14 -27 z"/>
+  <path class="cheese-fold" d="M35 27 q-9 12 -8 25 M37 27 q9 12 8 25 M36 27 v31"/>
+  <path class="cheese-drop" d="M36 69 q2.600 3.600 0 5 q-2.600 -1.400 0 -5 z"/>
+  <path class="cheese-pot" d="M10 80 h52 q-2 18 -18 18 h-16 q-16 0 -18 -18 z"/>
+  <ellipse class="cheese-whey" cx="36" cy="80" rx="25" ry="4"/>
+
+  {%- elif at == "press" %}
+  <path class="cheese-wood" d="M14 14 v78 M58 14 v78" stroke-width="4"/>
+  <path class="cheese-wood" d="M8 24 h56 M6 94 h60" stroke-width="7"/>
+  <path class="cheese-screw" d="M36 12 v42 M26 11 h20"/>
+  <rect class="cheese-plate" x="19" y="53" width="34" height="5" rx="1.500"/>
+  <rect class="cheese-body" x="20" y="59" width="32" height="26" rx="3"/>
+  <path class="cheese-fold" d="M20 66 h32 M20 73 h32 M20 80 h32"/>
+  <rect class="cheese-whey" x="17" y="86" width="38" height="4" rx="2"/>
+
+  {%- elif at == "wheel" %}
+  {#- A wheel with a wedge out of it. -#}
+  <path class="cheese-rind" d="M6 64 v18 A30 14 0 0 0 48 94.800 V76.800 L36 64 z"/>
+  <path class="cheese-inside" d="M36 64 H66 V82 H48 V76.800 z"/>
+  <path class="cheese-body" d="M36 64 L48 76.800 A30 14 0 1 1 66 64 z"/>
+  <path class="cheese-line" d="M6 64 v18 A30 14 0 0 0 48 94.800 V76.800 M66 64 V82 H48"/>
+
+  {%- else %}
+  {#- Loose curds, heaped in a bowl. -#}
+  <g class="cheese-curds">
+    {%- for x, y, r in [(36, 49, 6), (28, 54, 6.500), (44, 54, 6.500), (21, 61, 6), (36, 59, 7), (51, 61, 6), (15, 67, 5), (28, 66, 7), (44, 66, 7), (57, 67, 5)] %}
+    <circle cx="{{ x }}" cy="{{ y }}" r="{{ r }}"/>
+    {%- endfor %}
+  </g>
+  {%- if cheese.flavour %}
+  <path class="cheese-herb" d="M25 53 l3 -2 M41 50 l3 2 M33 60 l3 1 M48 60 l2 -3 M20 64 l3 1 M38 67 l3 -2"/>
+  {%- endif %}
+  <path class="cheese-pot" d="M6 69 h60 q-2 28 -22 28 h-16 q-20 0 -22 -28 z"/>
+  {%- endif %}
+</svg>

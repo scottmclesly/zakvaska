@@ -615,6 +615,26 @@ page that does the same thing. Things to hold to:
 - The darker brown is tokens on `.is-kvas` (set on `<body>` by the path), in
   both themes. Nothing else restyles a shared part.
 
+**Cheese and kefir** (`/cheese`, 1.33.0, Scott, 2026-12-26;
+`app/services/cheese.py`). Kvas's twin, for the fresh acid-set cheese Kate
+makes. Things to hold to:
+- **What the two share is in one place**: `services/ferment.py` (how far a
+  ferment is by the clock, the temperature and the readings; the bar; the
+  alerts), `routes/followed.py` (planner fields, the step routes, the page's
+  timeline), `models/steps.py` (`WrittenStep`) and `partials/batch/`. A third
+  thing of this kind starts from those and copies neither section.
+- **Salt follows the weighed curd** (`Cheese.curd_g`, `salt_pct`), never the
+  milk: until the curd is weighed there is no amount, and the page says so.
+- Only the steps chosen are written (`cheese.specs`). A kefir is a `Cheese`
+  with `kind` "kefir" and has no curd, salt or press.
+- A pH overrules a look and a look a taste (`cheese._word`); the newest check
+  that says anything overrules the hours, and `retime` moves the plan.
+- Every usual figure, with where it came from or that it is a guess, is in
+  `app/data/cheese.py`. Milk is read by `measures.parse_volume` ("5 gal").
+- The cream is tokens on `.is-cheese`, light in both themes: its dark is a
+  step lighter than the other sections'. The assistant reads (`get_cheese`)
+  and writes nothing.
+
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with
 foreign keys on that cascades through every feeding the jar owns. Add

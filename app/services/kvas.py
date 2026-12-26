@@ -25,17 +25,21 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.data import kvas as words
 from app.models.alert import Alert
-from app.models.box import BoxReading
 from app.models.brew import Brew, BrewCheck, BrewIngredientUse, BrewStep
 from app.models.enums import AlertKind, BakeStatus, BubbleLevel
-from app.services import followalong, scale, timing
+from app.services import ferment, followalong
 from app.services.bakeplan import BakePlan, StepSpec
+from app.services.ferment import RETIME_MIN, Dot, Progress, Zone
+from app.services.ferment import bar as _bar
+from app.services.ferment import clocked as _clocked
+from app.services.ferment import current as _current
+from app.services.ferment import dots as _dots
+from app.services.ferment import last_check as _last
+from app.services.ferment import place as _at
 
 FERMENT, FIZZ, CHILL, STEEP = "kvas_ferment", "kvas_fizz", "kvas_chill", "kvas_steep"
 DRYING, TOAST, POUR = "kvas_dry", "kvas_toast", "kvas_pour"
 MIN_L, MAX_L = 0.25, 50.0
-#: A change in the ferment smaller than this moves nothing.
-RETIME_MIN = 10
 
 
 # --- Ratios -----------------------------------------------------------------
@@ -118,8 +122,7 @@ def lines(mix: Mix | Brew) -> tuple[Line, ...]:
 
 def _rate(temp_c: float) -> float:
     """How fast it works against `REF_TEMP_C`."""
-    held = min(max(temp_c, timing.MIN_TEMP_C), timing.MAX_TEMP_C)
-    return 2 ** ((held - words.REF_TEMP_C) / timing.Q_STEP_C)
+    return ferment.rate(temp_c, words.REF_TEMP_C)
 
 
 def _needs_h(mix: Mix | Brew, key: str) -> float:
@@ -296,59 +299,13 @@ def set_malt(session: Session, brew: Brew, grams: float) -> None:
     write_uses(session, brew)
 
 
-def scale_reading(session: Session, now: datetime, *, least: float = 200) -> float | None:
-    """What was put on the kitchen scale in the last ten minutes, if it could
-    be a vessel of kvas."""
-    last = scale.latest_weight(session)
-    if last is None or last.grams is None or last.grams < least:
-        return None
-    return last.grams if now - last.received_at <= timedelta(minutes=10) else None
-
-
 # --- How far it has got -------------------------------------------------------
 
 
-def _current(brew: Brew) -> BrewStep | None:
-    """The step in hand: the one running, else the first not yet done."""
-    running = next((one for one in brew.stage_logs if one.is_running), None)
-    return running or next((one for one in brew.stage_logs if not one.is_done), None)
-
-
-def _temps(session: Session, brew: Brew, start: datetime, until: datetime) -> list[tuple[datetime, float]]:
-    """Its temperature from `start`, as (since when, °C). The box's own
-    readings when it stands in the box, else what the checks said."""
-    read = [(one.at, one.temp_c) for one in brew.checks if one.temp_c is not None]
-    if brew.in_box:
-        rows = session.execute(
-            select(BoxReading.taken_at, BoxReading.air_c)
-            .where(BoxReading.taken_at >= start, BoxReading.taken_at <= until,
-                   BoxReading.air_c.is_not(None))
-            .order_by(BoxReading.taken_at)
-        )
-        read = [(at, celsius) for at, celsius in rows] or read
-    before = [temp for at, temp in read if at <= start]
-    after = [(at, temp) for at, temp in read if start < at <= until]
-    return [(start, before[-1] if before else brew.temp_c), *after]
-
-
-@dataclass(frozen=True)
-class Progress:
-    """How much of the hours it needs have gone, and when they will have."""
-
-    share: float
-    ready_at: datetime
-    temp_c: float
-
-
 def _worked(session: Session, brew: Brew, step: BrewStep, now: datetime) -> Progress:
-    end = step.actual_end or now
-    temps = _temps(session, brew, step.actual_start, end)
-    done_h = 0.0
-    for (at, temp), (until, _) in zip(temps, [*temps[1:], (end, 0.0)], strict=True):
-        done_h += (until - at).total_seconds() / 3600 * _rate(temp)
-    needs, temp_c = _needs_h(brew, step.step_key), temps[-1][1]
-    left_h = (needs - done_h) / _rate(temp_c)
-    return Progress(done_h / needs, end + timedelta(hours=left_h), temp_c)
+    return ferment.worked(
+        session, brew, step, now, needs_h=_needs_h(brew, step.step_key), ref_c=words.REF_TEMP_C
+    )
 
 
 @dataclass(frozen=True)
@@ -389,15 +346,6 @@ def drying_of(brew: Brew, *, now: datetime) -> Drying | None:
     )
 
 
-def _last(brew: Brew, step: BrewStep, name: str) -> BrewCheck | None:
-    """The newest check of this step that says anything of `name`."""
-    return next(
-        (one for one in reversed(brew.checks)
-         if one.step_key == step.step_key and getattr(one, name) not in (None, False)),
-        None,
-    )
-
-
 def _ferment(session: Session, brew: Brew, step: BrewStep, now: datetime) -> tuple[Progress, str | None]:
     """How far the ferment is, and what the baker's own reading says of it:
     "ready", "over", "early", or None when only the clock is speaking.
@@ -416,18 +364,12 @@ def _ferment(session: Session, brew: Brew, step: BrewStep, now: datetime) -> tup
         word = "over"
     else:
         word = "ready" if check.ph <= words.PH_READY else "early"
-    if word == "early":
-        # Look again after another sixth of the ferment, two hours at least.
-        again_h = max(2.0, _needs_h(brew, FERMENT) / 6 / _rate(clock.temp_c))
-        ready_at = max(clock.ready_at, check.at + timedelta(hours=again_h))
-        if now >= ready_at:
-            return clock, None
-        share = min(clock.share, words.READY_FROM - 0.05)
-        return Progress(share, ready_at, clock.temp_c), word
-    if word == "ready":
-        share = min(max(clock.share, words.READY_FROM + 0.05), words.READY_TO - 0.05)
-        return Progress(share, min(clock.ready_at, check.at), clock.temp_c), word
-    return Progress(max(clock.share, words.READY_TO + 0.1), min(clock.ready_at, check.at), clock.temp_c), word
+    # Look again after another sixth of the ferment, two hours at least.
+    return ferment.judged(
+        clock, word, check.at, now,
+        again_h=max(2.0, _needs_h(brew, FERMENT) / 6 / _rate(clock.temp_c)),
+        ready_from=words.READY_FROM, ready_to=words.READY_TO,
+    )
 
 
 def retime(session: Session, brew: Brew, *, now: datetime) -> bool:
@@ -482,20 +424,6 @@ def sugar_of(brew: Brew) -> Sugar | None:
 
 
 @dataclass(frozen=True)
-class Zone:
-    label: str
-    tone: str  # "working", "ready" or "over"
-    start: float  # 0..1 across the bar
-    end: float
-
-
-@dataclass(frozen=True)
-class Dot:
-    x: float
-    check: BrewCheck
-
-
-@dataclass(frozen=True)
 class State:
     """How the brew is doing, in a word, a bar and the next thing to do."""
 
@@ -519,19 +447,6 @@ class State:
     drying: Drying | None = None
 
 
-def _bar(*parts: tuple[str, str, float]) -> tuple[Zone, ...]:
-    """Zones from (label, tone, where it ends), ends rising to the scale."""
-    scale_to, start, made = parts[-1][2], 0.0, []
-    for label, tone, end in parts:
-        made.append(Zone(label, tone, start / scale_to, end / scale_to))
-        start = end
-    return tuple(made)
-
-
-def _at(share: float, scale_to: float) -> float:
-    return min(max(share / scale_to, 0.0), 1.0)
-
-
 _FERMENT_BAR = _bar(
     ("Fermenting", "working", words.READY_FROM), ("Bottle it", "ready", words.READY_TO),
     ("Going sour", "over", words.SCALE_TO),
@@ -541,23 +456,6 @@ _DRY_BAR = _bar(("Drying", "working", 1.0), ("Crisp", "ready", 1.5))
 _TOAST_BAR = _bar(("Toasting", "working", 0.8), ("Dark brown", "ready", 1.2), ("Burning", "over", 1.6))
 _STEEP_BAR = _bar(("Steeping", "working", 0.9), ("Strain it", "ready", 1.5))
 _CHILL_BAR = _bar(("Chilling", "working", 1.0), ("Drink it", "ready", 1.5))
-
-
-def _clocked(step: BrewStep, now: datetime) -> float:
-    if step.actual_start is None or not step.planned_min:
-        return 0.0
-    return ((step.actual_end or now) - step.actual_start).total_seconds() / 60 / step.planned_min
-
-
-def _dots(brew, step, now, share, scale_to) -> tuple[Dot, ...]:
-    """Every look taken, where it fell between the start and `share`, which
-    is now: a taste that moved now has moved them with it."""
-    gone = (now - step.actual_start).total_seconds() or 1
-    return tuple(
-        Dot(_at((one.at - step.actual_start).total_seconds() / gone * share, scale_to), one)
-        for one in brew.checks
-        if one.step_key == step.step_key and one.at >= step.actual_start
-    )
 
 
 def state_of(session: Session, brew: Brew, *, now: datetime) -> State:
@@ -698,11 +596,7 @@ def _bottled(brew: Brew, now: datetime) -> State:
 
 
 def due_moments(step: BrewStep) -> tuple[datetime, ...]:
-    """A bake step's moments, and the end of the chill: it can be drunk."""
-    moments = followalong.stage_due_moments(step)
-    if step.step_key == CHILL and not step.is_done and step.planned_end is not None:
-        return (step.planned_end,)
-    return moments
+    return ferment.due_moments(step, last_key=CHILL)
 
 
 def headline(alert: Alert) -> str:
@@ -717,41 +611,11 @@ def headline(alert: Alert) -> str:
 
 
 def reconcile_alerts(session: Session, now: datetime, result) -> None:
-    """Make the alert table match what the live brews' steps want. As
-    `alerts._reconcile_moments` does for a bake, and as idempotent."""
-    grace = now - timedelta(hours=followalong.STAGE_GRACE_H)
-    for brew in live_brews(session):
-        # The box is read all night with nobody checking. Once the end has
-        # come it has been said, and only the baker moves it again.
-        current = _current(brew)
-        if brew.in_box and current is not None and current.planned_end and current.planned_end > now:
-            retime(session, brew, now=now)
-        for step in brew.stage_logs:
-            wanted = {moment for moment in due_moments(step) if moment >= grace}
-            known = {
-                alert.due_at: alert
-                for alert in session.scalars(select(Alert).where(Alert.brew_step_id == step.id))
-            }
-            for due, alert in known.items():
-                if alert.is_pending and due not in wanted:
-                    session.delete(alert)
-                    result.dropped += 1
-            for due in sorted(wanted):
-                alert = known.get(due)
-                if alert is None:
-                    alert = Alert(brew_step_id=step.id, kind=AlertKind.BREW_DUE, due_at=due)
-                    session.add(alert)
-                    session.flush()
-                    result.created.append(alert)
-                if alert.is_pending and now >= alert.effective_due_at:
-                    alert.fired_at = now
-                    result.fired.append(alert)
+    ferment.reconcile_alerts(
+        session, now, result, batches=live_brews(session), pointer="brew_step_id",
+        kind=AlertKind.BREW_DUE, moments=due_moments, retime=retime,
+    )
 
 
 def acknowledge_alerts(session: Session, steps: Sequence[BrewStep], now: datetime) -> None:
-    ids = [step.id for step in steps]
-    for alert in session.scalars(select(Alert).where(
-        Alert.brew_step_id.in_(ids), Alert.acknowledged_at.is_(None), Alert.fired_at.is_not(None)
-    )):
-        alert.acknowledged_at = now
-    session.flush()
+    ferment.acknowledge_alerts(session, steps, now, pointer="brew_step_id")

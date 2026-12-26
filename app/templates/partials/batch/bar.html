@@ -1,6 +1,7 @@
-{# Where a brew stands between too early and too late: the zones, a mark for
+{# Where a brew or a cheese stands between too early and too late: the zones, a mark for
    now, and a dot for every look taken, which says what it was on hover.
-   Expects `state`, `now`, `temp_unit`, `weight_unit`, `words`. #}
+   Expects `state`, `now`, `temp_unit`, `weight_unit`, `words`, and
+   `looks` where a look can be written down. #}
 {% if state.zones %}
 <div class="kvas-bar" role="img" aria-label="{{ state.label }}">
   {%- for zone in state.zones %}
@@ -12,6 +13,7 @@
   {%- set said = [one.at | local_dt("%a %H:%M")] %}
   {%- if one.taste %}{% set _ = said.append(words.TASTES[one.taste]) %}{% endif %}
   {%- if one.feel %}{% set _ = said.append(words.FEELS[one.feel] ~ " bottle") %}{% endif %}
+  {%- if one.look %}{% set _ = said.append(looks[one.look]) %}{% endif %}
   {%- if one.bubbles %}{% set _ = said.append("bubbles: " ~ one.bubbles.label | lower) %}{% endif %}
   {%- if one.ph is not none %}{% set _ = said.append("pH " ~ (one.ph | num)) %}{% endif %}
   {%- if one.temp_c is not none %}{% set _ = said.append(one.temp_c | temp(temp_unit)) %}{% endif %}

@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.data import cheese as cheese_words
 from app.data import kvas as kvas_words
 from app.data.hints import HINTS, Hint
 from app.services import settings_store
@@ -65,6 +66,15 @@ STEP_PLACES: dict[str, tuple[str, ...]] = {
     "kvas_strain": ("kvas_strain",),
     "kvas_ferment": ("kvas_ferment",),
     "kvas_bottle": ("kvas_bottle",),
+    # A cheese's and a kefir's (`app/data/cheese.py`).
+    "cheese_mix": ("cheese_mix",),
+    "cheese_set": ("cheese_set",),
+    "cheese_drain": ("cheese_drain",),
+    "cheese_salt": ("cheese_salt",),
+    "cheese_press": ("cheese_press",),
+    "cheese_chill": ("cheese_chill",),
+    "kefir_mix": ("cheese_mix",),
+    "kefir_chill": ("cheese_chill",),
 }
 
 #: Places only a name can lead to: a rye's sponge, its scald, its paste of a
@@ -142,7 +152,7 @@ PLACE_ICONS: dict[str, str] = {
 _KEY_ICONS: dict[str, str] = {
     "mix": "bowl", "load": "bowl", "knead": "fold", "program": "machine",
     "wait": "hourglass", "bag": "checklist",
-    **{key: said.icon for key, said in kvas_words.STEPS.items()},
+    **{key: said.icon for key, said in (kvas_words.STEPS | cheese_words.STEPS).items()},
 }
 _NAME_ICONS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(pattern, re.I), name)
