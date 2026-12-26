@@ -7,6 +7,18 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.28.0] - 2026-12-25
+
+### Changed
+- The box's page is redrawn: the photograph, dials for the air, the humidity
+  and the heater, a tile for each jar with its rise and curve, and the last
+  24 hours of all of them on one chart. When something is wrong it says so in
+  one line, with a button to where it is put right.
+- Everything that sets the box up is in Settings, under Proofing box: where
+  the jars are in the picture and which photos are left out, the heater, the
+  probes, and marking the rise.
+- Pressing anywhere on the kitchen clock sets a timer. Its button is gone.
+
 ## [1.27.3] - 2026-12-25
 
 ### Changed

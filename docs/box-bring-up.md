@@ -7,8 +7,9 @@ jars, and the heater has only switched a simulated plug. This is the order to
 do the hands-on part in, and what should be seen at each step. Each step
 stands on its own; stop after any of them and nothing is half-on.
 
-Pages: `/box` (the photograph, the probes, the heater; press the box on the
-Jars page), `/box/calibrate` (the ice bath; Settings, Proofing box), and each jar's own page (the chart).
+Pages: `/box` (how the box and its jars are; press the box on the Jars page),
+its settings under Settings, Proofing box (`/box/setup`, `/box/heater`,
+`/box/calibrate`, `/box/label`), and each jar's own page (the chart).
 
 ## 0. Before anything is plugged in
 
@@ -55,7 +56,7 @@ over USB, say so; the piece size and pace are guesses.
 
 ## 3. Mark the jars
 
-On `/box`, pick a jar and drag a box round the **inside** of it: bottom edge
+On `/box/setup`, pick a jar and drag a box round the **inside** of it: bottom edge
 on the jar's floor (above the thick glass base), top at the rim, sides just
 inside the walls. Save. A line appears where the starter's top was read; if
 it is not on the starter's top, the box is wrong or the reader is, and that
@@ -97,7 +98,7 @@ settle, or reads several degrees off in ice, is a bad joint or a bad probe.
    Give it a fixed address in the router. No cloud is needed; leave the
    plug's own authentication **off** (the client does not log in).
 2. **Plug a lamp into it, not the heater.**
-3. On `/box`, under Heater: type the plug's address, tick "Let Zakvaska
+3. On `/box/heater`: type the plug's address, tick "Let Zakvaska
    switch the heater", save. Within a minute the page says what the plug is
    doing and why.
 4. With the box's air under the target, the lamp should come on and stay on

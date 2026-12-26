@@ -108,3 +108,115 @@ def for_jar(session: Session, jar: Jar, now: datetime, tz: tzinfo) -> BoxChart |
         last_rise=rise[-1].rise_pct if rise else None,
         peak_rise=max(p.rise_pct for p in rise) if rise else None,
     )
+
+
+# --- the whole box --------------------------------------------------------------
+
+DAY = timedelta(hours=24)
+RISE_H, GAP, TEMP_H = 130, 22, 56
+
+
+@dataclass(frozen=True)
+class JarLine:
+    name: str
+    color: str | None
+    #: One polyline a feed: a feed starts the rise again.
+    runs: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DayChart:
+    """A day in the box: every jar's rise over one time axis, and under it
+    on the same axis the air. Two plots, because they are two scales."""
+
+    width: int
+    height: int
+    left: int
+    right: int
+    rise: tuple[float, float] | None    # top and bottom of each plot
+    temp: tuple[float, float] | None
+    jars: list[JarLine]
+    air: str
+    target_y: float | None
+    rise_ticks: list[tuple[float, str]]
+    temp_ticks: list[tuple[float, float]]
+    time_ticks: list[tuple[float, str]]
+
+    @property
+    def empty(self) -> bool:
+        return self.rise is None and self.temp is None
+
+
+def _steady(points: list[box.RisePoint]) -> list[tuple[datetime, float]]:
+    """Each point the middle one of the five round it, so one misread
+    photograph is not a spike."""
+    out = []
+    for i, point in enumerate(points):
+        near = sorted(p.rise_pct for p in points[max(0, i - 2): i + 3])
+        out.append((point.at, near[len(near) // 2]))
+    return out
+
+
+def for_box(session: Session, jars: list[Jar], now: datetime, tz: tzinfo, target_c: float | None) -> DayChart:
+    since = now - DAY
+    x0, x1 = LEFT, WIDTH - 12
+
+    def x(at: datetime) -> float:
+        return x0 + (x1 - x0) * (at - since) / DAY
+
+    runs: dict[int, list[list[tuple[datetime, float]]]] = {}
+    for jar in jars:
+        points = box.rise_series(session, jar, since)
+        feeds = sorted(session.scalars(
+            select(Feeding.fed_at).where(Feeding.jar_id == jar.id, Feeding.fed_at > since, Feeding.fed_at <= now)
+        ))
+        edges = [since - DAY, *feeds, now + DAY]
+        split = [[p for p in points if a <= p.at < b] for a, b in zip(edges, edges[1:], strict=False)]
+        runs[jar.id] = [_steady(part) for part in split if len(part) > 1]
+    values = [v for parts in runs.values() for part in parts for _, v in part]
+    air = box.temperature_series(session, None, since)
+
+    y, rise, temp = float(TOP), None, None
+    rise_ticks: list[tuple[float, str]] = []
+    temp_ticks: list[tuple[float, float]] = []
+    lines: list[JarLine] = []
+    if values:
+        rise = (y, y + RISE_H)
+        high = 50.0 * (int(max(values) // 50) + 1)
+        low = 25.0 * (min(values) // 25) if min(values) < -5 else 0.0  # a hair under is not a fall
+
+        def y_rise(v: float) -> float:
+            return rise[1] - RISE_H * (v - low) / (high - low)
+
+        step = 50.0 if high - low <= 200 else 100.0
+        rise_ticks = [(y_rise(step * i), f"{step * i:.0f}%") for i in range(int(high // step) + 1)]
+        lines = [
+            JarLine(jar.name, jar.cap_color, tuple(_line([(x(at), y_rise(v)) for at, v in part]) for part in runs[jar.id]))
+            for jar in jars if runs[jar.id]
+        ]
+        y = rise[1] + GAP
+    target_y = None
+    air_line = ""
+    if len(air) > 1:
+        temp = (y, y + TEMP_H)
+        seen = [p.celsius for p in air] + ([target_c] if target_c is not None else [])
+        low_t, high_t = min(seen) - 1, max(seen) + 1
+
+        def y_temp(v: float) -> float:
+            return temp[1] - TEMP_H * (v - low_t) / (high_t - low_t)
+
+        air_line = _line([(x(p.at), y_temp(p.celsius)) for p in air])
+        target_y = y_temp(target_c) if target_c is not None else None
+        temp_ticks = [(y_temp(v), v) for v in (min(seen), max(seen))] if max(seen) - min(seen) >= 1 else [(y_temp(seen[0]), seen[0])]
+        y = temp[1] + GAP
+
+    ticks = []
+    hour = (since.astimezone(tz) + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+    while hour <= now.astimezone(tz):
+        if hour.hour % 6 == 0:
+            ticks.append((x(hour), f"{hour:%H:%M}"))
+        hour += timedelta(hours=1)
+    return DayChart(
+        width=WIDTH, height=int(y - GAP + BOTTOM), left=x0, right=x1, rise=rise, temp=temp, jars=lines,
+        air=air_line, target_y=target_y, rise_ticks=rise_ticks, temp_ticks=temp_ticks, time_ticks=ticks,
+    )

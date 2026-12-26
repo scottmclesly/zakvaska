@@ -1,7 +1,7 @@
 """The proofing box's heater: its one form.
 
-The `/box` page shows `partials/heater_panel.html`, and that panel posts
-here. Whatever is typed, the answer is a redirect back to the box: a bad
+`/box/heater` (Settings, Proofing box) shows `partials/heater_panel.html`,
+and that panel posts here. Whatever is typed, the answer is a redirect back: a bad
 value is not saved, the one before it is kept, and the panel says what was
 wrong (the message is held in memory by `services/heater.py`).
 """
@@ -10,17 +10,26 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.services import heater, settings_store, shelly
 from app.services.units import format_temp, temp_to_celsius
+from app.templates_env import render
 
 router = APIRouter(prefix="/box")
 
 Ctx = Annotated[ViewContext, Depends(get_view_context)]
+
+
+@router.get("/heater", response_class=HTMLResponse)
+def heater_page(request: Request, ctx: Ctx) -> HTMLResponse:
+    return render(
+        request=request, ctx=ctx, name="box/heater.html",
+        context={"title": "The box's heater", "heater": heater.panel(ctx.session, ctx.now)},
+    )
 
 
 @router.post("/heater")
@@ -77,4 +86,4 @@ def save_heater(
     if not switch_on:
         # One OFF now, if we had it on, rather than at the next tick.
         heater.tick(session, ctx.now)
-    return RedirectResponse("/box", status_code=303)
+    return RedirectResponse("/box/heater", status_code=303)

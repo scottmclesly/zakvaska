@@ -6,8 +6,10 @@
 
    Expects `clock` (kitchen_clock.Clock) and `now`. Drawn in the shelf's pine
    with a cream face, the same in either theme, like the jars. #}
-{% from "partials/icons.html" import icon %}
 <section class="card kitchen-clock" aria-label="Kitchen clock">
+  {#- The whole card sets a timer. This lies over it, under the links and
+      the stop buttons, which stay their own. -#}
+  <button class="clock-open" type="button" popovertarget="timer-form" title="Set a timer" aria-label="Set a timer"></button>
   <svg class="clock-art" viewBox="0 0 120 120" role="img" aria-label="{{ now | local_time }}">
     <circle class="clock-shadow" cx="60" cy="63" r="56"/>
     <circle class="clock-rim" cx="60" cy="60" r="56"/>
@@ -82,7 +84,5 @@
     {% else %}
     <p class="clock-only">Nothing coming up</p>
     {% endif %}
-    <button class="btn btn-small btn-secondary clock-add" type="button"
-            popovertarget="timer-form">{{ icon("hourglass") }}Set a timer</button>
   </div>
 </section>

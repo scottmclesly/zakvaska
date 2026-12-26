@@ -1,134 +1,132 @@
 {% extends "base.html" %}
-{#- The proofing box: its newest photograph, where each jar is in it, what
-    its thermometers read, and its heater. A jar's box is drawn here once,
-    by dragging on the picture (static/js/box.js fills in the four numbers);
-    the level the reader found is drawn back as a line, so a box that is
-    wrong shows itself. -#}
-{% block head %}
-<link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
-<script src="{{ url_for('static', path='/js/box.js') }}?v={{ asset_version }}" defer></script>
-{% endblock %}
-{% block content %}
-<h1 class="section-title">The box</h1>
-{% if error %}<div class="card errors"><ul><li>{{ error }}</li></ul></div>{% endif %}
-
-<section class="card stack">
-  <h2>Now</h2>
-  <p>
-    {%- if air_c is not none %}Air <strong>{{ air_c | temp(temp_unit) }}</strong>
-      {%- if rh_pct is not none %}, humidity <strong>{{ rh_pct | num }}%</strong>{% endif %}.
-    {%- else %}<span class="muted">The box node has not reported in the last two minutes.</span>{% endif %}
-  </p>
-  {% if probes %}
-  <table class="box-probes">
-    <thead><tr><th>Probe</th><th>Reads</th><th>On</th><th></th></tr></thead>
-    <tbody>
-    {%- for row in probes %}
-    <tr>
-      <td colspan="4">
-        <form method="post" action="/box/probes/{{ row.probe.id }}" class="st-ingredient-row">
-          <input type="text" name="label" value="{{ row.probe.label or '' }}" maxlength="40" aria-label="Name">
-          <span class="box-probe-now">
-            {%- if row.celsius is not none %}<strong>{{ row.celsius | temp(temp_unit) }}</strong>
-            {%- else %}<span class="muted">quiet</span>{% endif %}
-            {%- if row.probe.calibrated_at is none %} <span class="muted small">uncalibrated</span>{% endif %}
-          </span>
-          <select name="jar_id" aria-label="Which jar it is on">
-            <option value="">the air</option>
-            {%- for jar in jars %}<option value="{{ jar.id }}"{% if row.probe.jar_id == jar.id %} selected{% endif %}>{{ jar.name }}</option>{% endfor %}
-          </select>
-          <button class="btn btn-small" type="submit">Save</button>
-          <code class="muted small" title="The probe's own address">{{ row.probe.rom }}</code>
-        </form>
-      </td>
-    </tr>
-    {%- endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p class="muted">No probes have reported yet. They appear here by themselves when the box node sees them.</p>
-  {% endif %}
-</section>
-
-<section class="card stack">
-  <h2>Where the jars are</h2>
-  {% if frame %}
-  <p class="muted">Pick a jar, then drag a box round the <strong>inside</strong> of it on the picture: its bottom edge
-    on the jar's floor, its top at the rim, its sides just inside the glass. The line across each box is where the
-    starter's top was read. Taken {{ frame.taken_at | since(now) }}. The boxes follow the jars by themselves when
-    the camera or a jar moves a little.</p>
-  {%- if frame.unusual %}
-  <div class="box-unusual" role="status">
-    <p><strong>Left out:</strong> {{ reasons.get(frame.unusual, frame.unusual) }}, so this photograph gets no reading
-      and is not in the training set.
-      {%- if frame.unusual == "moved" %} If the jars were set out differently, draw their boxes again on this photo.
-      If the boxes below are on the jars, say so.
-      {%- elif frame.unusual == "misplaced" %} {% for seen, place in misplaced %}{{ seen }} is where {{ place }}'s box is{% if not loop.last %}, and {% endif %}{% endfor %}, going by their colours.
-      Put the jars back in their own places, or draw their boxes again.
-      {%- elif frame.unusual == "busy" %} If that is how the box is now, say so and it becomes the normal.{% endif %}</p>
-    <div class="row-actions">
-      {%- if frame.unusual in ("moved", "busy") %}
-      <form method="post" action="/box/as-drawn"><button class="btn" type="submit">The box is like this now</button></form>
-      {%- endif %}
-      {%- if frame.unusual != "dark" %}
-      <form method="post" action="/box/frame/{{ frame.id }}/unusual"><button class="btn btn-secondary" type="submit">This photo is normal</button></form>
-      {%- endif %}
-    </div>
-  </div>
-  {%- elif followed %}
-  <p class="muted small" role="status">The jars changed places {{ followed.at | since(now) }}:
-    {% for seen, place in followed.pairs %}{{ seen }} is where {{ place }} was{% if not loop.last %}, {% endif %}{% endfor %}.
-    The boxes went with them, going by their colours.</p>
-  {%- endif %}
-  <div class="box-jars">
-    {%- for jar in jars %}
-    <label class="box-jar-pick">
-      <input type="radio" name="pick" value="{{ jar.id }}" data-jar-name="{{ jar.name }}"{% if loop.first %} checked{% endif %}>
-      {{ jar.name }}
-      {%- if jar.id in rois %}
-        {%- if jar.id in levels %} <span class="muted small">{{ (levels[jar.id].level * 100) | round | int }}% up
-          {%- if levels[jar.id].confidence < 0.3 %}, unsure{% endif %}</span>
-        {%- else %} <span class="muted small">not read</span>{% endif %}
-      {%- else %} <span class="st-jar-todo">no box yet</span>{% endif %}
-    </label>
-    {%- endfor %}
-  </div>
-  <div class="box-frame" id="box-frame">
-    <img src="/box/frame/{{ frame.id }}.jpg" alt="The newest photograph from the box" draggable="false">
-    {%- for jar in jars if jar.id in boxes %}
-    {%- set roi = boxes[jar.id] %}
-    <div class="box-roi" data-jar="{{ jar.id }}"
-         style="left: {{ roi[0] * 100 }}%; top: {{ roi[1] * 100 }}%; width: {{ roi[2] * 100 }}%; height: {{ roi[3] * 100 }}%;">
-      <span class="box-roi-name">{{ jar.name }}</span>
-      {%- if jar.id in levels %}
-      <span class="box-roi-level" style="bottom: {{ levels[jar.id].level * 100 }}%;"></span>
-      {%- endif %}
-    </div>
-    {%- endfor %}
-    <div class="box-roi box-roi-draft" id="box-draft" hidden></div>
-  </div>
-  <div class="row-actions">
-    <form method="post" action="/box/roi" id="box-roi-form">
-      <input type="hidden" name="jar_id"><input type="hidden" name="x"><input type="hidden" name="y">
-      <input type="hidden" name="w"><input type="hidden" name="h">
-      <button class="btn" type="submit" id="box-roi-save" disabled>Save this box</button>
-    </form>
-    <form method="post" action="/box/roi/clear" id="box-roi-clear">
-      <input type="hidden" name="jar_id">
-      <button class="btn btn-secondary" type="submit">Remove this jar's box</button>
-    </form>
-    {%- if not frame.unusual %}
-    <form method="post" action="/box/frame/{{ frame.id }}/unusual">
-      <input type="hidden" name="on" value="1">
-      <button class="btn btn-secondary" type="submit">Something else is in the box: leave this photo out</button>
-    </form>
+{#- The proofing box, as the baker wants it: is it warm enough, how far up
+    are the jars, how has the day gone, and is anything wrong
+    (services/box_view.py). Nothing here is set; that is Settings, Proofing
+    box, one press away. Pictures before words: a new thing to say is a
+    drawing or a figure first. -#}
+{% from "partials/icons.html" import icon %}
+{#- Three quarters of a ring, filled to `at` (0 to 1, or none), with a mark
+    across it at `mark`. -#}
+{%- macro dial(at, mark, big, words, cls="") -%}
+{%- set turn = 2 * 3.14159265 * 50 -%}
+<svg class="bx-dial {{ cls }}" viewBox="0 0 120 112" role="img" aria-label="{{ words }}">
+  <g transform="rotate(135 60 60)">
+    <circle class="bx-track" cx="60" cy="60" r="50" stroke-dasharray="{{ (turn * 0.75) | round(1) }} {{ turn | round(1) }}"/>
+    {%- if at is not none and at > 0 %}
+    <circle class="bx-fill" cx="60" cy="60" r="50" stroke-dasharray="{{ (turn * 0.75 * at) | round(1) }} {{ turn | round(1) }}"/>
     {%- endif %}
-  </div>
-  {% else %}
-  <p class="muted">No photograph has arrived yet. When the box's camera sends one, it shows here and the jars
-    can be marked on it.</p>
-  {% endif %}
-</section>
+    {%- if mark is not none %}
+    <line class="bx-target" x1="101" x2="119" y1="60" y2="60" transform="rotate({{ (mark * 270) | round(1) }} 60 60)"/>
+    {%- endif %}
+  </g>
+  <text class="bx-big" x="60" y="70" text-anchor="middle">{{ big }}</text>
+</svg>
+{%- endmacro -%}
+{% block page_class %}page--wide{% endblock %}
+{% block content %}
+<div class="bx-top">
+  <h1>The box</h1>
+  <a class="bx-setup" href="/box/setup" title="Set up the box" aria-label="Set up the box">{{ icon("gear") }}</a>
+</div>
+<div class="bx" id="box-live" {{ live("/box", "#box-live") }}>
+  <section class="card bx-photo{% if box and not box.photo_fresh %} is-old{% endif %}">
+    {%- if box and box.frame %}
+    <svg viewBox="{{ box.view | join(' ') }}" role="img" aria-label="Inside the box, {{ box.frame.taken_at | since(now) }}">
+      <image href="/box/frame/{{ box.frame.id }}.jpg" width="{{ box.frame.width }}" height="{{ box.frame.height }}"/>
+    </svg>
+    {%- else %}
+    <div class="bx-nothing">{{ icon("camera") }}</div>
+    {%- endif %}
+    {%- for one in concerns %}
+    <p class="bx-concern" role="status"><span>{{ one.text }}</span>
+      {%- if one.action %} <a class="btn btn-small" href="{{ one.href }}">{{ one.action }}</a>{% endif %}</p>
+    {%- endfor %}
+  </section>
 
-{% if heater is not none %}{% include "partials/heater_panel.html" ignore missing %}{% endif %}
+  <section class="card bx-air" aria-label="The air in the box">
+    <div class="bx-gauge">
+      {{ dial(air.temp_at, air.target_at, air.temp_c | temp(temp_unit) if air.temp_c is not none else "\u2013 \u2013",
+              "Air " ~ (air.temp_c | temp(temp_unit) if air.temp_c is not none else "not measured"), "is-temp is-" ~ (air.how or "unknown")) }}
+      <p>{{ icon("thermo") }}{% if air.target_c is not none %}<span class="muted">aim</span> {{ air.target_c | temp(temp_unit) }}{% else %}Air{% endif %}</p>
+    </div>
+    <div class="bx-gauge">
+      {{ dial(air.humidity / 100 if air.humidity is not none else none, none,
+              (air.humidity | round | int ~ "%") if air.humidity is not none else "\u2013 \u2013",
+              "Humidity " ~ ((air.humidity | round | int ~ "%") if air.humidity is not none else "not measured"), "is-damp") }}
+      <p>{{ icon("drop") }}Humidity</p>
+    </div>
+    {%- set heat = "on" if heater.plug_on else "waiting" if heater.running and heater.plug_on is none else "off" %}
+    <a class="bx-gauge bx-heater is-{{ heat }}" href="/box/heater">
+      <svg class="bx-dial" viewBox="0 0 120 112" role="img" aria-label="The heater is {{ heat }}">
+        <circle class="bx-track" cx="60" cy="56" r="44"/>
+        <path class="bx-flame" d="M60 26c3 17 24 24 24 44a24 24 0 0 1-48 0c0-10 5-16 10-20 1 7 5 11 9 12-3-14-1-27 5-36z"/>
+      </svg>
+      <p>Heater {{ heat }}{% if heater.plug_on and heater.power_w is not none %} <span class="muted">{{ "%.0f" | format(heater.power_w) }} W</span>{% endif %}</p>
+    </a>
+  </section>
+
+  {%- if tiles %}
+  <ul class="bx-jars">
+    {%- for tile in tiles %}
+    {%- set jar, rise = tile.card.jar, tile.rise %}
+    <li class="card">
+      <a class="bx-jar" href="/jars/{{ jar.id }}">
+        {% with rise_pct = tile.card.rise_pct, live_rise = rise, with_title = false, art_class = "", mood = none,
+                overdue = tile.card.status.is_overdue %}{% include "partials/jar_art.html" %}{% endwith %}
+        <span class="bx-jar-says">
+          {%- if rise %}
+          <strong class="bx-rise">{{ "~" if rise.unsure }}{{ rise.rise_pct | round | int | string | replace("-", "\u2212") }}%</strong>
+          {%- else %}
+          <strong class="bx-rise is-none" title="Not read now">– –</strong>
+          {%- endif %}
+          {%- if rise and rise.curve %}
+          <svg class="jg-curve" viewBox="0 0 240 52" aria-hidden="true" focusable="false">
+            <line class="jg-floor" x1="0" x2="240" y1="{{ rise.floor_y }}" y2="{{ rise.floor_y }}"/>
+            <polyline class="jg-line" points="{{ rise.curve }}"{% if jar.cap_color %} style="--cap: {{ jar.cap_color }}"{% endif %}/>
+          </svg>
+          {%- endif %}
+          <span class="bx-jar-facts">
+            {%- if rise %}<span title="Highest since its feed">{{ icon("rise") }}{{ rise.peak_pct | round | int }}%</span>{% endif %}
+            {%- if tile.temp_c is not none %}<span title="Its own temperature">{{ icon("thermo") }}{{ tile.temp_c | temp(temp_unit) }}</span>{% endif %}
+            <span title="Last fed">{{ icon("spoon") }}{{ tile.card.status.last_fed_at | since(now) }}</span>
+          </span>
+        </span>
+      </a>
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- endif %}
+
+  {%- if not chart.empty %}
+  <figure class="card bx-day">
+    <figcaption><strong>Last 24 hours</strong>
+      {%- for line in chart.jars %}<span class="bx-key"{% if line.color %} style="--cap: {{ line.color }}"{% endif %}>{{ line.name }}</span>{% endfor %}
+      {%- if chart.temp %}<span class="bx-key is-air">Air</span>{% endif %}</figcaption>
+    <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Each jar's rise, and the air, over the last day">
+      {%- for plot in (chart.rise, chart.temp) if plot %}
+      {%- for x, _ in chart.time_ticks %}
+      <line class="bc-grid" x1="{{ x | round(1) }}" x2="{{ x | round(1) }}" y1="{{ plot[0] }}" y2="{{ plot[1] }}"/>
+      {%- endfor %}
+      {%- endfor %}
+      {%- for y, label in chart.rise_ticks %}
+      <line class="bc-grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ y | round(1) }}" y2="{{ y | round(1) }}"/>
+      <text class="bc-tick" x="{{ chart.left - 6 }}" y="{{ (y + 4) | round(1) }}" text-anchor="end">{{ label }}</text>
+      {%- endfor %}
+      {%- for y, celsius in chart.temp_ticks %}
+      <text class="bc-tick" x="{{ chart.left - 6 }}" y="{{ (y + 4) | round(1) }}" text-anchor="end">{{ celsius | temp(temp_unit) }}</text>
+      {%- endfor %}
+      {%- for x, label in chart.time_ticks %}
+      <text class="bc-tick" x="{{ x | round(1) }}" y="{{ chart.height - 8 }}" text-anchor="middle">{{ label }}</text>
+      {%- endfor %}
+      {%- if chart.target_y is not none %}
+      <line class="bx-aim" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ chart.target_y | round(1) }}" y2="{{ chart.target_y | round(1) }}"/>
+      {%- endif %}
+      {%- if chart.air %}<polyline class="bx-air-line" points="{{ chart.air }}"/>{% endif %}
+      {%- for line in chart.jars %}{% for run in line.runs %}
+      <polyline class="jg-line" points="{{ run }}"{% if line.color %} style="--cap: {{ line.color }}"{% endif %}/>
+      {%- endfor %}{% endfor %}
+    </svg>
+  </figure>
+  {%- endif %}
+</div>
 {% endblock %}

@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{#- Where each jar is in the box's photograph (Settings, Proofing box). A
+    jar's box is drawn once, by dragging on the picture (static/js/box.js
+    fills in the four numbers); the level the reader found is drawn back as
+    a line, so a box that is wrong shows itself. They follow the jars by
+    themselves after that (services/box_track.py). -#}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
+<script src="{{ url_for('static', path='/js/box.js') }}?v={{ asset_version }}" defer></script>
+{% endblock %}
+{% block content %}
+{% with tab = "places" %}{% include "partials/settings_tabs.html" %}{% endwith %}
+{% if error %}<div class="card errors"><ul><li>{{ error }}</li></ul></div>{% endif %}
+<section class="card stack">
+  <h2>Where the jars are</h2>
+  {% if frame %}
+  <p class="muted">Pick a jar, then drag over the <strong>inside</strong> of it, from floor to rim.</p>
+  {%- if frame.unusual %}
+  <div class="box-unusual" role="status">
+    <p><strong>Left out:</strong> {{ reasons.get(frame.unusual, frame.unusual) }}, so no levels are read from this photo.
+      {%- if frame.unusual == "moved" %} If the boxes below are not on the jars, draw them again.
+      {%- elif frame.unusual == "misplaced" %} {% for seen, place in misplaced %}{{ seen }} is where {{ place }}'s box is{% if not loop.last %}, and {% endif %}{% endfor %}, going by their colours.
+      Put the jars back in their own places, or draw their boxes again.
+      {%- elif frame.unusual == "busy" %} If it is staying, say so.{% endif %}</p>
+    <div class="row-actions">
+      {%- if frame.unusual in ("moved", "busy") %}
+      <form method="post" action="/box/as-drawn"><button class="btn" type="submit">The box is like this now</button></form>
+      {%- endif %}
+      {%- if frame.unusual != "dark" %}
+      <form method="post" action="/box/frame/{{ frame.id }}/unusual"><button class="btn btn-secondary" type="submit">This photo is normal</button></form>
+      {%- endif %}
+    </div>
+  </div>
+  {%- elif followed %}
+  <p class="muted small" role="status">The jars changed places {{ followed.at | since(now) }}:
+    {% for seen, place in followed.pairs %}{{ seen }} is where {{ place }} was{% if not loop.last %}, {% endif %}{% endfor %}.
+    The boxes went with them, going by their colours.</p>
+  {%- endif %}
+  <div class="box-jars">
+    {%- for jar in jars %}
+    <label class="box-jar-pick">
+      <input type="radio" name="pick" value="{{ jar.id }}" data-jar-name="{{ jar.name }}"{% if loop.first %} checked{% endif %}>
+      {{ jar.name }}
+      {%- if jar.id in rois %}
+        {%- if jar.id in levels %} <span class="muted small">{{ (levels[jar.id].level * 100) | round | int }}% up
+          {%- if levels[jar.id].confidence < 0.3 %}, unsure{% endif %}</span>
+        {%- else %} <span class="muted small">not read</span>{% endif %}
+      {%- else %} <span class="st-jar-todo">no box yet</span>{% endif %}
+    </label>
+    {%- endfor %}
+  </div>
+  <div class="box-frame" id="box-frame">
+    <img src="/box/frame/{{ frame.id }}.jpg" alt="The newest photograph from the box" draggable="false">
+    {%- for jar in jars if jar.id in boxes %}
+    {%- set roi = boxes[jar.id] %}
+    <div class="box-roi" data-jar="{{ jar.id }}"
+         style="left: {{ roi[0] * 100 }}%; top: {{ roi[1] * 100 }}%; width: {{ roi[2] * 100 }}%; height: {{ roi[3] * 100 }}%;">
+      <span class="box-roi-name">{{ jar.name }}</span>
+      {%- if jar.id in levels %}
+      <span class="box-roi-level" style="bottom: {{ levels[jar.id].level * 100 }}%;"></span>
+      {%- endif %}
+    </div>
+    {%- endfor %}
+    <div class="box-roi box-roi-draft" id="box-draft" hidden></div>
+  </div>
+  <div class="row-actions">
+    <form method="post" action="/box/roi" id="box-roi-form">
+      <input type="hidden" name="jar_id"><input type="hidden" name="x"><input type="hidden" name="y">
+      <input type="hidden" name="w"><input type="hidden" name="h">
+      <button class="btn" type="submit" id="box-roi-save" disabled>Save this box</button>
+    </form>
+    <form method="post" action="/box/roi/clear" id="box-roi-clear">
+      <input type="hidden" name="jar_id">
+      <button class="btn btn-secondary" type="submit">Remove this jar's box</button>
+    </form>
+    {%- if not frame.unusual %}
+    <form method="post" action="/box/frame/{{ frame.id }}/unusual">
+      <input type="hidden" name="on" value="1">
+      <button class="btn btn-secondary" type="submit">Leave this photo out</button>
+    </form>
+    {%- endif %}
+  </div>
+  {% else %}
+  <p class="muted">No photograph has arrived yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

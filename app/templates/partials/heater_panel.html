@@ -3,7 +3,7 @@
    Expects `heater` (services/heater.panel) and `temp_unit`. Everything in
    `heater` is in Celsius; it is put in the display unit here, and the
    target box is typed in that unit too. Posts to /box/heater, which always
-   comes back to /box. No script: the page it sits in refreshes it. #}
+   comes back to the same page. No script. #}
 <section class="card stack" id="heater">
   <h2 class="section-title">Heater</h2>
 
@@ -77,12 +77,13 @@
     <div><button class="btn" type="submit">Save heater</button></div>
   </form>
 
-  <p class="muted small">
-    The plug's own auto-off is the safety net. Every time Zakvaska turns the
+  <details class="small">
+    <summary>What if Zakvaska stops?</summary>
+    <p class="muted">The plug's own auto-off is the safety net. Every time Zakvaska turns the
     heater on it tells the plug to turn itself off again {{ heater.watchdog_s }}
     seconds later, and repeats that each minute while heat is wanted. If
     Zakvaska stops, hangs or drops off the network, the plug switches off by
     itself. The heater is also off whenever the box has not reported for two
-    minutes, or reads {{ heater.ceiling_c | temp(temp_unit) }} or more.
-  </p>
+    minutes, or reads {{ heater.ceiling_c | temp(temp_unit) }} or more.</p>
+  </details>
 </section>

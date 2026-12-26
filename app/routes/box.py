@@ -1,10 +1,12 @@
 """The proofing box: what its node posts, and the pages for setting it up.
 
 Two endpoints take what the box node sends (readings as JSON, a frame as a
-raw JPEG). The `/box` page shows the newest frame and is where each jar's
-box is drawn on it; `/box/calibrate` is the ice bath for the probes;
-`/box/label` is where the training set is kept and its labels made
-(`services/rise_dataset.py`). Those two are Settings' Proofing box tab.
+raw JPEG). The `/box` page says how the box and its jars are
+(`services/box_view.py`) and changes nothing. Everything that sets it up is
+Settings' Proofing box tab: `/box/setup` is where each jar's box is drawn on
+the newest frame, `/box/heater` (`routes/heater.py`) its heater,
+`/box/calibrate` the probes and their ice bath, `/box/label` where the
+training set is kept and its labels made (`services/rise_dataset.py`).
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from starlette.background import BackgroundTask
 from app.models import BoxFrame, Probe
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
-from app.services import box, box_live, box_track, rise_dataset
+from app.services import box, box_chart, box_live, box_track, box_view, heater, rise_dataset
 from app.services import jars as jar_service
 from app.templates_env import render
 
@@ -93,15 +95,6 @@ def _probe(ctx: ViewContext, probe_id: int) -> Probe:
     return probe
 
 
-def _heater_panel(ctx: ViewContext) -> dict | None:
-    """The heater's part of the page, if that part of the app is there."""
-    try:
-        from app.services import heater
-    except ImportError:
-        return None
-    return heater.panel(ctx.session, ctx.now)
-
-
 def _probe_rows(ctx: ViewContext) -> list[dict[str, Any]]:
     rows = []
     for probe in box.probes(ctx.session):
@@ -118,7 +111,32 @@ def _probe_rows(ctx: ViewContext) -> list[dict[str, Any]]:
 
 
 @router.get("/box", response_class=HTMLResponse)
-def box_page(request: Request, ctx: Ctx, error: str = ""):
+def box_page(request: Request, ctx: Ctx):
+    cards = jar_service.dashboard(ctx.session, ctx.now)
+    panel = heater.panel(ctx.session, ctx.now)
+    tiles = box_view.tiles(ctx.session, cards, ctx.now)
+    glance = box.glance(ctx.session, ctx.now)
+    frame = glance.frame if glance else None
+    return render(
+        request=request,
+        ctx=ctx,
+        name="box/index.html",
+        context={
+            "title": "The box",
+            "box": glance,
+            "air": box_view.air(ctx.now, panel),
+            "heater": panel,
+            "tiles": tiles,
+            "concerns": box_view.concerns(ctx.session, frame, cards, ctx.now, panel),
+            "chart": box_chart.for_box(
+                ctx.session, [tile.card.jar for tile in tiles], ctx.now, ctx.tz, panel["target_c"]
+            ),
+        },
+    )
+
+
+@router.get("/box/setup", response_class=HTMLResponse)
+def setup_page(request: Request, ctx: Ctx, error: str = ""):
     frame = box.latest_frame(ctx.session)
     jars = jar_service.list_jars(ctx.session)
     rois = box.rois(ctx.session)
@@ -130,22 +148,16 @@ def box_page(request: Request, ctx: Ctx, error: str = ""):
 
         for reading in ctx.session.scalars(select(RiseReading).where(RiseReading.frame_id == frame.id)):
             levels[reading.jar_id] = reading
-    air = box_live.live.air(ctx.now)
-    humidity = box_live.live.humidity(ctx.now)
     return render(
         request=request,
         ctx=ctx,
-        name="box/index.html",
+        name="box/setup.html",
         context={
-            "title": "The box",
+            "title": "Jars in the box's view",
             "frame": frame,
             "jars": jars,
             "rois": rois,
             "levels": levels,
-            "air_c": air.value if air else None,
-            "rh_pct": humidity.value if humidity else None,
-            "probes": _probe_rows(ctx),
-            "heater": _heater_panel(ctx),
             "boxes": (rise_dataset.frame_rois(frame) if frame is not None else {}) or {
                 r.jar_id: (r.x, r.y, r.w, r.h) for r in rois.values()
             },
@@ -207,14 +219,14 @@ def set_roi(
     try:
         box.set_roi(ctx.session, jar, x, y, w, h, ctx.now)
     except box.BoxError as exc:
-        return _see_other(f"/box?error={str(exc)[:160]}")
-    return _see_other("/box")
+        return _see_other(f"/box/setup?error={str(exc)[:160]}")
+    return _see_other("/box/setup")
 
 
 @router.post("/box/roi/clear")
 def clear_roi(ctx: Ctx, jar_id: Annotated[int, Form()]):
     box.clear_roi(ctx.session, _load_jar(ctx, jar_id))
-    return _see_other("/box")
+    return _see_other("/box/setup")
 
 
 @router.post("/box/probes/{probe_id}")
@@ -230,7 +242,7 @@ def save_probe(
     chosen = f.opt_int(jar_id, field="Jar")
     probe.jar_id = _load_jar(ctx, chosen).id if chosen is not None else None
     ctx.session.commit()
-    return _see_other("/box")
+    return _see_other("/box/calibrate")
 
 
 # --- the ice bath ----------------------------------------------------------------
@@ -242,7 +254,10 @@ def calibrate_page(request: Request, ctx: Ctx, error: str = ""):
         request=request,
         ctx=ctx,
         name="box/calibrate.html",
-        context={"title": "Calibrate the probes", "probes": _probe_rows(ctx), "error": error},
+        context={
+            "title": "The box's probes", "probes": _probe_rows(ctx), "error": error,
+            "jars": jar_service.list_jars(ctx.session),
+        },
     )
 
 
@@ -287,14 +302,14 @@ def _skips(raw: str) -> set[tuple[int, int]]:
 
 @router.post("/box/frame/{frame_id}/unusual")
 def frame_unusual(
-    ctx: Ctx, frame_id: int, on: Annotated[str | None, Form()] = None, back: Annotated[str, Form()] = "/box",
+    ctx: Ctx, frame_id: int, on: Annotated[str | None, Form()] = None, back: Annotated[str, Form()] = "/box/setup",
 ):
     """The baker says this photograph was, or was not, the box as normal."""
     frame = ctx.session.get(BoxFrame, frame_id)
     if frame is None:
         raise HTTPException(status_code=404, detail="No such frame")
     box.set_unusual(ctx.session, frame, f.checkbox(on))
-    return _see_other(back if back.startswith("/box") else "/box")
+    return _see_other(back if back.startswith("/box/") else "/box/setup")
 
 
 @router.post("/box/as-drawn")
@@ -304,7 +319,7 @@ def frame_as_drawn(ctx: Ctx):
     frame = box.latest_frame(ctx.session)
     if frame is not None:
         box.take_as_drawn(ctx.session, frame, ctx.now)
-    return _see_other("/box")
+    return _see_other("/box/setup")
 
 
 @router.post("/box/recheck")

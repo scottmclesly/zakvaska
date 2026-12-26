@@ -817,10 +817,10 @@ def post(client, **data):
     return client.post("/box/heater", data=data, follow_redirects=False)
 
 
-def test_the_form_saves_and_goes_back_to_the_box(client, session, plug):
+def test_the_form_saves_and_goes_back_to_its_page(client, session, plug):
     response = post(client, enabled="1", ip=" 192.168.50.40 ", target="80")
     assert response.status_code == 303
-    assert response.headers["location"] == "/box"
+    assert response.headers["location"] == "/box/heater"
 
     cfg = heater.config(session)
     assert cfg.enabled and cfg.ip == IP
@@ -852,7 +852,7 @@ def test_the_target_is_typed_in_the_unit_on_display(client, session, plug):
 def test_a_bad_value_keeps_the_old_one(client, session, plug, data, said):
     configure(session, heater_enabled="0", heater_shelly_ip="10.0.0.9", heater_target_c="25.00")
     response = post(client, **data)
-    assert response.status_code == 303 and response.headers["location"] == "/box"
+    assert response.status_code == 303 and response.headers["location"] == "/box/heater"
 
     session.expire_all()
     cfg = heater.config(session)
@@ -910,6 +910,14 @@ def test_saving_with_the_switch_off_and_nothing_on_sends_nothing(client, session
 
 
 # --- The panel -------------------------------------------------------------
+
+
+def test_the_form_is_in_settings_and_the_box_only_shows_the_heater(client):
+    page = client.get("/box/heater").text
+    assert "<h1>Settings</h1>" in page and 'name="target"' in page
+    box = client.get("/box").text
+    assert 'href="/box/heater"' in box and "Heater off" in box
+    assert 'name="target"' not in box and 'name="ip"' not in box
 
 
 def render_panel(session, now, unit="F") -> str:

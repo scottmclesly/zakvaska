@@ -90,7 +90,8 @@ Comparing jars and iterating recipes is the point, so the data must be structure
   Hands tell the time; each activity's next action is a mark where the hour
   hand will point, next twelve hours only. A new kind of process that runs
   beside a bake is one more function in `_SOURCES` and a shape in
-  `partials/kitchen_clock.html`. Timers (`timer`, `services/timers.py`) ring as
+  `partials/kitchen_clock.html`. The whole card opens the timer form
+  (`.clock-open`, under its links and stop buttons). Timers (`timer`, `services/timers.py`) ring as
   alerts (`AlertKind.TIMER_DUE`, `Alert.timer_id`), and
   `scheduler.wake_for_timers` brings the next tick forward so they ring on time.
 - Folds and the lid are **not steps**, for the reason the preheat is not: they are
@@ -359,10 +360,16 @@ back; there are no commands for it. Things to hold to:
   figures or labels on or under the jars (Scott, 2026-12-25): they go in
   the hover card, `partials/jar_glance.html`. Nothing is written over the
   photograph either, and its window is cropped to the jars (`box._view`). A
-  temperature nobody measures is dashes, never a guess. `/box/label` (with
-  the training set) and `/box/calibrate` are Settings' Proofing box
-  tab by their looks only: their addresses stay outside `/settings` so a paired phone
-  reaches them.
+  temperature nobody measures is dashes, never a guess.
+- **`/box` shows, Settings sets** (1.28.0, Scott, 2026-12-25). The page
+  (`services/box_view.py`, `box_chart.for_box`) is pictures first: the
+  photograph, dials for air, humidity and heater, a tile per jar, the last
+  day, and one line with a button only when something is wrong
+  (`box_view.concerns`). No forms, no hints, nothing about training. Its
+  settings are the Proofing box tab: `/box/setup` (jar boxes, photos left
+  out), `/box/heater`, `/box/calibrate` (probes), `/box/label` (with the
+  training set). They are Settings by their looks only: their addresses stay
+  outside `/settings` so a paired phone reaches them.
 - **It is tested against drawn frames.** `tests/synth_jars.py` draws backlit
   jars with smeared walls, condensation, bubbles and the band, with the
   truth known. No real frame has been read yet: every threshold in

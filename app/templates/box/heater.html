@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{#- The heater's settings (Settings, Proofing box). What it is doing is on
+    the box's own page too, as a dial. -#}
+{% block content %}
+{% with tab = "heater" %}{% include "partials/settings_tabs.html" %}{% endwith %}
+<div class="tab-narrow">{% include "partials/heater_panel.html" %}</div>
+{% endblock %}

@@ -3,7 +3,7 @@
 <form class="timer-form" id="timer-form" popover method="post" action="/timers" aria-labelledby="timer-form-title">
   <h2 id="timer-form-title">Set a timer</h2>
   <label class="field"><span>What for <em>(optional)</em></span>
-    <input type="text" name="label" maxlength="60" autocomplete="off" placeholder="Boil the malt"></label>
+    <input type="text" name="label" maxlength="60" autocomplete="off" placeholder="Cool the loaf"></label>
   <div class="timer-presets" role="group" aria-label="Start one of these">
     {%- for minutes in timer_presets %}
     <button class="btn btn-secondary" type="submit" name="preset" value="{{ minutes }}">{{ minutes }} min</button>

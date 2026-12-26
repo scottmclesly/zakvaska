@@ -289,7 +289,7 @@ class TestTheRightJarInEachBox:
         answer = post(client, data)
         frame = latest(session)
         assert frame.unusual == box_track.MISPLACED and answer.json()["jars"] == []
-        page = client.get("/box").text
+        page = client.get("/box/setup").text
         assert "Old Rye is where Rye DIY&#39;s box is" in page or "Old Rye is where Rye DIY's box is" in page
         box.recheck(session)
         session.expire_all()
@@ -342,7 +342,7 @@ class TestFollowingASwap:
         levels = {r["jar_id"]: r["level"] for r in answer["jars"]}
         assert levels[rye.id] == pytest.approx(0.3, abs=0.08)
         assert levels[old.id] == pytest.approx(0.5, abs=0.08)
-        page = client.get("/box").text
+        page = client.get("/box/setup").text
         assert "The jars changed places" in page and "Rye DIY is where Old Rye was" in page
 
         clock.tick(minutes=5)

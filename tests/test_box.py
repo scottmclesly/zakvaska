@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.models import BoxFrame, BoxReading, Jar, JarRoi, Probe, RiseReading
 from app.models.enums import JarOrigin
 from app.routes import deps
-from app.services import box, box_chart, box_live
+from app.services import box, box_chart, box_live, box_view
 from app.services import jars as jar_service
 from tests.synth_jars import Jar as Drawn
 from tests.synth_jars import jpeg
@@ -76,7 +76,7 @@ def mark(client, jar: Jar, roi) -> None:
     x, y, w, h = roi
     answer = client.post("/box/roi", data={"jar_id": jar.id, "x": x, "y": y, "w": w, "h": h},
                          follow_redirects=False)
-    assert answer.headers["location"] == "/box", answer.headers["location"]
+    assert answer.headers["location"] == "/box/setup", answer.headers["location"]
 
 
 class TestReadings:
@@ -198,10 +198,11 @@ class TestTheWayIn:
         assert 'class="box-stand is-quiet"' in page and "last photo 2h ago" in page
 
     def test_marking_and_calibrating_are_a_tab_of_settings(self, client, clock, jar):
-        assert "/box/label" not in client.get("/settings").text  # no box, no tabs
+        assert "/box/setup" not in client.get("/settings").text  # no box, no tabs
         client.post("/api/sensors/box", json=reading())
-        assert 'href="/box/label"' in client.get("/settings").text
-        for path, words in (("/box/label", "Mark the rise"), ("/box/calibrate", "Calibrate probes")):
+        assert 'href="/box/setup"' in client.get("/settings").text
+        for path, words in (("/box/setup", "Jars in view"), ("/box/heater", "Heater"),
+                            ("/box/calibrate", "Probes"), ("/box/label", "Mark the rise")):
             page = client.get(path).text
             assert "<h1>Settings</h1>" in page and "is-here" in page.split("nav-settings")[1][:12]
             assert "Proofing box" in page.split('class="tab is-current"')[1].split("</a>")[0]
@@ -209,6 +210,55 @@ class TestTheWayIn:
             assert here.startswith(f">{words}<")
         own = client.get("/box").text
         assert "/box/label" not in own and "/box/calibrate" not in own
+        main = own.split("<main")[1].split("</main>")[0]
+        assert "<form" not in main and "<input" not in main
+
+
+class TestTheBoxsPage:
+    def page(self, client):
+        return client.get("/box").text.split("<main")[1].split("</main>")[0]
+
+    def test_with_nothing_yet_it_says_so_once(self, client, jar):
+        page = self.page(client)
+        assert "No photo from the box yet" in page and page.count("bx-concern") == 1
+        assert "bx-day" not in page and "bx-jars" not in page
+
+    def test_the_air_stands_on_its_dial(self, client, session, clock, jar):
+        client.post("/api/sensors/box", json=reading(air_c=25.0))
+        page = self.page(client)
+        assert ">77°F</text>" in page and ">61%</text>" in page
+
+    @pytest.mark.parametrize(("celsius", "how"), [(20.0, "cold"), (26.0, "right"), (30.0, "warm")])
+    def test_the_dial_says_how_far_from_the_target(self, client, clock, session, celsius, how):
+        client.post("/api/sensors/box", json=reading(air_c=celsius))
+        air = box_view.air(clock.now, {"target_c": 26.0})
+        assert air.how == how and 0 < air.temp_at < 1
+
+    def test_a_jar_in_the_box_shows_its_rise_and_the_day(self, client, session, clock, jar):
+        TestTheRiseCurve().a_day(client, session, clock, jar, [0.3, 0.36, 0.45, 0.6])
+        now = box.rise_now(session, jar, clock.now)
+        page = self.page(client)
+        assert f'>{round(now.rise_pct)}%</strong>' in page and f'href="/jars/{jar.id}"' in page
+        assert "Last 24 hours" in page and "bx-concern" not in page
+
+    def test_a_jar_the_box_does_not_know_is_not_on_it(self, client, session, clock, jar):
+        post_frame(client, [Drawn(0.4)])
+        page = self.page(client)
+        assert "bx-jars" not in page and "does not know its jars yet" in page
+
+    def test_a_photo_left_out_is_one_line_and_a_way_to_settle_it(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.4)])
+        mark(client, jar, made.rois[0])
+        box.latest_frame(session).unusual = "moved"
+        session.commit()
+        page = self.page(client)
+        assert "The view has moved" in page and 'href="/box/setup"' in page.split("bx-concern")[1]
+
+    def test_no_photo_for_an_hour_and_a_half_is_said(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.4)])
+        mark(client, jar, made.rois[0])
+        clock.tick(minutes=90)
+        assert "No photo from the box for 90 minutes" in self.page(client)
 
 
 class TestTheLevelOnTheShelf:
@@ -385,12 +435,12 @@ class TestFramesAreThinned:
 
 class TestMarkingTheJars:
     def test_the_page_before_anything_has_arrived(self, client, jar):
-        page = client.get("/box").text
-        assert "No photograph has arrived yet" in page and "has not reported" in page
+        page = client.get("/box/setup").text
+        assert "No photograph has arrived yet" in page
 
     def test_the_page_shows_the_frame_and_offers_each_jar(self, client, session, clock, jar):
         post_frame(client, [Drawn(0.4)])
-        page = client.get("/box").text
+        page = client.get("/box/setup").text
         frame = session.scalars(select(BoxFrame)).one()
         assert f'src="/box/frame/{frame.id}.jpg"' in page
         assert 'name="pick"' in page and "Old Rye" in page and "no box yet" in page
@@ -399,7 +449,7 @@ class TestMarkingTheJars:
     def test_a_drawn_box_and_the_level_read_in_it_are_drawn_back(self, client, session, clock, jar):
         _, made = post_frame(client, [Drawn(0.4)])
         mark(client, jar, made.rois[0])
-        page = client.get("/box").text
+        page = client.get("/box/setup").text
         assert f'class="box-roi" data-jar="{jar.id}"' in page
         assert "box-roi-level" in page
         assert any(f"{n}% up" in page for n in (39, 40, 41, 42))      # 0.4, give or take a row or two
@@ -440,7 +490,7 @@ class TestProbes:
         session.expire_all()
         probe = session.get(Probe, probe.id)
         assert (probe.label, probe.jar_id) == ("Old Rye's", jar.id)
-        page = client.get("/box").text
+        page = client.get("/box/calibrate").text
         assert "Old Rye&#39;s" in page or "Old Rye's" in page
         client.post(f"/box/probes/{probe.id}", data={"label": "Old Rye's", "jar_id": ""})
         session.expire_all()
@@ -448,9 +498,8 @@ class TestProbes:
 
     def test_the_page_shows_what_they_read_now_in_the_readers_unit(self, client, clock):
         client.post("/api/sensors/box", json=reading(air_c=25.0))
-        page = client.get("/box").text
-        assert "77" in page and "°F" in page             # 25.0 °C, in the default display unit
-        assert "61" in page and "uncalibrated" in page
+        page = client.get("/box/calibrate").text
+        assert "75°F" in page and "uncalibrated" in page   # 24.06 °C, in the default display unit
 
 
 class TestTheIceBath:
