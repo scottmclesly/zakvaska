@@ -130,9 +130,12 @@ def box_page(request: Request, ctx: Ctx):
             "heater": panel,
             "tiles": tiles,
             "concerns": box_view.concerns(ctx.session, frame, cards, ctx.now, panel),
-            "chart": box_chart.for_box(
-                ctx.session, [tile.card.jar for tile in tiles], ctx.now, ctx.tz, panel["target_c"]
-            ),
+            "charts": {
+                name: box_chart.for_box(
+                    ctx.session, [tile.card.jar for tile in tiles], ctx.now, ctx.tz, panel["target_c"], shape
+                )
+                for name, shape in (("strip", box_chart.STRIP), ("card", box_chart.CARD))
+            },
         },
     )
 

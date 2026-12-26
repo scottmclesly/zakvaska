@@ -113,7 +113,10 @@ def for_jar(session: Session, jar: Jar, now: datetime, tz: tzinfo) -> BoxChart |
 # --- the whole box --------------------------------------------------------------
 
 DAY = timedelta(hours=24)
-RISE_H, GAP, TEMP_H = 130, 22, 56
+#: Its two shapes: on a phone a card of its own; on a computer a low strip
+#: along the foot of the photograph.
+CARD = {"width": WIDTH, "rise_h": 130, "gap": 22, "temp_h": 56, "top": TOP, "bottom": BOTTOM}
+STRIP = {"width": 1000, "rise_h": 74, "gap": 14, "temp_h": 30, "top": 8, "bottom": 20}
 
 
 @dataclass(frozen=True)
@@ -157,9 +160,11 @@ def _steady(points: list[box.RisePoint]) -> list[tuple[datetime, float]]:
     return out
 
 
-def for_box(session: Session, jars: list[Jar], now: datetime, tz: tzinfo, target_c: float | None) -> DayChart:
+def for_box(
+    session: Session, jars: list[Jar], now: datetime, tz: tzinfo, target_c: float | None, shape: dict = CARD
+) -> DayChart:
     since = now - DAY
-    x0, x1 = LEFT, WIDTH - 12
+    x0, x1 = LEFT, shape["width"] - 12
 
     def x(at: datetime) -> float:
         return x0 + (x1 - x0) * (at - since) / DAY
@@ -176,17 +181,17 @@ def for_box(session: Session, jars: list[Jar], now: datetime, tz: tzinfo, target
     values = [v for parts in runs.values() for part in parts for _, v in part]
     air = box.temperature_series(session, None, since)
 
-    y, rise, temp = float(TOP), None, None
+    y, rise, temp = float(shape["top"]), None, None
     rise_ticks: list[tuple[float, str]] = []
     temp_ticks: list[tuple[float, float]] = []
     lines: list[JarLine] = []
     if values:
-        rise = (y, y + RISE_H)
+        rise = (y, y + shape["rise_h"])
         high = 50.0 * (int(max(values) // 50) + 1)
         low = 25.0 * (min(values) // 25) if min(values) < -5 else 0.0  # a hair under is not a fall
 
         def y_rise(v: float) -> float:
-            return rise[1] - RISE_H * (v - low) / (high - low)
+            return rise[1] - shape["rise_h"] * (v - low) / (high - low)
 
         step = 50.0 if high - low <= 200 else 100.0
         rise_ticks = [(y_rise(step * i), f"{step * i:.0f}%") for i in range(int(high // step) + 1)]
@@ -194,21 +199,21 @@ def for_box(session: Session, jars: list[Jar], now: datetime, tz: tzinfo, target
             JarLine(jar.name, jar.cap_color, tuple(_line([(x(at), y_rise(v)) for at, v in part]) for part in runs[jar.id]))
             for jar in jars if runs[jar.id]
         ]
-        y = rise[1] + GAP
+        y = rise[1] + shape["gap"]
     target_y = None
     air_line = ""
     if len(air) > 1:
-        temp = (y, y + TEMP_H)
+        temp = (y, y + shape["temp_h"])
         seen = [p.celsius for p in air] + ([target_c] if target_c is not None else [])
         low_t, high_t = min(seen) - 1, max(seen) + 1
 
         def y_temp(v: float) -> float:
-            return temp[1] - TEMP_H * (v - low_t) / (high_t - low_t)
+            return temp[1] - shape["temp_h"] * (v - low_t) / (high_t - low_t)
 
         air_line = _line([(x(p.at), y_temp(p.celsius)) for p in air])
         target_y = y_temp(target_c) if target_c is not None else None
         temp_ticks = [(y_temp(v), v) for v in (min(seen), max(seen))] if max(seen) - min(seen) >= 1 else [(y_temp(seen[0]), seen[0])]
-        y = temp[1] + GAP
+        y = temp[1] + shape["gap"]
 
     ticks = []
     hour = (since.astimezone(tz) + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
@@ -217,6 +222,6 @@ def for_box(session: Session, jars: list[Jar], now: datetime, tz: tzinfo, target
             ticks.append((x(hour), f"{hour:%H:%M}"))
         hour += timedelta(hours=1)
     return DayChart(
-        width=WIDTH, height=int(y - GAP + BOTTOM), left=x0, right=x1, rise=rise, temp=temp, jars=lines,
+        width=shape["width"], height=int(y - shape["gap"] + shape["bottom"]), left=x0, right=x1, rise=rise, temp=temp, jars=lines,
         air=air_line, target_y=target_y, rise_ticks=rise_ticks, temp_ticks=temp_ticks, time_ticks=ticks,
     )

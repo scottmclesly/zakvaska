@@ -368,7 +368,9 @@ back; there are no commands for it. Things to hold to:
   (`services/box_view.py`, `box_chart.for_box`) is pictures first: the
   photograph at full width with upright gauges on its two edges, clear of
   the jars (green, amber, red: `box_view.temperature`/`humidity`; the heater
-  under the first), a tile per jar, the last day, and one line with a button only when something is wrong
+  under the first), a card per jar over the jars and the last day's chart
+  under them, all on the photograph and in one window's height (the level
+  zone stays clear: `box.wide_view`); on a phone they are cards below it; and one line with a button only when something is wrong
   (`box_view.concerns`). No forms, no hints, nothing about training. Its
   settings are the Proofing box tab: `/box/setup` (jar boxes, photos left
   out), `/box/heater`, `/box/calibrate` (probes), `/box/label` (with the

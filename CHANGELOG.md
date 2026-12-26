@@ -7,6 +7,14 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.28.3] - 2026-12-25
+
+### Changed
+- The box's page fits one screen. The jars' cards are on the photograph over
+  the jars and the last day's chart is along its foot, with the part where the
+  levels are read left clear. On a phone they are cards under it, as before.
+- The gauges are slimmer, and light up only the zone the reading is in.
+
 ## [1.28.2] - 2026-12-25
 
 ### Removed

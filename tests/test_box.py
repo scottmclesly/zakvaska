@@ -257,6 +257,17 @@ class TestTheBoxsPage:
         page = self.page(client)
         assert f'>{round(now.rise_pct)}%</strong>' in page and f'href="/jars/{jar.id}"' in page
         assert "Last 24 hours" in page and "bx-concern" not in page
+        assert page.count("bx-day is-strip") == 1 and page.count("bx-day is-card") == 1
+
+    def test_the_level_zone_is_the_middle_of_the_picture(self, client, session, clock, jar):
+        """Cards go over it and the chart under it, whatever the window."""
+        _, made = post_frame(client, [Drawn(0.4)])
+        mark(client, jar, made.rois[0])
+        frame = box.latest_frame(session)
+        x, y, w, h = box.wide_view(session, frame)
+        roi = session.scalars(select(JarRoi)).one()
+        assert y + h / 2 == pytest.approx((roi.y + roi.h / 2) * frame.height, abs=1)
+        assert h > w and x < roi.x * frame.width and x + w > (roi.x + roi.w) * frame.width
 
     def test_a_jar_the_box_does_not_know_is_not_on_it(self, client, session, clock, jar):
         post_frame(client, [Drawn(0.4)])

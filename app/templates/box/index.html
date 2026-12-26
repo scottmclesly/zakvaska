@@ -2,8 +2,11 @@
 {#- The proofing box, as the baker wants it: is it warm enough, how far up
     are the jars, how has the day gone, and is anything wrong
     (services/box_view.py). Nothing here is set; that is Settings, Proofing
-    box, by the header's own button: no second one here. Pictures before words: a new thing to say is a
-    drawing or a figure first. -#}
+    box, by the header's own button: no second one here. Pictures before
+    words: a new thing to say is a drawing or a figure first.
+    On a computer it is one screen: the jars' cards over the photograph
+    above the jars, the day's chart along its foot, and where the levels are
+    left clear. On a phone they are cards under it. -#}
 {% from "partials/icons.html" import icon %}
 {#- An upright gauge on the photograph's edge: red, amber and green up its
     length, the reading's own marker across it, the target's tick beside. -#}
@@ -13,7 +16,7 @@
   <strong class="bx-g-now">{{ figure if g.value is not none else "\u2013 \u2013" }}</strong>
   <span class="bx-g-bar">
     {%- for z in g.zones %}<i class="is-{{ z.how }}" style="bottom: {{ z.bottom }}%; height: {{ z.height }}%"></i>{% endfor %}
-    {%- if g.target_at is not none %}<b class="bx-g-aim" style="bottom: {{ g.target_at }}%">{{ target }}</b>{% endif %}
+    {%- if g.target_at is not none %}<b class="bx-g-aim" style="bottom: {{ g.target_at }}%">{{ target[:-1] }}</b>{% endif %}
     {%- if g.at is not none %}<b class="bx-g-mark" style="bottom: {{ g.at }}%"></b>{% endif %}
   </span>
   {{ caller() }}
@@ -21,18 +24,24 @@
 {%- endmacro -%}
 {% block page_class %}page--wide{% endblock %}
 {% block content %}
-<h1 class="bx-title">The box</h1>
 <div class="bx" id="box-live" {{ live("/box", "#box-live") }}>
-  <section class="card bx-photo" aria-label="Inside the box">
-    <div class="bx-view{% if box and not box.photo_fresh %} is-old{% endif %}">
+  <header class="bx-head">
+    <h1>The box</h1>
+    {%- for one in concerns %}
+    <p class="bx-concern" role="status"><span>{{ one.text }}</span>
+      {%- if one.action %} <a class="btn btn-small" href="{{ one.href }}">{{ one.action }}</a>{% endif %}</p>
+    {%- endfor %}
+  </header>
+  <section class="bx-stage">
+    <div class="card bx-view{% if box and not box.photo_fresh %} is-old{% endif %}">
     {%- if box and box.frame %}
     {%- set src = "/box/frame/" ~ box.frame.id ~ ".jpg" %}
-    <svg viewBox="{{ view | join(' ') }}" role="img" aria-label="Inside the box, {{ box.frame.taken_at | since(now) }}">
+    <svg viewBox="{{ view | join(' ') }}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Inside the box, {{ box.frame.taken_at | since(now) }}">
       {#- Past the photograph's edge, its own edge carried on, out of focus. -#}
-      <defs><filter id="bx-soft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="14"/></filter>
-        <linearGradient id="bx-edge"><stop offset="0" stop-color="#000"/><stop offset="0.07" stop-color="#fff"/><stop offset="0.93" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
-        <mask id="bx-fade"><rect width="{{ box.frame.width }}" height="{{ box.frame.height }}" fill="url(#bx-edge)"/></mask></defs>
-      <image href="{{ src }}" x="{{ view[0] - 30 }}" y="{{ view[1] - 30 }}" width="{{ view[2] + 60 }}" height="{{ view[3] + 60 }}"
+      <defs><filter id="bx-soft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="16"/></filter>
+        <filter id="bx-melt" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="9"/></filter>
+        <mask id="bx-fade"><rect x="16" y="16" width="{{ box.frame.width - 32 }}" height="{{ box.frame.height - 32 }}" fill="#fff" filter="url(#bx-melt)"/></mask></defs>
+      <image href="{{ src }}" x="{{ view[0] - 40 }}" y="{{ [view[1], 0] | min - 40 }}" width="{{ view[2] + 80 }}" height="{{ [view[3], box.frame.height] | max + 80 }}"
              preserveAspectRatio="none" filter="url(#bx-soft)"/>
       <image href="{{ src }}" width="{{ box.frame.width }}" height="{{ box.frame.height }}" mask="url(#bx-fade)"/>
     </svg>
@@ -48,37 +57,23 @@
     <span class="bx-heat" title="Humidity">{{ icon("drop") }}</span>
     {%- endcall %}
     </div>
-    {%- for one in concerns %}
-    <p class="bx-concern" role="status"><span>{{ one.text }}</span>
-      {%- if one.action %} <a class="btn btn-small" href="{{ one.href }}">{{ one.action }}</a>{% endif %}</p>
-    {%- endfor %}
-  </section>
 
   {%- if tiles %}
   <ul class="bx-jars">
     {%- for tile in tiles %}
     {%- set jar, rise = tile.card.jar, tile.rise %}
     <li class="card">
-      <a class="bx-jar" href="/jars/{{ jar.id }}">
-        {% with rise_pct = tile.card.rise_pct, live_rise = rise, with_title = false, art_class = "", mood = none,
-                overdue = tile.card.status.is_overdue %}{% include "partials/jar_art.html" %}{% endwith %}
-        <span class="bx-jar-says">
-          {%- if rise %}
-          <strong class="bx-rise">{{ "~" if rise.unsure }}{{ rise.rise_pct | round | int | string | replace("-", "\u2212") }}%</strong>
-          {%- else %}
-          <strong class="bx-rise is-none" title="Not read now">– –</strong>
-          {%- endif %}
-          {%- if rise and rise.curve %}
-          <svg class="jg-curve" viewBox="0 0 240 52" aria-hidden="true" focusable="false">
-            <line class="jg-floor" x1="0" x2="240" y1="{{ rise.floor_y }}" y2="{{ rise.floor_y }}"/>
-            <polyline class="jg-line" points="{{ rise.curve }}"{% if jar.cap_color %} style="--cap: {{ jar.cap_color }}"{% endif %}/>
-          </svg>
-          {%- endif %}
-          <span class="bx-jar-facts">
-            {%- if rise %}<span title="Highest since its feed">{{ icon("rise") }}{{ rise.peak_pct | round | int }}%</span>{% endif %}
-            {%- if tile.temp_c is not none %}<span title="Its own temperature">{{ icon("thermo") }}{{ tile.temp_c | temp(temp_unit) }}</span>{% endif %}
-            <span title="Last fed">{{ icon("spoon") }}{{ tile.card.status.last_fed_at | since(now) }}</span>
-          </span>
+      <a class="bx-jar" href="/jars/{{ jar.id }}"{% if jar.cap_color %} style="--cap: {{ jar.cap_color }}"{% endif %}>
+        <span class="bx-jar-name">{{ jar.name }}</span>
+        {%- if rise %}
+        <strong class="bx-rise">{{ "~" if rise.unsure }}{{ rise.rise_pct | round | int }}%</strong>
+        {%- else %}
+        <strong class="bx-rise is-none" title="Not read now">– –</strong>
+        {%- endif %}
+        <span class="bx-jar-facts">
+          {%- if rise %}<span title="Highest since its feed">{{ icon("rise") }}{{ rise.peak_pct | round | int }}%</span>{% endif %}
+          {%- if tile.temp_c is not none %}<span title="Its own temperature">{{ icon("thermo") }}{{ tile.temp_c | temp(temp_unit) }}</span>{% endif %}
+          <span title="Last fed">{{ icon("spoon") }}{{ tile.card.status.last_fed_at | since(now) }}</span>
         </span>
       </a>
     </li>
@@ -86,8 +81,8 @@
   </ul>
   {%- endif %}
 
-  {%- if not chart.empty %}
-  <figure class="card bx-day">
+  {%- for shape, chart in charts.items() if not chart.empty %}
+  <figure class="card bx-day is-{{ shape }}">
     <figcaption><strong>Last 24 hours</strong>
       {%- for line in chart.jars %}<span class="bx-key"{% if line.color %} style="--cap: {{ line.color }}"{% endif %}>{{ line.name }}</span>{% endfor %}
       {%- if chart.temp %}<span class="bx-key is-air">Air</span>{% endif %}</figcaption>
@@ -116,6 +111,7 @@
       {%- endfor %}{% endfor %}
     </svg>
   </figure>
-  {%- endif %}
+  {%- endfor %}
+  </section>
 </div>
 {% endblock %}

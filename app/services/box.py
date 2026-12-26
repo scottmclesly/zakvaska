@@ -815,26 +815,28 @@ class Glance:
 
 #: Round the jars' boxes, as a share of the space they take up.
 VIEW_MARGIN = 0.05
-#: On the box's own page the photograph is the page: this shape, and this
-#: share of the jars' width kept clear at each side for the gauges. Where the
-#: jars stand at the photograph's edge that is past it (box/index.html fills it).
-WIDE_ASPECT, WIDE_SIDE = 16 / 10, 0.16
+#: On the box's own page the photograph is the page: this share of the jars'
+#: width is kept clear at each side for the gauges, and the view is this much
+#: taller than wide, more than any window shows, so the width always fits and
+#: the jars' level zone stays in the middle, with room for the cards over it
+#: and the chart under it. Past the photograph box/index.html fills in.
+WIDE_SIDE, WIDE_TALL = 0.16, 1.3
 #: Width over height of the drawn window (partials/box_art.html). The box
 #: stays a box: a row of jars is wider than this, so what is over and under
 #: them shows too (Scott, 2026-12-25).
 VIEW_ASPECT = 4 / 3
 
 
-def _view(session: Session, frame: BoxFrame) -> tuple[float, float, float, float]:
-    """Where the jars are in this photograph: their boxes as they were found
-    in it. A jar not found is where its box was drawn, moved as the camera
-    did. With no boxes drawn yet, the whole photograph."""
+def _jars_in(session: Session, frame: BoxFrame) -> tuple[float, float, float, float] | None:
+    """Where the jars are in this photograph, left, top, width and height in
+    its pixels: their boxes as they were found in it. A jar not found is where
+    its box was drawn, moved as the camera did. None with no boxes drawn yet."""
     from app.services import rise_dataset  # it imports this module
 
     fw, fh = frame.width, frame.height
     drawn = rois(session)
     if not drawn:
-        return (0, 0, fw, fh)
+        return None
     found = rise_dataset.frame_rois(frame)
     try:
         dx, dy = json.loads(frame.track_json or "{}").get("camera") or (0, 0)
@@ -848,6 +850,17 @@ def _view(session: Session, frame: BoxFrame) -> tuple[float, float, float, float
     top = min(y for _, y, _, _ in boxes) * fh
     width = max(x + w for x, _, w, _ in boxes) * fw - left
     height = max(y + h for _, y, _, h in boxes) * fh - top
+    return left, top, width, height
+
+
+def _view(session: Session, frame: BoxFrame) -> tuple[float, float, float, float]:
+    """The part of the photograph the shelf's window shows: the jars and a
+    little round them, or all of it when no boxes are drawn."""
+    fw, fh = frame.width, frame.height
+    jars = _jars_in(session, frame)
+    if jars is None:
+        return (0, 0, fw, fh)
+    left, top, width, height = jars
     left, top = left - width * VIEW_MARGIN, top - height * VIEW_MARGIN
     right, bottom = left + width * (1 + 2 * VIEW_MARGIN), top + height * (1 + 2 * VIEW_MARGIN)
     left, top, right, bottom = max(left, 0), max(top, 0), min(right, fw), min(bottom, fh)
@@ -864,14 +877,15 @@ def _view(session: Session, frame: BoxFrame) -> tuple[float, float, float, float
 
 
 def wide_view(session: Session, frame: BoxFrame) -> tuple[float, float, float, float]:
-    """The part of the photograph the box's page shows. x may be under zero
-    and the width past the photograph's: the gauges stand clear of the jars."""
-    x, y, w, h = _view(session, frame)
+    """What the box's page shows of it, centred on where the levels are.
+    It runs past the photograph on every side (WIDE_SIDE, WIDE_TALL)."""
+    x, _, w, _ = _view(session, frame)
+    jars = _jars_in(session, frame)
+    middle = jars[1] + jars[3] / 2 if jars else frame.height / 2
     side = w * WIDE_SIDE
     x, w = x - side, w + 2 * side
-    high = min(w / WIDE_ASPECT, frame.height)
-    y = min(max(y + (h - high) / 2, 0), frame.height - high)
-    return (round(x, 1), round(y, 1), round(w, 1), round(high, 1))
+    high = w * WIDE_TALL
+    return (round(x, 1), round(middle - high / 2, 1), round(w, 1), round(high, 1))
 
 
 def seen(session: Session) -> bool:
