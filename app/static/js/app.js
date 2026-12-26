@@ -208,7 +208,9 @@ if ("serviceWorker" in navigator) {
 
   function notify(alert) {
     var bake = alert.kind === "stage_due";
-    var title = bake
+    var title = alert.kind === "timer_due"
+      ? "Time's up: " + alert.subject
+      : bake
       ? "zakvaska: " + alert.subject
       : "zakvaska: feed " + alert.subject;
     var body = bake
@@ -946,4 +948,71 @@ document.addEventListener("click", function (event) {
     var jar = was && document.querySelector('.shelf-jar[aria-describedby="' + was.id + '"]');
     if (jar) show(jar);
   });
+})();
+
+// --- Timers on the kitchen clock --------------------------------------------
+// The server says when a timer ends and rings it through the alerts; this
+// counts down between refreshes, and when one runs out on an open page it
+// chimes and asks for the clock and the banner again at once.
+(function () {
+  var rung = {};
+
+  function two(n) { return (n < 10 ? "0" : "") + n; }
+
+  function left(seconds) {
+    var h = Math.floor(seconds / 3600);
+    var m = Math.floor((seconds % 3600) / 60);
+    return (h ? h + ":" + two(m) : m) + ":" + two(seconds % 60);
+  }
+
+  function chime() {
+    var Sound = window.AudioContext || window.webkitAudioContext;
+    if (!Sound) return;
+    try {
+      var sound = new Sound();
+      [0, 0.35, 0.7].forEach(function (after) {
+        var tone = sound.createOscillator();
+        var loud = sound.createGain();
+        var at = sound.currentTime + after;
+        tone.frequency.value = 880;
+        loud.gain.setValueAtTime(0.0001, at);
+        loud.gain.exponentialRampToValueAtTime(0.3, at + 0.02);
+        loud.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
+        tone.connect(loud).connect(sound.destination);
+        tone.start(at);
+        tone.stop(at + 0.32);
+      });
+      setTimeout(function () { sound.close(); }, 2000);
+    } catch (err) {
+      /* no sound to be had: the banner still says it */
+    }
+  }
+
+  function again() {
+    if (!window.htmx) return;
+    if (document.getElementById("dash-now")) {
+      window.htmx.ajax("GET", "/", { target: "#dash-now", select: "#dash-now", swap: "outerHTML" });
+    }
+    var banner = document.querySelector('[hx-get="/partials/alerts"]');
+    if (banner) window.htmx.ajax("GET", "/partials/alerts", { target: banner, swap: "innerHTML" });
+  }
+
+  function tick() {
+    document.querySelectorAll("[data-countdown]").forEach(function (el) {
+      var ends = Number(el.getAttribute("data-countdown"));
+      var seconds = Math.ceil(ends - Date.now() / 1000);
+      el.textContent = seconds > 0 ? left(seconds) : "time's up";
+      if (seconds > 0) return;
+      // Two timers may end in the same second; one chime is enough.
+      if (rung[ends]) return;
+      rung[ends] = true;
+      chime();
+      // The scheduler wakes on the same second: give it one to write it down.
+      setTimeout(again, 1500);
+    });
+  }
+
+  tick();
+  setInterval(tick, 500);
+  document.addEventListener("htmx:afterSettle", tick);
 })();

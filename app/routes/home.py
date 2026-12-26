@@ -13,6 +13,8 @@ from app.services import (
     demo as demo_service,
     followalong,
     jars as jar_service,
+    kitchen_clock,
+    timers as timer_service,
     plan as plan_service,
     box as box_service,
 )
@@ -61,7 +63,10 @@ def home(request: Request, ctx: Ctx) -> HTMLResponse:
             "rise_chart": rise,
             "ribbon": feeding_ribbon,
             "plans": plans,
-            "underway": underway,
+            "clock": kitchen_clock.read(
+                ctx.session, now=ctx.now, tz=ctx.tz, cards=cards, plans=plans, underway=underway
+            ),
+            "timer_presets": timer_service.PRESETS,
             # The proofing box, once it has ever reported.
             "box": box_service.glance(ctx.session, ctx.now),
             # Each jar's level as the box reads it now, for the shelf.

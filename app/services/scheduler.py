@@ -17,7 +17,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from app.config import get_settings
 from app.db import get_sessionmaker
 from app.models.base import utcnow
-from app.services import alerts, heater, push
+from app.services import alerts, heater, push, timers
 
 log = logging.getLogger("zakvaska.alerts")
 
@@ -47,7 +47,23 @@ def reconcile_now() -> alerts.ReconcileResult:
         _nudges_ahead(session)
         _heater(session)
         _network()
+        wake_for_timers(session, utcnow())
         return result
+
+
+def wake_for_timers(session, now) -> None:
+    """Bring the next tick forward to the moment the next timer ends, if
+    that is sooner. The same job, so there is never a second tick beside
+    it; it goes on once a minute from there."""
+    try:
+        job = _scheduler.get_job(JOB_ID) if _scheduler is not None else None
+        ends = timers.next_end(session, now) if job is not None else None
+        if ends is not None and job.next_run_time is not None and ends < job.next_run_time:
+            job.modify(next_run_time=ends)
+    except Exception as exc:  # noqa: BLE001 - late by a tick, never lost
+        log.warning("timer tick skipped: %s", type(exc).__name__)
+    finally:
+        session.rollback()
 
 
 def _push(session) -> None:
@@ -149,6 +165,8 @@ def start() -> BackgroundScheduler | None:
     )
     scheduler.start()
     _scheduler = scheduler
+    with get_sessionmaker()() as session:
+        wake_for_timers(session, utcnow())
     log.info("alert scheduler started, every %ss", TICK_SECONDS)
     return scheduler
 

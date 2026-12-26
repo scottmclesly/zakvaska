@@ -1,0 +1,19 @@
+{# Starting a timer. Outside the region that refreshes itself, so it is not
+   taken away while it is being filled in. #}
+<form class="timer-form" id="timer-form" popover method="post" action="/timers" aria-labelledby="timer-form-title">
+  <h2 id="timer-form-title">Set a timer</h2>
+  <label class="field"><span>What for <em>(optional)</em></span>
+    <input type="text" name="label" maxlength="60" autocomplete="off" placeholder="Boil the malt"></label>
+  <div class="timer-presets" role="group" aria-label="Start one of these">
+    {%- for minutes in timer_presets %}
+    <button class="btn btn-secondary" type="submit" name="preset" value="{{ minutes }}">{{ minutes }} min</button>
+    {%- endfor %}
+  </div>
+  <div class="timer-own">
+    <label class="field"><span>Hours</span>
+      <input type="number" name="hours" min="0" max="168" step="1" inputmode="numeric" placeholder="0"></label>
+    <label class="field"><span>Minutes</span>
+      <input type="number" name="minutes" min="0" max="999" step="1" inputmode="numeric" placeholder="20"></label>
+    <button class="btn" type="submit" data-own-length>Start</button>
+  </div>
+</form>

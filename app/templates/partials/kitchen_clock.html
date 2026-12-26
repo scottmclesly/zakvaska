@@ -1,0 +1,88 @@
+{# The kitchen clock: always up, over the slate. It tells the time, and every
+   activity's next action is a mark on its dial, where the hour hand will
+   point when it is due (services/kitchen_clock.py). A bake or a timer also
+   gets a line beside it; a jar's next feed is on the slate already, so it is
+   a mark only, and said in words when nothing else is.
+
+   Expects `clock` (kitchen_clock.Clock) and `now`. Drawn in the shelf's pine
+   with a cream face, the same in either theme, like the jars. #}
+{% from "partials/icons.html" import icon %}
+<section class="card kitchen-clock" aria-label="Kitchen clock">
+  <svg class="clock-art" viewBox="0 0 120 120" role="img" aria-label="{{ now | local_time }}">
+    <circle class="clock-shadow" cx="60" cy="63" r="56"/>
+    <circle class="clock-rim" cx="60" cy="60" r="56"/>
+    <circle class="clock-face" cx="60" cy="60" r="49"/>
+    <g class="clock-ticks">
+      {%- for i in range(12) %}
+      <line x1="60" y1="{{ 13 if i % 3 == 0 else 14 }}" x2="60" y2="{{ 19 if i % 3 == 0 else 17.5 }}"
+            {%- if i % 3 == 0 %} class="is-quarter"{% endif %} transform="rotate({{ i * 30 }} 60 60)"/>
+      {%- endfor %}
+    </g>
+    <line class="clock-hand clock-hour" x1="60" y1="65" x2="60" y2="38" transform="rotate({{ clock.hour_deg }} 60 60)"/>
+    <line class="clock-hand clock-minute" x1="60" y1="67" x2="60" y2="25" transform="rotate({{ clock.minute_deg }} 60 60)"/>
+    <circle class="clock-cap" cx="60" cy="60" r="3.6"/>
+    {#- Each kind its own shape, so they are told apart without colour. -#}
+    {%- for mark in clock.marks %}
+    {%- set due, y = mark.due, 17 + mark.ring * 10 %}
+    <g class="clock-mark is-{{ due.kind }}" transform="rotate({{ mark.deg }} 60 60)"
+       {%- if due.color %} style="--cap: {{ due.color }}"{% endif %}>
+      <title>{{ (due.verb ~ " " ~ due.what) | trim }}, {{ due.at | local_time }}</title>
+      {%- if due.kind == "timer" %}
+      <path d="M60 {{ y - 6.4 }}l6.4 6.4-6.4 6.4-6.4-6.4z"/>
+      {%- elif due.kind == "bake" %}
+      <rect x="54.8" y="{{ y - 5.2 }}" width="10.4" height="10.4" rx="1.6"/>
+      {%- else %}
+      <circle cx="60" cy="{{ y }}" r="5.2"/>
+      {%- endif %}
+    </g>
+    {%- endfor %}
+  </svg>
+
+  <div class="clock-words">
+    {% if clock.lines %}
+    <ul class="clock-lines">
+      {% for due in clock.lines %}
+      {% set late = due.is_late(now) %}
+      <li class="clock-line is-{{ due.kind }}{% if late %} is-late{% endif %}">
+        <span class="clock-key" aria-hidden="true"></span>
+        <span class="clock-line-what">
+          {% if due.context %}<span class="now-label">{{ due.context }}</span>{% endif %}
+          {% if due.url %}<a href="{{ due.url }}">{% endif -%}
+          <strong>{% if due.verb %}<span class="clock-verb">{{ due.verb }}</span> {% endif %}{{ due.what }}</strong>
+          {%- if due.url %}</a>{% endif %}
+          {% if due.note %}<span class="now-behind small">{{ due.note }}</span>{% endif %}
+        </span>
+        {% if due.kind == "timer" %}
+        {% set rung = due.at <= now %}
+        <span class="clock-line-when">
+          <span class="clock-time"{% if not rung %} data-countdown="{{ due.at.timestamp() | int }}"{% endif %}>
+            {{- "time's up" if rung else due.at | until(now) -}}
+          </span>
+        </span>
+        <form method="post" action="/timers/{{ due.timer_id }}/stop">
+          <button class="clock-stop" type="submit" aria-label="{{ "Done with" if rung else "Stop" }} {{ due.what }}"
+                  title="{{ "Done" if rung else "Stop" }}">{{ "✓" if rung else "×" }}</button>
+        </form>
+        {% elif due.at %}
+        <span class="clock-line-when">
+          <span class="clock-time">{{ due.at | local_time }}</span>
+          <span class="clock-away">{{ due.at | until(now) }}</span>
+        </span>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% elif clock.late_feeds %}
+    <p class="clock-only"><span class="clock-verb">Feed now</span> {{ clock.late_feeds | join(", ") }}</p>
+    {% elif clock.next_feed %}
+    {% set due = clock.next_feed %}
+    <p class="clock-only"><span class="clock-verb">Next</span> Feed {{ due.what }}</p>
+    <p class="clock-line-when"><span class="clock-time">{{ due.at | local_time }}</span>
+      <span class="clock-away">{{ due.at | until(now) }}</span></p>
+    {% else %}
+    <p class="clock-only">Nothing coming up</p>
+    {% endif %}
+    <button class="btn btn-small btn-secondary clock-add" type="button"
+            popovertarget="timer-form">{{ icon("hourglass") }}Set a timer</button>
+  </div>
+</section>

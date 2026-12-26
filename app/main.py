@@ -40,6 +40,7 @@ from app.routes import (
     station,
     supplies,
     tap,
+    timers,
 )
 from app.services import scheduler
 
@@ -86,6 +87,7 @@ def create_app() -> FastAPI:
     app.include_router(compare.router)
     app.include_router(jars.router)
     app.include_router(alerts.router)
+    app.include_router(timers.router)
     app.include_router(recipes.router)
     app.include_router(equipment.router)
     app.include_router(bakes.router)

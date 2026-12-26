@@ -147,6 +147,8 @@ class AlertKind(enum.StrEnum):
     LID_OFF_DUE = "lid_off_due"
     #: A supply is running low. About an ingredient, not a jar or a step.
     REORDER = "reorder"
+    #: A timer the baker set has run out. About nothing else in the notebook.
+    TIMER_DUE = "timer_due"
 
     @property
     def label(self) -> str:
@@ -157,15 +159,20 @@ class AlertKind(enum.StrEnum):
             AlertKind.FOLD_DUE: "Fold due",
             AlertKind.LID_OFF_DUE: "Lid off",
             AlertKind.REORDER: "Running low",
+            AlertKind.TIMER_DUE: "Timer",
         }[self]
 
     @property
     def is_about_a_bake(self) -> bool:
-        return self not in (AlertKind.FEED_DUE, AlertKind.REORDER)
+        return self not in (AlertKind.FEED_DUE, AlertKind.REORDER, AlertKind.TIMER_DUE)
 
     @property
     def is_reorder(self) -> bool:
         return self is AlertKind.REORDER
+
+    @property
+    def is_timer(self) -> bool:
+        return self is AlertKind.TIMER_DUE
 
     @property
     def is_preheat(self) -> bool:

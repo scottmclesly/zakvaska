@@ -27,7 +27,8 @@ from app.models.enums import AlertKind, BakeMethod
 from app.models.feeding import Feeding
 from app.models.jar import Jar
 from app.models.recipe import RecipeVersion
-from app.services import followalong
+from app.models.timer import Timer
+from app.services import followalong, timers
 from app.services.schedule import last_feeding, next_due_at
 from app.services.units import format_temp
 
@@ -166,6 +167,7 @@ def reconcile(session: Session, now: datetime) -> ReconcileResult:
     from app.services import supplies
 
     supplies.reconcile_alerts(session, now, result)
+    timers.reconcile_alerts(session, now, result)
 
     session.flush()
     return result
@@ -336,6 +338,7 @@ def showing(session: Session, now: datetime) -> list[Alert]:
             .options(
                 selectinload(Alert.jar),
                 selectinload(Alert.ingredient),
+                selectinload(Alert.timer),
                 selectinload(Alert.stage_log)
                 .selectinload(BakeStageLog.bake)
                 .selectinload(Bake.version)
@@ -349,6 +352,9 @@ def showing(session: Session, now: datetime) -> list[Alert]:
 def acknowledge(session: Session, alert: Alert, now: datetime) -> Alert:
     if alert.acknowledged_at is None:
         alert.acknowledged_at = now
+    # Answered in the banner is answered on the clock too.
+    if alert.timer_id is not None and (timer := session.get(Timer, alert.timer_id)):
+        timers.stop(session, timer, now)
     session.flush()
     return alert
 
@@ -358,6 +364,9 @@ def snooze(session: Session, alert: Alert, now: datetime, minutes: int) -> Alert
     if minutes <= 0:
         raise ValueError("Snooze must be a positive number of minutes")
     alert.snoozed_until = now + timedelta(minutes=minutes)
+    # A timer given more time counts down again; the same alert rings.
+    if alert.timer_id is not None and (timer := session.get(Timer, alert.timer_id)):
+        timer.ends_at = alert.snoozed_until
     session.flush()
     return alert
 

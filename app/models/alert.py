@@ -7,8 +7,9 @@ than holding anything in memory.
 
 One table for both kinds, because the lifecycle is the same and so is the
 banner: fire, then acknowledge or snooze. Exactly one of `jar_id`,
-`stage_log_id` and `ingredient_id` is set, and which one it is says what the
-alert is about. The third is a supply running low (`services/supplies.py`).
+`stage_log_id`, `ingredient_id` and `timer_id` is set, and which one it is
+says what the alert is about. The third is a supply running low
+(`services/supplies.py`), the fourth a timer that ran out (`services/timers.py`).
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from app.models.bake import BakeStageLog
     from app.models.ingredient import Ingredient
     from app.models.jar import Jar
+    from app.models.timer import Timer
 
 
 class Alert(Base):
@@ -57,6 +59,8 @@ class Alert(Base):
     #: Set on a supply running low. A plain integer added in place, like
     #: every new pointer; there is one such alert per low spell.
     ingredient_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    #: Set on a timer that has run out. A plain integer, for the same reason.
+    timer_id: Mapped[int | None] = mapped_column(Integer, index=True)
     kind: Mapped[AlertKind] = mapped_column(
         Enum(AlertKind, native_enum=False, validate_strings=True, length=16),
         nullable=False,
@@ -95,6 +99,9 @@ class Alert(Base):
     ingredient: Mapped[Ingredient | None] = relationship(
         primaryjoin="foreign(Alert.ingredient_id) == Ingredient.id", viewonly=True
     )
+    timer: Mapped[Timer | None] = relationship(
+        primaryjoin="foreign(Alert.timer_id) == Timer.id", viewonly=True
+    )
 
     @property
     def effective_due_at(self) -> datetime:
@@ -130,6 +137,10 @@ class Alert(Base):
         return self.ingredient_id is not None
 
     @property
+    def is_about_a_timer(self) -> bool:
+        return self.timer_id is not None
+
+    @property
     def subject(self) -> str:
         """What to call this alert in one short phrase.
 
@@ -152,6 +163,8 @@ class Alert(Base):
         if self.ingredient_id is not None:
             what = self.ingredient.title if self.ingredient is not None else "A supply"
             return f"{what} is running low"
+        if self.timer_id is not None:
+            return self.timer.label if self.timer is not None else "Timer"
         return self.jar.name if self.jar is not None else "something"
 
     @property
@@ -161,6 +174,8 @@ class Alert(Base):
             return f"/bakes/{self.stage_log.bake_id}"
         if self.ingredient_id is not None:
             return f"/supplies/{self.ingredient_id}"
+        if self.timer_id is not None:
+            return "/"
         return f"/jars/{self.jar_id}/feed"
 
     def __repr__(self) -> str:

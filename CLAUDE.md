@@ -86,6 +86,13 @@ Comparing jars and iterating recipes is the point, so the data must be structure
 - The drawn jar moves by one value, `Life` (`services/jars.life_of`: active, hungry,
   overdue, resting), carried as `life-*` on the SVG. Motion is CSS keyframes on
   `transform`/`opacity` only, all inside `prefers-reduced-motion: no-preference`.
+- **The home page's clock is always up** (`services/kitchen_clock.py`, 1.27.0).
+  Hands tell the time; each activity's next action is a mark where the hour
+  hand will point, next twelve hours only. A new kind of process that runs
+  beside a bake is one more function in `_SOURCES` and a shape in
+  `partials/kitchen_clock.html`. Timers (`timer`, `services/timers.py`) ring as
+  alerts (`AlertKind.TIMER_DUE`, `Alert.timer_id`), and
+  `scheduler.wake_for_timers` brings the next tick forward so they ring on time.
 - Folds and the lid are **not steps**, for the reason the preheat is not: they are
   numbers on the step they happen during (`fold_sets`/`fold_every_min` on a bulk
   ferment, `lid_off_after_min` on a pot's single bake step), copied from the settings

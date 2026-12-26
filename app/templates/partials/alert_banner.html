@@ -11,14 +11,19 @@
     address, which is empty once the alert is answered. -#}
 {%- set back_to = back | default(request.url.path) -%}
 {%- set low = alerts | selectattr("is_about_a_supply") | list -%}
-{%- set feeds = alerts | rejectattr("is_about_a_bake") | rejectattr("is_about_a_supply") | list -%}
+{%- set rung = alerts | selectattr("is_about_a_timer") | list -%}
+{%- set feeds = alerts | rejectattr("is_about_a_bake") | rejectattr("is_about_a_supply") | rejectattr("is_about_a_timer") | list -%}
 {%- set steps = alerts | selectattr("is_about_a_bake") | list -%}
 {%- set preheats = steps | selectattr("kind.is_preheat") | list -%}
 <aside class="alert-banner" role="alert" aria-label="Alerts">
   <div class="alert-banner-inner">
     <p class="alert-banner-head">
       <span class="alert-count">{{ alerts | length }}</span>
-      {%- if low and not steps and not feeds %}
+      {%- if rung | length == alerts | length %}
+      timer{{ "" if rung | length == 1 else "s" }} done
+      {%- elif rung %}
+      things need you
+      {%- elif low and not steps and not feeds %}
       suppl{{ "y" if low | length == 1 else "ies" }} running low
       {%- elif not steps and not low %}
       jar{{ "" if feeds | length == 1 else "s" }} need{{ "s" if feeds | length == 1 else "" }} feeding
@@ -58,10 +63,21 @@
           <a class="btn btn-small" href="{{ alert.url }}">Open the bake</a>
           {% elif alert.is_about_a_supply %}
           <a class="btn btn-small" href="{{ alert.url }}#purchase">Bought more</a>
+          {% elif alert.is_about_a_timer %}
+          <form method="post" action="/alerts/{{ alert.id }}/ack">
+            <input type="hidden" name="next" value="{{ back_to }}">
+            <button class="btn btn-small" type="submit">Done</button>
+          </form>
+          <form method="post" action="/alerts/{{ alert.id }}/snooze">
+            <input type="hidden" name="minutes" value="5">
+            <input type="hidden" name="next" value="{{ back_to }}">
+            <button class="btn btn-small btn-secondary" type="submit">5 min more</button>
+          </form>
           {% else %}
           <a class="btn btn-small" href="/jars/{{ alert.jar_id }}/feed">Fed it</a>
           {% endif %}
 
+          {% if not alert.is_about_a_timer %}
           {% for minutes, label in snooze_choices %}
           <form method="post" action="/alerts/{{ alert.id }}/snooze">
             <input type="hidden" name="minutes" value="{{ minutes }}">
@@ -82,6 +98,7 @@
             <input type="hidden" name="next" value="{{ back_to }}">
             <button class="btn btn-small btn-secondary" type="submit">Dismiss</button>
           </form>
+          {% endif %}
         </div>
       </li>
       {% endfor %}

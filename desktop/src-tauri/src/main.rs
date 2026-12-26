@@ -760,7 +760,11 @@ fn showing_alerts(base: &str) -> Option<Vec<(i64, String, String)>> {
                 let id = alert.get("id")?.as_i64()?;
                 let subject = alert.get("subject")?.as_str()?.to_string();
                 let when = alert.get("overdue_by").and_then(|v| v.as_str()).unwrap_or("");
-                let feed = alert.get("kind").and_then(|v| v.as_str()) == Some("feed_due");
+                let kind = alert.get("kind").and_then(|v| v.as_str());
+                let feed = kind == Some("feed_due");
+                if kind == Some("timer_due") {
+                    return Some((id, format!("Time's up: {subject}"), "The timer is done.".to_string()));
+                }
                 // The same words the page uses for its own notifications.
                 Some(if feed {
                     (id, format!("Feed {subject}"), format!("{subject} is {when}."))

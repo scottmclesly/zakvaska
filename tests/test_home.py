@@ -135,56 +135,43 @@ def _bake_underway(client, session, *, with_a_jar=True):
     return start(client, seed_recipe(session))
 
 
-def test_a_loaf_underway_shows_its_clock_even_with_no_jars(client, session):
-    """A yeasted loaf has no starter behind it; its clock still matters."""
-    bake_id = _bake_underway(client, session, with_a_jar=False)
-
-    assert f'class="card bake-clock" href="/bakes/{bake_id}"' in client.get("/").text
-
-
-def test_a_loaf_underway_puts_a_clock_above_the_slate(client, session):
-    bake_id = _bake_underway(client, session)
-
-    page = client.get("/").text
-    side = page.split('id="dash-now"')[1]
-
-    assert f'class="card bake-clock" href="/bakes/{bake_id}"' in side
-    assert 'class="clock-art"' in side
-    # Above the chalkboard, not written on it.
-    assert side.index('class="card bake-clock') < side.index('class="chalkboard"')
-    assert "bake-clock" not in side.split('class="chalkboard"')[1].split("</aside>")[0]
-
-
-def test_no_loaf_underway_no_clock(client, session):
+def test_the_clock_is_always_up(client, session):
     from app.models.enums import JarOrigin
     from app.services import jars as jar_service
 
+    assert "Nothing coming up" in client.get("/").text  # not even a jar
+
     jar_service.create_jar(session, name="Rye", origin=JarOrigin.HOMEMADE)
     session.commit()
+    side = client.get("/").text.split('id="dash-now"')[1]
+
+    assert side.index("kitchen-clock") < side.index('class="chalkboard"')
+
+
+def test_a_loaf_underway_has_a_line_by_the_clock(client, session):
+    """With no jars too: a yeasted loaf has no starter behind it."""
+    bake_id = _bake_underway(client, session, with_a_jar=False)
 
     page = client.get("/").text
+    clock = page.split('kitchen-clock"')[1].split("</section>")[0]
+    assert f'<a href="/bakes/{bake_id}">' in clock
 
-    assert "bake-clock" not in page
-    assert 'class="chalkboard"' in page
+    client.post(f"/bakes/{bake_id}/finish", data={"status": "done"})
+    assert f'<a href="/bakes/{bake_id}">' not in client.get("/").text.split('kitchen-clock"')[1].split("</section>")[0]
 
 
 def test_the_clock_refreshes_with_the_rest_of_right_now(client, session):
     """Its hands are worked out by the server, so it has to be inside the
-    region that asks the server again."""
+    region that asks the server again. The timer's form must not be: a
+    refresh would take it away half filled in."""
     _bake_underway(client, session)
 
     page = client.get("/").text
     region = page.split('id="dash-now"')[1].split('<div class="dash-charts"')[0]
 
     assert 'hx-select="#dash-now"' in page
-    assert "bake-clock" in region
-
-
-def test_a_finished_loaf_takes_the_clock_down(client, session):
-    bake_id = _bake_underway(client, session)
-    client.post(f"/bakes/{bake_id}/finish", data={"status": "done"})
-
-    assert "bake-clock" not in client.get("/").text
+    assert "kitchen-clock" in region
+    assert 'id="timer-form"' not in region and 'id="timer-form"' in page
 
 
 def test_the_sections_stand_centre_with_the_current_one_in_the_middle():

@@ -183,6 +183,7 @@ _TAGS = {
     AlertKind.FOLD_DUE: ("raised_hands",),
     AlertKind.LID_OFF_DUE: ("hourglass_flowing_sand",),
     AlertKind.REORDER: ("shopping_cart",),
+    AlertKind.TIMER_DUE: ("alarm_clock",),
 }
 
 
@@ -215,6 +216,15 @@ def _plain_message(
             title=alert.subject,
             body=supplies.low_sentence(alert) or "Time to buy more.",
             priority="default",
+            tags=tags,
+            click=click,
+        )
+
+    if alert.kind.is_timer:
+        return Message(
+            title=f"Time's up: {alert.subject}",
+            body=f"The timer ended at {when}.",
+            priority="high",
             tags=tags,
             click=click,
         )

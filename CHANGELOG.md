@@ -7,6 +7,22 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.27.0] - 2026-12-25
+
+### Added
+- The kitchen clock is always up on the home page, bake or no bake. Its hands
+  tell the time, and the next action of everything under way is a mark on the
+  dial, where the hour hand will point when it is due: a square is a bake's
+  next step, a diamond a timer, a dot a jar's next feed in its cap's colour.
+- Timers for anything outside a bake: "Set a timer" on the clock, as many at
+  once as you like. One that runs out chimes on an open page and rings
+  through the alerts, so the banner, the desktop notification and the phone
+  push all have it, when it ends and not at the next minute's look.
+
+### Changed
+- The clock's hands used to point at a bake's next step. With several things
+  running they show the time instead, and each bake has a line beside it.
+
 ## [1.26.3] - 2026-12-25
 
 ### Added

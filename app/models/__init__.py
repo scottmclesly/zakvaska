@@ -37,6 +37,7 @@ from app.models.recipe import (
 )
 from app.models.scale_event import ScaleEvent
 from app.models.setting import Setting
+from app.models.timer import Timer
 
 __all__ = [
     "Alert",
@@ -85,4 +86,5 @@ __all__ = [
     "RiseReading",
     "ScaleEvent",
     "Setting",
+    "Timer",
 ]
