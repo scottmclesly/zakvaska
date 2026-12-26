@@ -9,9 +9,9 @@
 #endif
 
 #if ZK_BAD_IMAGE
-#define FW_VERSION "0.3.1-bad"
+#define FW_VERSION "0.3.2-bad"
 #else
-#define FW_VERSION "0.3.1"
+#define FW_VERSION "0.3.2"
 #endif
 #define NODE_NAME "box-node"
 
@@ -60,11 +60,10 @@
 
 // ---- sensors
 // 0 = no air sensor is looked for (the bus is still scanned once, for the
-// i2c line). Off until the sensor is wired to the XIAO's own pads: plugged
-// into the Vision AI's Grove port it cannot be reached (2026-12-07), and the
-// DHT22 search pulses the Vision AI's clock line for nothing.
+// i2c line). On, it is looked for at boot and once a minute until found, on
+// the XIAO's own pads only (pins.h).
 #ifndef USE_AIR_SENSOR
-#define USE_AIR_SENSOR 0
+#define USE_AIR_SENSOR 1
 #endif
 #ifndef READ_EVERY_MS
 #define READ_EVERY_MS 30000

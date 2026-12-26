@@ -26,7 +26,7 @@ over its pure library `nodeproto`, which is linked from
 |---|---|
 | Pure code (`lib/boxnode/`) | 33 host tests pass: the Sensirion checksum against the datasheet's example, each air sensor's conversions, probe names, base64, CRC-32, chunking, and every line and POST body as text |
 | Builds | `xiao_esp32s3`, and `xiao_esp32s3_badimage` (test only: an image that never proves itself, to watch a rollback) |
-| Run on a board | Since 2026-12-07 (0.2.0), on the XIAO ESP32-S3 on its Vision AI V2: photographs (640x480, about 14 kB) come over I2C whole, CRC checked. 0.3.1 (2026-12-07): given the home Wi-Fi by Connect, photographs reach Zakvaska over Wi-Fi, and an update over Wi-Fi went through; a bad image sent the same way rolled itself back. No air sensor has been read yet (it was on the Vision AI's Grove port) and no probe is wired. |
+| Run on a board | Since 2026-12-07 (0.2.0), on the XIAO ESP32-S3 on its Vision AI V2: photographs (640x480, about 14 kB) come over I2C whole, CRC checked. 0.3.1 (2026-12-07): given the home Wi-Fi by Connect, photographs reach Zakvaska over Wi-Fi, and an update over Wi-Fi went through; a bad image sent the same way rolled itself back. No air sensor has been read yet (it was on the Vision AI's Grove port, and 0.3.0 and 0.3.1 did not look for one; 0.3.2 does) and no probe is wired. |
 | Zakvaska's side | `app/services/box_node.py`, through `POST /api/nodes/lines` |
 
 What only a board can still show: that five probes on

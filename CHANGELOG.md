@@ -7,6 +7,14 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.32.1] - 2026-12-26
+
+### Fixed
+- **The box looks for its air sensor again** (box firmware 0.3.2). The search
+  had been left switched off until the sensor was wired to the XIAO, so one
+  wired there would never have been read. It is found within a minute of being
+  plugged in, with no restart. Update the box from Settings, Connections.
+
 ## [1.32.0] - 2026-12-26
 
 ### Added
