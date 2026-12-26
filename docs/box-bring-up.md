@@ -67,8 +67,10 @@ The black feeding band goes where it always goes. The reader knows it.
 ## 4. The air sensor and the probes
 
 1. Wire the air sensor (any of the Grove ones in `firmware/box-node/README.md`):
-   white (SDA) to D4, yellow (SCL) to D5, red to 3V3, black to GND.
-2. Wire the five DS18B20 to D2, all on the one pin, three wires each, with
+   white (SDA) to D4, yellow (SCL) to D5, red to 3V3, black to GND. A DHT22
+   is different: yellow to D1, white left loose. Not the Vision AI's own
+   Grove port, which the XIAO cannot read. Firmware 0.3.2 or later.
+2. Wire the five DS18B20 to D0, all on the one pin, three wires each, with
    **one 4.7 kΩ resistor from the data line to 3V3**. Without it none answer.
 3. Restart the node. `hello` should name the sensor (`"air":"sht4x"` or another) and
    say `"probes":5`. If it says `"air":"absent"`, the `i2c` line after it lists what
