@@ -2,7 +2,7 @@
 {#- The proofing box, as the baker wants it: is it warm enough, how far up
     are the jars, how has the day gone, and is anything wrong
     (services/box_view.py). Nothing here is set; that is Settings, Proofing
-    box, one press away. Pictures before words: a new thing to say is a
+    box, by the header's own button: no second one here. Pictures before words: a new thing to say is a
     drawing or a figure first. -#}
 {% from "partials/icons.html" import icon %}
 {#- An upright gauge on the photograph's edge: red, amber and green up its
@@ -21,10 +21,7 @@
 {%- endmacro -%}
 {% block page_class %}page--wide{% endblock %}
 {% block content %}
-<div class="bx-top">
-  <h1>The box</h1>
-  <a class="bx-setup" href="/box/setup" title="Set up the box" aria-label="Set up the box">{{ icon("gear") }}</a>
-</div>
+<h1 class="bx-title">The box</h1>
 <div class="bx" id="box-live" {{ live("/box", "#box-live") }}>
   <section class="card bx-photo" aria-label="Inside the box">
     <div class="bx-view{% if box and not box.photo_fresh %} is-old{% endif %}">

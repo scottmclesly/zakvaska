@@ -7,6 +7,11 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.28.2] - 2026-12-25
+
+### Removed
+- The settings button on the box's page. The header has one just above it.
+
 ## [1.28.1] - 2026-12-25
 
 ### Changed

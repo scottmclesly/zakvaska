@@ -4738,11 +4738,7 @@ form[data-sending] .btn:disabled { cursor: progress; }
 
 /* --- The box's page (box/index.html) -------------------------------------
    Its photograph with the dials beside it, the jars in a row, the day. */
-.bx-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s-3); }
-.bx-top h1 { margin: 0; }
-.bx-setup { display: grid; place-items: center; width: 44px; height: 44px; color: var(--ink-soft); border-radius: var(--r-pill); }
-.bx-setup:hover { color: var(--ink); background: var(--line); }
-.bx-setup .icon { width: 22px; height: 22px; margin: 0; }
+.bx-title { margin: 0 0 var(--s-3); }
 .bx { display: grid; gap: var(--s-4); }
 .bx > * { min-width: 0; margin: 0; }
 .bx-photo { padding: 0; overflow: hidden; }

@@ -212,6 +212,7 @@ class TestTheWayIn:
         assert "/box/label" not in own and "/box/calibrate" not in own
         main = own.split("<main")[1].split("</main>")[0]
         assert "<form" not in main and "<input" not in main
+        assert "Set up the box" not in main and own.count('href="/settings"') >= 1  # the header's button is the one
 
 
 class TestTheBoxsPage:
