@@ -620,9 +620,62 @@ class RiseSince:
     points: list[RisePoint]
     #: Since when the jar has held less than it was fed, if it does now.
     low_since: datetime | None = None
+    #: The level the rise is measured from, and the photograph it was read on.
+    floor: float | None = None
+    floor_frame: int | None = None
 
 
-def _one_rise(readings: list[RiseReading]) -> RiseSince:
+@dataclass(frozen=True)
+class Level:
+    """A reading with the baker's corrections in it (`_corrected`). The row
+    itself always keeps what the reader said."""
+
+    taken_at: datetime
+    level: float
+    confidence: float
+    frame_id: int | None
+
+
+#: Starter moves slowly between two photographs. Levels further apart than
+#: this, and staying so, are the reader having taken something else for its top.
+JUMP = 0.08
+
+
+def _corrected(readings: list[RiseReading], marked: dict[int, float]) -> list[Level]:
+    """The readings after one feed, put right by the levels the baker marked.
+
+    A reader that is off is off the same way until it lets go of what it
+    mistook for the top. So a mark moves the readings round it too, by as much
+    as it moved its own, back and on to where the reader jumps; between two
+    marks the correction goes evenly from one to the other."""
+    stretches: list[list[RiseReading]] = [[]]
+    alone: list[list[RiseReading]] = []
+    for i, reading in enumerate(readings):
+        stretch = stretches[-1]
+        if stretch and all(abs(r.level - stretch[-1].level) > JUMP for r in readings[i: i + 3]):
+            stretches.append([reading])
+        elif stretch and abs(reading.level - stretch[-1].level) > JUMP:
+            alone.append([reading])  # one misread: a mark on it is about it only
+        else:
+            stretch.append(reading)
+    levels = []
+    for stretch in stretches + alone:
+        known = [(r.taken_at, marked[r.frame_id] - r.level) for r in stretch if r.frame_id in marked]
+        for r in stretch:
+            off = 0.0
+            if known:
+                before = max((k for k in known if k[0] <= r.taken_at), default=known[0])
+                after = min((k for k in known if k[0] >= r.taken_at), default=known[-1])
+                share = (r.taken_at - before[0]) / (after[0] - before[0]) if after[0] > before[0] else 0.0
+                off = before[1] + (after[1] - before[1]) * min(max(share, 0.0), 1.0)
+            levels.append(Level(
+                r.taken_at, min(max(r.level + off, 0.0), 1.0),
+                1.0 if r.frame_id in marked else r.confidence, r.frame_id,
+            ))
+    return sorted(levels, key=lambda one: one.taken_at)
+
+
+def _one_rise(readings: list[RiseReading] | list[Level]) -> RiseSince:
     """The rise after one feed, from its readings in order.
 
     What it rose from is the lowest the starter has stood, not the first
@@ -664,12 +717,20 @@ def _one_rise(readings: list[RiseReading]) -> RiseSince:
         rise = rise_vision.rise_percent(max(level, floor), floor)
         if rise is not None:
             points.append(RisePoint(reading.taken_at, rise, reading.confidence))
-    return RiseSince(points, low_since)
+    stood = next(reading for reading, level in held if level == floor) if any(v == floor for _, v in held) else None
+    return RiseSince(points, low_since, floor, stood.frame_id if stood is not None else None)
 
 
 def _rises(session: Session, jar: Jar, since: datetime) -> list[RiseSince]:
     """Every feed's rise with anything after `since` in it, oldest first,
     each read from its own feed however long ago that was."""
+    return [_one_rise(part) for part in _levels(session, jar, since)]
+
+
+def _levels(session: Session, jar: Jar, since: datetime) -> list[list[Level]]:
+    """The levels after each of those feeds, the baker's marks in them."""
+    from app.models import RiseLabel
+
     fed = [
         at for at in session.scalars(
             select(Feeding.fed_at).where(Feeding.jar_id == jar.id).order_by(Feeding.fed_at)
@@ -690,7 +751,55 @@ def _rises(session: Session, jar: Jar, since: datetime) -> list[RiseSince]:
         while at + 1 < len(fed) and fed[at + 1] <= reading.taken_at:
             at += 1
         parts[at].append(reading)
-    return [_one_rise(part) for part in parts]
+    marked = {
+        label.frame_id: label.level for label in session.scalars(
+            select(RiseLabel).where(RiseLabel.jar_id == jar.id, RiseLabel.level.is_not(None))
+        )
+    }
+    return [_corrected(part, marked) for part in parts]
+
+
+@dataclass(frozen=True)
+class LevelMark:
+    """Where one jar's starter is taken to stand, for drawing on the
+    photograph, so that a wrong level is seen and put right there."""
+
+    jar: Jar
+    x: float  # the inside of the jar, in the photograph's pixels
+    y: float
+    w: float
+    h: float
+    level: float
+    #: The level its rise is measured from, and the photograph that shows it.
+    fed: float | None
+    fed_frame: int | None
+
+    def at(self, level: float) -> float:
+        return round(self.y + (1 - level) * self.h, 2)
+
+
+def level_marks(session: Session, frame: BoxFrame, jars: list[Jar], now: datetime) -> list[LevelMark]:
+    """One for each jar read on this photograph."""
+    from app.services import rise_dataset  # it imports this module
+
+    boxes = rise_dataset.frame_rois(frame)
+    marks = []
+    for jar in jars:
+        if jar.id not in boxes:
+            continue
+        parts = _levels(session, jar, now)
+        part = parts[-1] if parts else []
+        level = next((one.level for one in reversed(part) if one.frame_id == frame.id), None)
+        if level is None:
+            continue
+        rise = _one_rise(part)
+        x, y, w, h = boxes[jar.id]
+        there = session.get(BoxFrame, rise.floor_frame) if rise.floor_frame is not None else None
+        marks.append(LevelMark(
+            jar, x * frame.width, y * frame.height, w * frame.width, h * frame.height, level, rise.floor,
+            there.id if there is not None and jar.id in rise_dataset.frame_rois(there) else None,
+        ))
+    return marks
 
 
 def rise_series(session: Session, jar: Jar, since: datetime) -> list[RisePoint]:

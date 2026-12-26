@@ -125,6 +125,7 @@ def box_page(request: Request, ctx: Ctx):
             "title": "The box",
             "box": glance,
             "view": box.wide_view(ctx.session, frame) if frame else None,
+            "marks": box.level_marks(ctx.session, frame, [tile.card.jar for tile in tiles], ctx.now) if frame else [],
             "temperature": box_view.temperature(ctx.now, panel["target_c"]),
             "humidity": box_view.humidity(ctx.now),
             "heater": panel,
@@ -138,6 +139,22 @@ def box_page(request: Request, ctx: Ctx):
             },
         },
     )
+
+
+@router.post("/box/level")
+def level_save(
+    ctx: Ctx, frame_id: Annotated[int, Form()], jar_id: Annotated[int, Form()], level: Annotated[str, Form()],
+):
+    """A jar's line on the photograph was dragged to where the starter's top
+    really is: a mark like any on `/box/label`, and the rise follows it."""
+    frame = ctx.session.get(BoxFrame, frame_id)
+    if frame is None:
+        raise HTTPException(status_code=404, detail="No such frame")
+    try:
+        rise_dataset.label(ctx.session, frame, jar_id, f.req_float(level, field="Level"), ctx.now)
+    except rise_dataset.DatasetError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _see_other("/box")
 
 
 @router.get("/box/setup", response_class=HTMLResponse)

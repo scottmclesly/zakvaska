@@ -4751,6 +4751,23 @@ form[data-sending] .btn:disabled { cursor: progress; }
 .bx-nothing { display: grid; place-items: center; height: 100%; color: var(--ink-soft); }
 .bx-nothing .icon { width: 56px; height: 56px; margin: 0; }
 
+/* Each jar's level on the photograph. Widths are the screen's, whatever the
+   photograph is scaled to. */
+.bx-mark path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; }
+.bx-mark { --mark: color-mix(in srgb, var(--cap, #d9a066) 62%, #fff); }
+.bx-mark .bx-mark-hit { stroke: transparent; stroke-width: 26px; pointer-events: stroke; }
+.bx-mark .bx-mark-case { stroke: rgb(12 10 8 / 0.65); stroke-width: 5.5px; }
+.bx-mark .bx-mark-line { stroke: var(--mark); stroke-width: 2.5px; }
+.bx-mark .bx-mark-grip { stroke: var(--mark); stroke-width: 13px; }
+.bx-mark .bx-mark-grip.is-rim { stroke: rgb(12 10 8 / 0.75); stroke-width: 18px; }
+.bx-mark .bx-mark-fed { stroke: #fff; stroke-width: 1.5px; stroke-dasharray: 4 5; stroke-linecap: butt; filter: drop-shadow(0 0 1px #000); }
+.bx-mark .bx-mark-foot { stroke: var(--mark); stroke-width: 1.5px; opacity: 0.85; filter: drop-shadow(0 0 1px #000); }
+.bx-mark-level { cursor: ns-resize; outline: none; touch-action: none; }
+.bx-mark-level:hover .bx-mark-line, .bx-mark-level.is-held .bx-mark-line, .bx-mark-level:focus-visible .bx-mark-line { stroke-width: 4px; }
+.bx-mark-level:hover .bx-mark-grip:not(.is-rim), .bx-mark-level.is-held .bx-mark-grip:not(.is-rim), .bx-mark-level:focus-visible .bx-mark-grip:not(.is-rim) { stroke: #fff; }
+.bx-fix { position: absolute; z-index: 3; display: flex; gap: var(--s-1); margin: 0; }
+.bx-fix[hidden] { display: none; }
+
 /* The gauges stand on the photograph, which is the same in either theme, so
    their colours are too: a street light's. The lamp that is lit is the zone
    the reading is in; the others are there, dimmed. */
@@ -4813,6 +4830,8 @@ form[data-sending] .btn:disabled { cursor: progress; }
   .bx-g.is-right { right: 6px; }
   .bx-g-now { font-size: 0.82rem; }
   .bx-g-aim { display: none; }
+  .bx-mark .bx-mark-grip { stroke-width: 11px; }
+  .bx-mark .bx-mark-grip.is-rim { stroke-width: 15px; }
   .bx-heat span { display: none; }
   .bx-rise { font-size: var(--text-xl); }
   .bx-jar { padding: var(--s-2) var(--s-2) var(--s-3); }
@@ -4824,7 +4843,7 @@ form[data-sending] .btn:disabled { cursor: progress; }
      so tall that the photograph runs out. */
   .bx-view { aspect-ratio: auto; height: clamp(440px, 100dvh - 254px, 62vw); }
   /* The chart is taller than the cards, so the jars stand a little high. */
-  .bx-view > svg { height: calc(100% + 64px); margin-top: -64px; }
+  .bx-view > svg { height: calc(100% + 100px); margin-top: -100px; }
   .bx-jars, .bx-day.is-strip { position: absolute; left: 80px; right: 80px; }
   .bx-jars { top: 12px; }
   .bx-day.is-strip { display: block; bottom: 12px; padding: var(--s-2) var(--s-3) 0; }

@@ -653,6 +653,55 @@ class TestARiseReadAsAWhole:
         assert self.rise(0.3, 0.4, confidence=0.1).points == []
 
 
+class TestALevelPutRight:
+    def levels(self, *found, marked=None):
+        rows = [
+            RiseReading(taken_at=T0 + timedelta(minutes=5 * i), level=v, confidence=1.0, frame_id=i)
+            for i, v in enumerate(found)
+        ]
+        return [round(one.level, 3) for one in box._corrected(rows, marked or {})]
+
+    def test_a_mark_moves_the_readings_round_it_as_much(self):
+        assert self.levels(0.3, 0.32, 0.34, 0.36, marked={2: 0.44}) == [0.4, 0.42, 0.44, 0.46]
+
+    def test_but_not_past_where_the_reader_lets_go(self):
+        assert self.levels(0.3, 0.3, 0.3, 0.5, 0.5, 0.5, 0.5, marked={1: 0.4}) == [0.4, 0.4, 0.4, 0.5, 0.5, 0.5, 0.5]
+
+    def test_one_misread_does_not_end_it(self):
+        found = self.levels(0.3, 0.3, 0.7, 0.3, 0.3, marked={0: 0.4})
+        assert found[3:] == [0.4, 0.4] and found[:2] == [0.4, 0.4]
+
+    def test_a_mark_on_a_misread_is_about_it_only(self):
+        assert self.levels(0.3, 0.3, 0.7, 0.3, 0.3, marked={2: 0.3}) == [0.3] * 5
+
+    def test_between_two_marks_it_goes_evenly(self):
+        assert self.levels(0.3, 0.3, 0.3, marked={0: 0.3, 2: 0.4}) == [0.3, 0.35, 0.4]
+
+    def test_nothing_marked_changes_nothing(self):
+        assert self.levels(0.3, 0.9, 0.3, 0.35) == [0.3, 0.9, 0.3, 0.35]
+
+    def test_the_line_is_on_the_photograph_and_dragging_it_moves_the_rise(self, client, session, clock, jar):
+        TestTheRiseCurve().a_day(client, session, clock, jar, [0.3, 0.36, 0.45, 0.6])
+        page = client.get("/box").text
+        frame = box.latest_frame(session)
+        assert page.count('role="slider"') == 1 and 'id="bx-fix"' in page
+        [mark_] = box.level_marks(session, frame, [jar], clock.now)
+        read = session.scalars(select(RiseReading).where(RiseReading.frame_id == frame.id)).one().level
+        assert mark_.level == pytest.approx(read) and mark_.fed < mark_.level
+        before = box.rise_now(session, jar, clock.now).rise_pct
+        answer = client.post(
+            "/box/level", data={"frame_id": frame.id, "jar_id": jar.id, "level": "0.5"}, follow_redirects=False
+        )
+        assert answer.status_code == 303 and answer.headers["location"] == "/box"
+        session.expire_all()
+        [mark_] = box.level_marks(session, frame, [jar], clock.now)
+        assert mark_.level == 0.5 and box.rise_now(session, jar, clock.now).rise_pct != pytest.approx(before)
+        # What the reader said is kept as it was, and so is the photograph.
+        assert session.scalars(select(RiseReading).where(RiseReading.frame_id == frame.id)).one().level == read
+        assert frame.kept
+        assert client.post("/box/level", data={"frame_id": frame.id, "jar_id": jar.id, "level": "3"}).status_code == 422
+
+
 class TestTheRiseCurve:
     def test_a_jar_holding_less_than_it_was_fed_says_so_and_shows_no_rise(self, client, session, clock, jar):
         self.a_day(client, session, clock, jar, [0.4, 0.4, 0.4, 0.6, 0.6, 0.6, 0.12, 0.12, 0.12, 0.12])

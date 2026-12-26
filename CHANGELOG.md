@@ -7,6 +7,18 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.29.0] - 2026-12-25
+
+### Added
+- The box's photograph shows where each jar's level is read: a line at the top
+  of the starter, a dashed one where the rise is measured from, and the foot
+  of the jar. A line that is off can be dragged to the right place and saved.
+
+### Changed
+- A level marked by the baker, there or on Mark the rise, now corrects the
+  jar's rise: that photograph's, and the ones round it that were read the same
+  way. Before, marks were only kept for training.
+
 ## [1.28.3] - 2026-12-25
 
 ### Changed

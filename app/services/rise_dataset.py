@@ -150,6 +150,7 @@ def label(
         session.add(row)
     row.level = None if level is None else round(level, 4)
     row.source, row.labelled_at = source, now
+    frame.kept = True  # a mark is no use without its photograph
     session.commit()
     return row
 

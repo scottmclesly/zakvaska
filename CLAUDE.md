@@ -371,7 +371,13 @@ back; there are no commands for it. Things to hold to:
   under the first), a card per jar over the jars and the last day's chart
   under them, all on the photograph and in one window's height (the level
   zone stays clear: `box.wide_view`); on a phone they are cards below it; and one line with a button only when something is wrong
-  (`box_view.concerns`). No forms, no hints, nothing about training. Its
+  (`box_view.concerns`). No forms, no hints, nothing about training. The one
+  thing done on it is a jar's level (1.29.0): `box.level_marks` draws the
+  line it is read at, the level the rise is measured from and the jar's foot;
+  the line is dragged and saved (`static/js/box_marks.js`, `POST /box/level`)
+  as a `RiseLabel`. **Marks correct the rise** (`box._corrected`): by as much
+  as the mark moved its own reading, the ones round it too, up to where the
+  reader jumps. The `RiseReading` rows keep what the reader said. Its
   settings are the Proofing box tab: `/box/setup` (jar boxes, photos left
   out), `/box/heater`, `/box/calibrate` (probes), `/box/label` (with the
   training set). They are Settings by their looks only: their addresses stay

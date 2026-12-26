@@ -23,6 +23,9 @@
 </div>
 {%- endmacro -%}
 {% block page_class %}page--wide{% endblock %}
+{% block head %}
+<script src="{{ url_for('static', path='/js/box_marks.js') }}?v={{ asset_version }}" defer></script>
+{% endblock %}
 {% block content %}
 <div class="bx" id="box-live" {{ live("/box", "#box-live") }}>
   <header class="bx-head">
@@ -44,7 +47,39 @@
       <image href="{{ src }}" x="{{ view[0] - 40 }}" y="{{ [view[1], 0] | min - 40 }}" width="{{ view[2] + 80 }}" height="{{ [view[3], box.frame.height] | max + 80 }}"
              preserveAspectRatio="none" filter="url(#bx-soft)"/>
       <image href="{{ src }}" width="{{ box.frame.width }}" height="{{ box.frame.height }}" mask="url(#bx-fade)"/>
+      {#- Where each jar's starter is taken to stand: its line, to drag if it
+          is off (static/js/box_marks.js), a dashed one where its rise is
+          measured from, and the foot of the jar both are measured up from. -#}
+      {%- for m in marks %}
+      <g class="bx-mark"{% if m.jar.cap_color %} style="--cap: {{ m.jar.cap_color }}"{% endif %}>
+        <a href="/box/setup" aria-label="{{ m.jar.name }}: the foot of the jar"><title>The foot of the jar, as drawn. Click to move it.</title>
+          <path class="bx-mark-hit" d="M{{ m.x | round(1) }} {{ m.at(0) }}h{{ (m.w * 0.16) | round(1) }}"/>
+          <path class="bx-mark-foot" d="M{{ m.x | round(1) }} {{ m.at(m.level) }}V{{ m.at(0) }}h{{ (m.w * 0.16) | round(1) }}"/></a>
+        {%- if m.fed is not none %}
+        {%- set dash %}<title>Fed at. Its rise is measured from here.</title><path class="bx-mark-hit" d="M{{ m.x | round(1) }} {{ m.at(m.fed) }}h{{ m.w | round(1) }}"/><path class="bx-mark-fed" d="M{{ m.x | round(1) }} {{ m.at(m.fed) }}h{{ m.w | round(1) }}"/>{% endset %}
+        {%- if m.fed_frame %}<a href="/box/label?frame={{ m.fed_frame }}&jar={{ m.jar.id }}" aria-label="{{ m.jar.name }}: the level it was fed at">{{ dash }}</a>{% else %}<g>{{ dash }}</g>{% endif %}
+        {%- endif %}
+        <g class="bx-mark-level" transform="translate(0 {{ m.at(m.level) }})" tabindex="0" role="slider" aria-orientation="vertical"
+           aria-label="{{ m.jar.name }}: the top of the starter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (m.level * 100) | round | int }}"
+           data-jar="{{ m.jar.id }}" data-level="{{ m.level }}" data-top="{{ m.y }}" data-high="{{ m.h }}">
+          <title>{{ m.jar.name }}: the top of the starter. Drag it if it is off.</title>
+          <path class="bx-mark-hit" d="M{{ m.x | round(1) }} 0h{{ m.w | round(1) }}"/>
+          <path class="bx-mark-case" d="M{{ m.x | round(1) }} 0h{{ m.w | round(1) }}"/>
+          <path class="bx-mark-line" d="M{{ m.x | round(1) }} 0h{{ m.w | round(1) }}"/>
+          <path class="bx-mark-grip is-rim" d="M{{ (m.x + m.w * 0.86) | round(1) }} 0h0.01"/>
+          <path class="bx-mark-grip" d="M{{ (m.x + m.w * 0.86) | round(1) }} 0h0.01"/>
+        </g>
+      </g>
+      {%- endfor %}
     </svg>
+    {%- if marks %}
+    <form class="bx-fix" id="bx-fix" method="post" action="/box/level" hidden>
+      <input type="hidden" name="frame_id" value="{{ box.frame.id }}">
+      <input type="hidden" name="jar_id"><input type="hidden" name="level">
+      <button class="btn btn-small" type="submit">Save</button>
+      <button class="btn btn-small btn-secondary" type="button" id="bx-fix-back" aria-label="Put it back">&times;</button>
+    </form>
+    {%- endif %}
     {%- else %}
     <div class="bx-nothing">{{ icon("camera") }}</div>
     {%- endif %}
