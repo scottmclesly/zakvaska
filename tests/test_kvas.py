@@ -250,6 +250,26 @@ class TestPages:
         assert "is-kvas" not in client.get("/bakes").text
 
 
+def test_the_chat_opens_on_the_brew_it_was_asked_from(client, session):
+    from app.services.assistant import chat, tools
+
+    brew = brewed(session, upto="kvas_ferment")
+    kvas.add_check(session, brew, now=NOW, taste="sweet")
+    session.commit()
+    for page in ("/kvas", "/kvas/new"):
+        assert 'hx-get="/assistant/launcher"' in client.get(page).text
+    assert f"/assistant/launcher?brew_id={brew.id}" in client.get(f"/kvas/{brew.id}").text
+    assert f"About Kvas {brew.id}" in client.get(f"/assistant/chat?brew_id={brew.id}").text
+
+    about = chat.open_chat(session, None, brew.id)
+    general = chat.open_chat(session, None)
+    assert about.brew_id == brew.id and general.id != about.id
+    assert f"brew_id {brew.id}" in chat.system_prompt(session, about)
+    read = tools.get_brew(tools.context(session, NOW), {"brew_id": brew.id})
+    assert read["checks"][0]["taste"] == "sweet"
+    assert len(read["steps"]) == len(brew.stage_logs)
+
+
 def test_a_check_can_be_taken_back(client, session):
     at = datetime.now(UTC) - timedelta(hours=12)
     brew = brewed(session, at=at, upto="kvas_ferment")

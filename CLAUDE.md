@@ -604,6 +604,8 @@ page that does the same thing. Things to hold to:
   only when the brew stands in it (`in_box`) and only when it reports.
   A check moves the ferment's planned end (`retime`), so the alerts follow.
 - The alcohol is from the same vessel's lost weight, and is an estimate.
+- The assistant reads a brew (`get_brew`, `AssistantChat.brew_id`) and has no
+  tool that writes to one.
 - The darker brown is tokens on `.is-kvas` (set on `<body>` by the path), in
   both themes. Nothing else restyles a shared part.
 

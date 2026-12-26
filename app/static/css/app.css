@@ -409,12 +409,13 @@ h2:not(.section-title),
   border-bottom-color: var(--accent);
   background: linear-gradient(to top, color-mix(in srgb, var(--accent) 12%, transparent), transparent 85%);
 }
-.nav-icon { width: 20px; height: 20px; flex: 0 0 auto; }
-.navlink.is-here .nav-icon { width: 24px; height: 24px; color: var(--accent); }
+/* One size for every glyph, whichever section you are in; the drawings fill
+   their box alike too (partials/nav_icon.html). */
+.nav-icon { width: 24px; height: 24px; flex: 0 0 auto; }
+.navlink.is-here .nav-icon { color: var(--accent); }
 /* Settings is a utility, not a section: quieter, and never the big one. */
 .nav-settings,
 .nav-settings.is-here { font-size: var(--text-md); padding: 0 var(--s-3); }
-.nav-settings.is-here .nav-icon { width: 20px; height: 20px; }
 
 /* Wider than a phone, the four sections stand in the centre of the header,
    the name at one end and Settings at the other, always in the same order,
@@ -458,8 +459,6 @@ h2:not(.section-title),
   .nav-settings:focus-visible { gap: var(--s-2); }
   .nav-settings:hover > span,
   .nav-settings:focus-visible > span { max-width: 6rem; opacity: 1; }
-  .nav-settings .nav-icon,
-  .nav-settings.is-here .nav-icon { width: 22px; height: 22px; }
 }
 @media (min-width: 640px) and (prefers-reduced-motion: no-preference) {
   .nav-settings { transition: gap 160ms, color 120ms, border-color 120ms, background-color 120ms; }
@@ -514,8 +513,6 @@ h2:not(.section-title),
     color: var(--accent);
     background: color-mix(in srgb, var(--accent) 12%, transparent);
   }
-  .nav-icon,
-  .navlink.is-here .nav-icon { width: 22px; height: 22px; }
   /* Room for the bar, so the last thing on a page is never under it. */
   body { padding-bottom: calc(var(--tap-lg) + var(--s-3) + env(safe-area-inset-bottom)); }
 }

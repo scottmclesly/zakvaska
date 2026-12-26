@@ -185,6 +185,18 @@ def test_the_sections_stand_centre_in_one_group():
     assert "minmax(0, 1fr) repeat(4, auto) minmax(0, 1fr)" in css
 
 
+def test_every_header_glyph_is_one_size():
+    """The section you are in is told by its name and its bar; a glyph that
+    grew with it made the row look uneven (Scott, 2026-12-25)."""
+    import re
+    from pathlib import Path
+
+    css = (
+        Path(__file__).resolve().parent.parent / "app/static/css/app.css"
+    ).read_text(encoding="utf-8")
+    assert re.findall(r"\.nav-icon \{[^}]*width: (\d+)px", css) == ["24"]
+
+
 def test_nav_links_keep_their_order_in_the_page(client):
     for path in ("/", "/recipes", "/bakes", "/kvas", "/settings"):
         nav = client.get(path).text.split('<nav class="sectionnav"')[1].split("</nav>")[0]

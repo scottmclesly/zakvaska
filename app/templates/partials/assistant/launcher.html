@@ -6,7 +6,7 @@
         aria-expanded="false">Ask</button>
 <aside class="assistant-drawer" id="assistant-drawer" aria-label="Assistant" hidden>
   <div class="assistant-drawer-inner"
-       hx-get="/assistant/chat{% if bake_id %}?bake_id={{ bake_id }}{% endif %}"
+       hx-get="/assistant/chat{% if bake_id %}?bake_id={{ bake_id }}{% elif brew_id %}?brew_id={{ brew_id }}{% endif %}"
        hx-trigger="assistant-open from:body once" hx-swap="innerHTML">
     <p class="muted small">Opening…</p>
   </div>

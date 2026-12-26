@@ -97,4 +97,5 @@
 
 {% include "bakes/parts/sheet.html" %}
 </div>
+{% with assistant_brew_id = brew.id %}{% include "partials/assistant/mount.html" %}{% endwith %}
 {% endblock %}

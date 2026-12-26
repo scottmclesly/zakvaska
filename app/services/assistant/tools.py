@@ -1120,6 +1120,64 @@ def whats_happening(ctx: ViewContext, args: dict) -> dict:
     }
 
 
+@tool(
+    "get_brew",
+    "Read one kvas brew",
+    "One brew of kvas in full: what it is made to, how it is doing, every "
+    "step with its planned time and what really happened, what was tasted, "
+    "felt and measured on the way, and the result.",
+    params={"brew_id": {"type": "integer", "description": "From whats_happening."}},
+    required=("brew_id",),
+)
+def get_brew(ctx: ViewContext, args: dict) -> dict:
+    brew = kvas.get_brew(ctx.session, _int(args, "brew_id"))
+    if brew is None:
+        raise ToolError("There is no such brew.")
+    return {
+        **_brew_brief(ctx, brew),
+        "status": brew.status.value,
+        "started_with": brew.culture_label,
+        "sourness_wanted": brew.sourness_label,
+        "kept_at": _temp(ctx, brew.temp_c),
+        "ingredients": [
+            {
+                "name": line.name,
+                "note": line.note or None,
+                "g_per_litre": line.per_l,
+                "amount": _weight(ctx, line.grams, line.name, line.role),
+            }
+            for line in kvas.lines(brew)
+        ],
+        "steps": [
+            {
+                "name": step.name,
+                "planned_start": _when(ctx, step.planned_start),
+                "planned_minutes": step.planned_min,
+                "started": _when(ctx, step.actual_start),
+                "finished": _when(ctx, step.actual_end),
+                "notes": step.notes,
+            }
+            for step in brew.stage_logs
+        ],
+        "checks": [
+            {
+                "at": _when(ctx, one.at),
+                "taste": one.taste,
+                "bottle_feel": one.feel,
+                "bubbles": one.bubbles.value if one.bubbles else None,
+                "ph": one.ph,
+                "temperature": _temp(ctx, one.temp_c),
+                "vessel_weight_g": one.weight_g,
+                "mould": one.mould,
+            }
+            for one in brew.checks
+        ],
+        "result": {
+            "rating": brew.rating, "taste": brew.taste, "fizz": brew.fizz, "next_time": brew.next_time,
+        } if brew.rating or brew.taste or brew.fizz or brew.next_time else None,
+    }
+
+
 def _brew_brief(ctx: ViewContext, brew: Brew) -> dict:
     state = kvas.state_of(ctx.session, brew, now=ctx.now)
     view = followalong.now_view(brew, now=ctx.now)

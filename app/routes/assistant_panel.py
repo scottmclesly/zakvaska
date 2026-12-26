@@ -1,5 +1,5 @@
-"""The assistant panel: a drawer on the home page and a bake's page (counter
-mode included) where the baker chats with the model set up on Settings →
+"""The assistant panel: a drawer on the home page, the kvas pages and a
+bake's page (counter mode included) where the baker chats with the model set up on Settings →
 AI assistant → Use in Zakvaska.
 
 Every answer is HTML for HTMX to put in the drawer. Nothing here waits on
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/assistant")
 Ctx = Annotated[ViewContext, Depends(get_view_context)]
 
 
-def _bake_id(raw: str | None) -> int | None:
+def _id(raw: str | None) -> int | None:
     try:
         return int(raw) if raw not in (None, "") else None
     except ValueError:
@@ -64,24 +64,28 @@ def _panel(request: Request, ctx: ViewContext, chat: AssistantChat) -> HTMLRespo
         context={
             **_log_context(ctx, chat),
             "panel": cfg,
-            "about": chat_service.bake_label(ctx.session, chat.bake_id),
+            "about": chat_service.about_label(ctx.session, chat),
         },
     )
 
 
 @router.get("/launcher", response_class=HTMLResponse)
-def launcher(request: Request, ctx: Ctx, bake_id: str | None = None) -> HTMLResponse:
+def launcher(
+    request: Request, ctx: Ctx, bake_id: str | None = None, brew_id: str | None = None
+) -> HTMLResponse:
     """The Ask button and its drawer, or nothing while the panel is off."""
     cfg = chat_service.config(ctx.session)
     return render(
         request=request, ctx=ctx, name="partials/assistant/launcher.html",
-        context={"panel": cfg, "bake_id": _bake_id(bake_id)},
+        context={"panel": cfg, "bake_id": _id(bake_id), "brew_id": _id(brew_id)},
     )
 
 
 @router.get("/chat", response_class=HTMLResponse)
-def open_chat(request: Request, ctx: Ctx, bake_id: str | None = None) -> HTMLResponse:
-    chat = chat_service.open_chat(ctx.session, _bake_id(bake_id))
+def open_chat(
+    request: Request, ctx: Ctx, bake_id: str | None = None, brew_id: str | None = None
+) -> HTMLResponse:
+    chat = chat_service.open_chat(ctx.session, _id(bake_id), _id(brew_id))
     ctx.session.commit()
     return _panel(request, ctx, chat)
 

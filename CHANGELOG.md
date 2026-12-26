@@ -7,6 +7,17 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.30.1] - 2026-12-25
+
+### Added
+- **Ask on the kvas pages.** The assistant's button is on the kvas shelf, the
+  planner and each brew. On a brew it opens a conversation about that brew,
+  and the assistant can read all of it: amounts, steps and every check.
+
+### Fixed
+- The header's icons are one size, on every page and on the phone's bar. The
+  current section's was larger, and the drawings filled their space unevenly.
+
 ## [1.30.0] - 2026-12-25
 
 ### Added

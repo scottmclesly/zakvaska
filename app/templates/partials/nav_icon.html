@@ -1,21 +1,22 @@
-{# A 22px glyph for a section of the app, for the phone's tab bar. Expects
-   `section`. Drawn with currentColor so the active tab tints it. #}
+{# A glyph for a section of the app. Expects `section`. Drawn with
+   currentColor so the active tab tints it, and each header one fills about
+   the same 16 by 18 of its box, so that none looks smaller than another. #}
 <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none"
      stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
      stroke-linejoin="round">
   {%- if section == "jars" -%}
     {# a jar #}
-    <rect x="8" y="3" width="8" height="3" rx="1"/>
-    <path d="M9 6c0 2-2.5 2.5-2.5 5.5V19a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-7.5C17.5 8.5 15 8 15 6"/>
-    <path d="M6.5 14h11"/>
+    <rect x="6.5" y="3" width="11" height="3.2" rx="1"/>
+    <path d="M7.5 6.2c0 2-3.300 2.600-3.300 5.600V19a2 2 0 0 0 2 2h11.600a2 2 0 0 0 2-2v-7.200c0-3-3.300-3.600-3.300-5.600"/>
+    <path d="M4.2 14h15.600"/>
   {%- elif section == "recipes" -%}
     {# an index card #}
-    <rect x="3.5" y="5" width="17" height="14" rx="2"/>
-    <path d="M7 9.5h10M7 13h10M7 16h6"/>
+    <rect x="4" y="3" width="16" height="18" rx="2"/>
+    <path d="M8 8h8M8 12h8M8 16h5"/>
   {%- elif section == "bakes" -%}
     {# a scored loaf #}
-    <path d="M3.5 15.5c0-5 3.5-8.5 8.5-8.5s8.5 3.5 8.5 8.5c0 1.5-1 2.5-2.5 2.5H6c-1.5 0-2.5-1-2.5-2.5z"/>
-    <path d="M9 10.5l1.5 3M12.5 10l1.5 3M16 11l1 2.5"/>
+    <path d="M3 16.5C3 9 6.500 4 12 4s9 5 9 12.500c0 2-1.200 3.500-3 3.500H6c-1.800 0-3-1.500-3-3.500z"/>
+    <path d="M7.5 10l2 4.500M11.300 8.500l2 4.500M15.500 9.500l1.700 4"/>
   {%- elif section == "kvas" -%}
     {# a mug with a head of foam #}
     <path d="M5.5 9.500h10V19a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2z"/>
@@ -38,8 +39,8 @@
     <path d="M5 7h14M9 11v5M11.5 11v5M14 11v5M16 11v5"/>
   {%- elif section == "settings" -%}
     {# sliders #}
-    <path d="M4 7h9M17 7h3M4 17h3M11 17h9"/>
-    <circle cx="15" cy="7" r="2"/>
-    <circle cx="9" cy="17" r="2"/>
+    <path d="M3.500 6.500h9M17.500 6.500h3M3.500 17.500h3M11.500 17.500h9"/>
+    <circle cx="15" cy="6.500" r="2.500"/>
+    <circle cx="9" cy="17.500" r="2.500"/>
   {%- endif -%}
 </svg>

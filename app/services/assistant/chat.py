@@ -43,6 +43,7 @@ from app.models.assistant_chat import (
     AssistantMessage,
 )
 from app.models.bake import Bake
+from app.models.brew import Brew
 from app.models.base import utcnow
 from app.models.jar import Jar
 from app.services import settings_store
@@ -224,21 +225,29 @@ def usage_for(session: Session, month: str) -> dict[str, list[int]]:
 # --- Conversations --------------------------------------------------------
 
 
-def current(session: Session, bake_id: int | None) -> AssistantChat | None:
+def current(
+    session: Session, bake_id: int | None, brew_id: int | None = None
+) -> AssistantChat | None:
     query = select(AssistantChat).where(AssistantChat.archived.is_(False))
     query = query.where(
-        AssistantChat.bake_id == bake_id if bake_id is not None else AssistantChat.bake_id.is_(None)
+        AssistantChat.bake_id.is_not_distinct_from(bake_id),
+        AssistantChat.brew_id.is_not_distinct_from(brew_id),
     )
     return session.scalar(query.order_by(AssistantChat.id.desc()).limit(1))
 
 
-def open_chat(session: Session, bake_id: int | None) -> AssistantChat:
-    """The conversation for this bake (or the general one), made if need be."""
+def open_chat(
+    session: Session, bake_id: int | None, brew_id: int | None = None
+) -> AssistantChat:
+    """The conversation for this bake or brew (or the general one), made if
+    need be."""
     if bake_id is not None and session.get(Bake, bake_id) is None:
         bake_id = None
-    found = current(session, bake_id)
+    if brew_id is not None and (bake_id is not None or session.get(Brew, brew_id) is None):
+        brew_id = None
+    found = current(session, bake_id, brew_id)
     if found is None:
-        found = AssistantChat(bake_id=bake_id, updated_at=utcnow())
+        found = AssistantChat(bake_id=bake_id, brew_id=brew_id, updated_at=utcnow())
         session.add(found)
         session.flush()
     return found
@@ -248,7 +257,7 @@ def new_chat(session: Session, chat: AssistantChat) -> AssistantChat:
     """Put this conversation away (never deleted) and start a fresh one."""
     chat.archived = True
     session.flush()
-    return open_chat(session, chat.bake_id)
+    return open_chat(session, chat.bake_id, chat.brew_id)
 
 
 def is_busy(chat: AssistantChat, now: datetime) -> bool:
@@ -317,6 +326,9 @@ answer_peak. Call hints_for_step for the notebook's own tips.
 folds, stretching, pre-shaping or poke test; smooth it with a wet hand, judge \
 the proof by cracks and volume, and let the loaf rest before cutting (a rye \
 usually wants a day). get_bake says which dough it is.
+- Kvas is a drink fermented from rye, not a loaf: get_brew says how a brew is \
+doing. You can read a brew but not write to it, so when the baker did or \
+tasted something, tell them which button on the brew's page to press.
 - Short answers: the baker may be reading with flour on their hands. Plain \
 words, no tables.
 """
@@ -333,6 +345,11 @@ def system_prompt(session: Session, chat: AssistantChat) -> str:
                 f"\nThis conversation is about bake {bake.id}. Start from get_bake "
                 f"with bake_id {bake.id} when you need its state.\n"
             )
+    if chat.brew_id is not None:
+        text += (
+            f"\nThis conversation is about kvas brew {chat.brew_id}. Start from "
+            f"get_brew with brew_id {chat.brew_id} when you need its state.\n"
+        )
     return text
 
 
@@ -656,10 +673,13 @@ def undo_action(session: Session, message: AssistantMessage, now: datetime) -> u
     return done
 
 
-def bake_label(session: Session, bake_id: int | None) -> str | None:
-    if bake_id is None:
+def about_label(session: Session, chat: AssistantChat) -> str | None:
+    if chat.brew_id is not None:
+        brew = session.get(Brew, chat.brew_id)
+        return brew.label if brew is not None else None
+    if chat.bake_id is None:
         return None
-    bake = session.get(Bake, bake_id)
+    bake = session.get(Bake, chat.bake_id)
     if bake is None:
         return None
     return f"{bake.version.recipe.name}" if bake.version and bake.version.recipe else f"Bake {bake.id}"
