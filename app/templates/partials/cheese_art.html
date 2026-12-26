@@ -1,6 +1,6 @@
 {# A cheese or a kefir, drawn by where it has got to: milk in a pot under a
    cloth, the set curd scored by a knife, curds in whey, the cloth hung over
-   a bowl, the press, a bowl of curds or a cut wheel; for kefir a jar, then a
+   a bowl, the press, then the cheese it is; for kefir a jar, then a
    bottle. Expects `state` (services/cheese.State) and `cheese`. Optionally
    `art_class`. It moves only by the jars' own `life-*`. #}
 {%- set at = state.vessel -%}
@@ -73,23 +73,10 @@
   <path class="cheese-fold" d="M20 66 h32 M20 73 h32 M20 80 h32"/>
   <rect class="cheese-whey" x="17" y="86" width="38" height="4" rx="2"/>
 
-  {%- elif at == "wheel" %}
-  {#- A wheel with a wedge out of it. -#}
-  <path class="cheese-rind" d="M6 64 v18 A30 14 0 0 0 48 94.800 V76.800 L36 64 z"/>
-  <path class="cheese-inside" d="M36 64 H66 V82 H48 V76.800 z"/>
-  <path class="cheese-body" d="M36 64 L48 76.800 A30 14 0 1 1 66 64 z"/>
-  <path class="cheese-line" d="M6 64 v18 A30 14 0 0 0 48 94.800 V76.800 M66 64 V82 H48"/>
-
   {%- else %}
-  {#- Loose curds, heaped in a bowl. -#}
-  <g class="cheese-curds">
-    {%- for x, y, r in [(36, 49, 6), (28, 54, 6.500), (44, 54, 6.500), (21, 61, 6), (36, 59, 7), (51, 61, 6), (15, 67, 5), (28, 66, 7), (44, 66, 7), (57, 67, 5)] %}
-    <circle cx="{{ x }}" cy="{{ y }}" r="{{ r }}"/>
-    {%- endfor %}
-  </g>
-  {%- if cheese.flavour %}
-  <path class="cheese-herb" d="M25 53 l3 -2 M41 50 l3 2 M33 60 l3 1 M48 60 l2 -3 M20 64 l3 1 M38 67 l3 -2"/>
-  {%- endif %}
-  <path class="cheese-pot" d="M6 69 h60 q-2 28 -22 28 h-16 q-20 0 -22 -28 z"/>
+  {#- Made: the cheese it is, as on the recipes' shelf. -#}
+  <svg x="-6" y="40" width="84" height="65" viewBox="0 0 96 74" overflow="visible">
+    {%- with shape = cheese.shape, flavour = cheese.flavour, bare = true %}{% include "partials/cheese_type.html" %}{% endwith %}
+  </svg>
   {%- endif %}
 </svg>

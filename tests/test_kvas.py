@@ -11,9 +11,17 @@ from app.models.brew import Brew, BrewIngredientUse
 from app.models.enums import AlertKind, BakeStatus, BubbleLevel
 from app.models.ingredient import Ingredient
 from app.services import alerts as alert_service
-from app.services import bakeplan, followalong, kitchen_clock, kvas, push, supplies
+from app.services import bakeplan, followalong, kitchen_clock, kvas, measures, push, settings_store, supplies
 
 NOW = datetime(2026, 12, 25, 15, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _litres(session):
+    """These speak litres; the gallons have tests of their own
+    (tests/test_volume_units.py)."""
+    settings_store.set_setting(session, "volume_unit", measures.LITRE)
+    session.commit()
 
 
 def mix(**changed) -> kvas.Mix:
@@ -350,11 +358,11 @@ class TestPages:
 
     def test_the_crusts_on_hand_decide_the_litres(self, client):
         page = client.get("/kvas/new/form", params={"style": "crusts", "have": "288 g", "litres": "9"}).text
-        assert 'name="litres" id="kvas-litres" type="number" min="0.25" max="50" step="any" inputmode="decimal"\n             value="2"' in page
+        assert 'name="litres" id="kvas-litres" value="2 L"' in page
 
     def test_changing_the_grist_brings_its_own_ratio(self, client):
         page = client.get("/kvas/new/form", params={"style": "malt", "was_style": "crusts", "grist_per_l": "144"}).text
-        assert 'id="kvas-grist" type="number" min="1" max="400" step="any" value="10"' in page
+        assert 'id="kvas-grist" type="number" min="0" step="any" value="10"' in page
 
     @pytest.mark.parametrize("query", [
         "litres=abc", "at=never", "offset=1e99", "again=999", "jar=x&culture=starter", "temp=nan", "litres=inf",

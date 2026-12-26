@@ -1,10 +1,11 @@
-{# What goes in. Expects `lines` (services/cheese.Line) and `vessels`. The
-   salt has no amount until the curd is weighed. #}
+{# What goes in. Expects `lines` (services/cheese.Line), `vessels` and
+   `dose_unit`. The salt has no amount until the curd is weighed. Cups and
+   spoons carry their grams beside them. #}
 <table class="data kvas-weigh">
   <thead>
     <tr>
       <th scope="col">Ingredient</th>
-      <th scope="col" class="numeric">g per litre</th>
+      <th scope="col" class="numeric">To a {{ "gallon" if volume_unit == "gallon" else "litre" }}</th>
       <th scope="col" class="numeric">Amount</th>
     </tr>
   </thead>
@@ -14,10 +15,13 @@
       <td>{{ line.name }}
         {%- if line.note %} <span class="muted small">{{ line.note }}</span>{% endif %}
         {%- if line.litres and vessels and vessels > 1 %} <span class="muted small">in {{ vessels }} vessels</span>{% endif %}</td>
-      <td class="numeric">{{ line.per_l | num if line.per_l else "" }}</td>
+      <td class="numeric">{% if line.per_l %}{{ (line.per_l * litres_in(volume_unit)) | weigh(dose_unit, line.name, line.role) }}{% endif %}</td>
       <td class="numeric strong">
-        {%- if line.litres %}{{ line.litres | volume(weight_unit) }}
-        {%- elif line.grams %}{{ line.grams | weigh(weight_unit, line.name, line.role) }}
+        {%- if line.litres %}{{ line.litres | volume(volume_unit) }}
+        {%- elif line.count %}{{ line.count }}
+        {%- elif line.grams %}
+        {%- if dose_unit == "us_volume" %}<span class="muted small cheese-grams">{{ line.grams | round(0 if line.grams >= 10 else 1) | num }} g</span> {% endif -%}
+        {{ line.grams | weigh(dose_unit, line.name, line.role) }}
         {%- else %}<span class="muted" title="Worked out once the drained curd is weighed">—</span>{% endif %}</td>
     </tr>
     {% endfor %}

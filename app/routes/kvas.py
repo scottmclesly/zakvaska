@@ -19,6 +19,7 @@ from app.services import kvas
 from app.services import bakes as bake_service
 from app.services import box as box_service
 from app.services import jars as jar_service
+from app.services import measures
 from app.services import photos as photo_service
 from app.services import settings_store
 from app.services.ferment import scale_reading
@@ -86,10 +87,12 @@ def _read_mix(ctx: ViewContext, params) -> tuple[kvas.Mix, dict, list[str]]:
     def ratio(name: str, usual: float, keep: bool, high: float) -> float:
         if earlier is not None and name not in params:
             usual = getattr(earlier, name)
-        return number(name, usual, 0.0, high) if keep else usual
+        return fields.ratio(name, usual, 0.0, high) if keep else usual
 
     grist = ratio("grist_per_l", usual_style.grist_g, same_style, 400) or usual_style.grist_g
-    litres = number("litres", earlier.litres if earlier else 3.0, kvas.MIN_L, kvas.MAX_L)
+    # Three litres to begin with, or as near as a gallon jar says it.
+    usual_l = 0.75 * measures.litres_in(ctx.volume_unit) if ctx.volume_unit == measures.GALLON else 3.0
+    litres = fields.volume("litres", earlier.litres if earlier else usual_l, kvas.MIN_L, kvas.MAX_L)
     # Typing the litres after the crusts means the litres.
     same_litres = fields.same("litres", params.get("litres"))
     fresh = style == "crusts" and (
@@ -121,7 +124,7 @@ def _read_mix(ctx: ViewContext, params) -> tuple[kvas.Mix, dict, list[str]]:
     mix = kvas.Mix(
         style=style, culture=culture,
         sourness=pick("sourness", words.SOURNESS, "medium"),
-        litres=litres if have else round(litres, 2), grist_per_l=grist,
+        litres=litres, grist_per_l=grist,
         sugar_per_l=ratio("sugar_per_l", usual_style.sugar_g, same_style, 200),
         culture_per_l=ratio("culture_per_l", usual_culture.per_l, same_culture, 200),
         temp_c=temp_c, in_box=in_box, jar_id=jar.id if jar else None,
@@ -245,7 +248,7 @@ def strained(ctx: Ctx, brew_id: int, litres: Annotated[str, Form()] = ""):
     """What came through the strainer: the sugar and the culture follow it."""
     brew = _load(ctx, brew_id)
     try:
-        value = f.opt_float(litres, field="Litres")
+        value = measures.volume_from(litres, ctx.volume_unit, kept=brew.strained_l)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     if value is not None and not kvas.MIN_L <= value <= kvas.MAX_L:

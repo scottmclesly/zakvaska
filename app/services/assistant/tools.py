@@ -155,6 +155,7 @@ def context(session: Session, now: datetime | None = None) -> ViewContext:
         tz=get_settings().tz,
         temp_unit=settings_store.temp_unit(session),
         weight_unit=settings_store.weight_unit(session),
+        volume_unit=settings_store.volume_unit(session),
     )
 
 
@@ -304,6 +305,7 @@ def _units(ctx: ViewContext) -> dict[str, str]:
     return {
         "temperature": f"°{ctx.temp_unit}",
         "weight": measures.UNIT_LABELS.get(ctx.weight_unit, ctx.weight_unit),
+        "liquids": measures.VOLUME_LABELS[ctx.volume_unit],
     }
 
 
@@ -1154,7 +1156,8 @@ def get_brew(ctx: ViewContext, args: dict) -> dict:
             {
                 "name": line.name,
                 "note": line.note or None,
-                "g_per_litre": line.per_l,
+                f"g_per_{ctx.volume_unit}": round(line.per_l * measures.litres_in(ctx.volume_unit), 2)
+                if line.per_l is not None else None,
                 "amount": _weight(ctx, line.grams, line.name, line.role),
             }
             for line in kvas.lines(brew)
@@ -1185,7 +1188,7 @@ def _brew_brief(ctx: ViewContext, brew: Brew) -> dict:
     return {
         "brew_id": brew.id,
         "made_from": brew.style_label,
-        "litres": brew.volume_l,
+        "volume": measures.volume_text(brew.volume_l, ctx.volume_unit),
         "state": state.label,
         "advice": state.todo or None,
         "on_now": view.running.name if view.running else None,
@@ -1212,7 +1215,7 @@ def _batch_steps(ctx: ViewContext, batch) -> list[dict]:
 @tool(
     "get_cheese",
     "Read one cheese or kefir",
-    "One batch of fresh cheese or kefir in full: the milk and culture, how it "
+    "One batch of fresh cheese or kefir in full: the milk and what sets it, how it "
     "is doing, every step with its planned time and what really happened, "
     "what was seen, tasted and measured, the drained curd, its yield and the "
     "salt for it, how long it keeps, and the result.",
@@ -1227,7 +1230,8 @@ def get_cheese(ctx: ViewContext, args: dict) -> dict:
     return {
         **_cheese_brief(ctx, cheese),
         "status": cheese.status.value,
-        "started_with": cheese.culture_label,
+        "coagulant": cheese.coagulant_label,
+        "recipe": f"{cheese.recipe_version.recipe.name}, {cheese.recipe_version.label}" if cheese.recipe_version else None,
         "kept_at": _temp(ctx, cheese.temp_c),
         "curd_warmed_to": _temp(ctx, cheese.warm_c),
         "pressed": cheese.pressed,
@@ -1236,20 +1240,22 @@ def get_cheese(ctx: ViewContext, args: dict) -> dict:
             {
                 "name": line.name,
                 "note": line.note or None,
-                "amount": measures.volume_text(line.litres, ctx.weight_unit) if line.litres
-                else _weight(ctx, line.grams, line.name, line.role) if line.grams else "once the curd is weighed",
+                "amount": measures.volume_text(line.litres, ctx.volume_unit) if line.litres
+                else line.count or (
+                    _weight(ctx, line.grams, line.name, line.role) if line.grams else "once the curd is weighed"
+                ),
             }
             for line in cheese_service.lines(cheese)
         ],
         "drained_curd_g": round(made.curd_g) if made else None,
         "yield_percent_of_milk": round(made.percent, 1) if made else None,
-        "whey": measures.volume_text(cheese.whey_l, ctx.weight_unit) or None,
+        "whey": measures.volume_text(cheese.whey_l, ctx.volume_unit) or None,
         "keeps_until": _when(ctx, cheese_service.keeps_until(cheese)),
         "steps": _batch_steps(ctx, cheese),
         "checks": [
             {
                 "at": _when(ctx, one.at),
-                "look": cheese_words.LOOKS[cheese.kind][one.look] if one.look else None,
+                "look": cheese_service.looks(cheese)[one.look] if one.look else None,
                 "taste": cheese_words.TASTES[one.taste] if one.taste else None,
                 "ph": one.ph,
                 "temperature": _temp(ctx, one.temp_c),
@@ -1270,7 +1276,8 @@ def _cheese_brief(ctx: ViewContext, cheese: Cheese) -> dict:
     return {
         "cheese_id": cheese.id,
         "making": cheese.kind,
-        "milk": measures.volume_text(cheese.litres, ctx.weight_unit),
+        "name": cheese.label,
+        "milk": f"{measures.volume_text(cheese.litres, ctx.volume_unit)} of {cheese.milk_label.lower()}",
         "state": state.label,
         "advice": state.todo or None,
         "on_now": view.running.name if view.running else None,

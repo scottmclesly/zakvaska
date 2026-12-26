@@ -19,6 +19,7 @@ import pytest
 from sqlalchemy import select
 
 from app.config import get_settings
+from app.models.ingredient import Ingredient
 from app.models.enums import (
     IngredientRole,
     JarOrigin,
@@ -680,6 +681,32 @@ class TestAnExportFromAnOlderSchema:
         assert jar.name == "Old Rye"
         assert jar.cap_color is None
         assert jar.state is JarState.ACTIVE
+
+    def test_a_table_the_migrations_fill_and_words_as_an_export_says_them(self, session, tmp_path):
+        """The first ingredients are written by a migration, and an export
+        says "active" where the column holds ACTIVE."""
+        path = old_export(tmp_path, revision="d1e7b4c9a2f6")
+        with zipfile.ZipFile(path) as archive:
+            held = {name: archive.read(name) for name in archive.namelist()}
+        jar = json.loads(held["json/jar.json"])[0] | {"state": "active", "origin": "homemade"}
+        flour = {
+            "id": 1, "name": "Ours", "role": "flour", "position": 1, "archived": False,
+            "created_at": "2026-12-01T06:58:03+00:00", "reorder_days": 7,
+        } | dict.fromkeys((
+            "calories", "protein", "fat", "saturated_fat", "trans_fat", "carbs", "fiber", "sugars",
+            "cholesterol", "sodium", "iron",
+        ), 0.0)
+        manifest = json.loads(held["manifest.json"])
+        manifest["tables"] = {"jar": 1, "ingredient": 1}
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("json/jar.json", json.dumps([jar]))
+            archive.writestr("json/ingredient.json", json.dumps([flour]))
+            archive.writestr("manifest.json", json.dumps(manifest))
+
+        backup_service.restore(session, path)
+
+        assert jar_service.list_jars(session)[0].state is JarState.ACTIVE
+        assert [one.name for one in session.scalars(select(Ingredient))] == ["Ours"]
 
     def test_the_timestamps_arrive_as_the_same_instants(self, session, tmp_path):
         backup_service.restore(session, old_export(tmp_path))

@@ -13,9 +13,17 @@ from app.models.cheese import Cheese, CheeseIngredientUse
 from app.models.enums import AlertKind, BakeStatus
 from app.models.ingredient import Ingredient
 from app.services import alerts as alert_service
-from app.services import bakeplan, cheese, kitchen_clock, measures, push, supplies
+from app.services import bakeplan, cheese, kitchen_clock, measures, push, settings_store, supplies
 
 NOW = datetime(2026, 12, 26, 15, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _litres(session):
+    """These speak litres; the gallons have tests of their own
+    (tests/test_volume_units.py)."""
+    settings_store.set_setting(session, "volume_unit", measures.LITRE)
+    session.commit()
 
 
 def mix(**changed) -> cheese.Mix:
@@ -43,15 +51,15 @@ def made(session, one=None, *, at=NOW, upto=None) -> Cheese:
 
 class TestAmounts:
     def test_five_gallons_of_milk(self):
-        litres = measures.parse_volume("5 gal", measures.METRIC)
+        litres = measures.parse_volume("5 gal", measures.LITRE)
         assert litres == pytest.approx(18.93, abs=0.01)
         by_name = {line.name: line for line in cheese.lines(mix(litres=litres))}
         assert by_name["Milk"].litres == litres
         assert by_name["Kefir"].grams == pytest.approx(1893, abs=1)
 
     @pytest.mark.parametrize(("text", "unit", "litres"), [
-        ("4", measures.METRIC, 4), ("2.5 l", measures.METRIC, 2.5), ("4.12 kg", measures.METRIC, 4),
-        ("1", measures.US_VOLUME, 3.785), ("3 qt", measures.METRIC, 2.839), ("", measures.METRIC, None),
+        ("4", measures.LITRE, 4), ("2.5 l", measures.LITRE, 2.5), ("4.12 kg", measures.LITRE, 4),
+        ("1", measures.GALLON, 3.785), ("3 qt", measures.LITRE, 2.839), ("", measures.LITRE, None),
     ])
     def test_milk_is_read_as_it_is_said(self, text, unit, litres):
         found = measures.parse_volume(text, unit)
@@ -193,7 +201,7 @@ class TestState:
                 assert state.label
                 assert state.x is None or 0 <= state.x <= 1
                 drawn.add(state.vessel)
-        assert drawn <= {"milk", "set", "curd", "drain", "press", "cheese", "wheel", "jar", "bottle"}
+        assert drawn <= {"milk", "set", "curd", "drain", "press", "made", "jar", "bottle"}
 
 
 class TestAlertsAndClock:
@@ -249,7 +257,7 @@ class TestPages:
             assert client.post(f"{url}/stages/{step.id}/start").status_code == 200
             page = client.get(url)
             assert page.status_code == 200
-            if step.step_key in cheese.SOURING:
+            if step.step_key in cheese.SETTING:
                 assert "How is it?" in page.text
                 assert client.post(f"{url}/checks", data={"look": "clean", "temp": "72"}).status_code == 200
                 assert client.post(f"{url}/checks", data={}).status_code == 400
@@ -291,7 +299,7 @@ class TestPages:
             "kind": "kefir", "was_kind": "cheese", "culture": "kefir", "was_culture": "kefir",
             "culture_per_l": "100", "litres": "9 l", "set_h": "30",
         }).text
-        assert re.search(r'id="cheese-dose"[^>]*value="50"', page)
+        assert re.search(r'id="cheese-culture_per_l"[^>]*value="50 g"', page)
         assert "cheese-salt" not in page
 
     def test_pressing_brings_its_own_salt_and_the_bakers_own_stays(self, client):
@@ -313,7 +321,8 @@ class TestPages:
         client.post("/cheese/start", data={"kind": "cheese"})
         assert alert_service.showing(session, datetime.now(UTC)) == []
 
-    def test_only_cheese_wears_cream(self, client):
+    def test_only_cheese_wears_milk_white(self, client):
+        assert '<html lang="en" class="is-cheese">' in client.get("/cheese").text
         for path in ("/bakes", "/kvas"):
             assert "is-cheese" not in client.get(path).text
 
@@ -342,4 +351,5 @@ def test_the_chat_opens_on_the_batch_it_was_asked_from(client, session):
     assert f"cheese_id {batch.id}" in chat.system_prompt(session, about)
     read = tools.get_cheese(tools.context(session, NOW), {"cheese_id": batch.id})
     assert read["checks"][0]["ph"] == 5.0
+    assert read["coagulant"] == "Kefir" and read["milk"].endswith("of milk")
     assert len(read["steps"]) == len(batch.stage_logs)

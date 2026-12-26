@@ -7,6 +7,35 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.34.0] - 2026-12-26
+
+### Added
+- **Cheeses in the recipe book.** Nine to begin with, on a shelf of their own
+  beside the breads: cottage cheese, farmer's cheese with herbs and garlic,
+  queso blanco, lemon ricotta, queso fresco, Neufchâtel, quick mozzarella,
+  creamed cottage cheese and milk kefir. Each scales to the milk in hand, keeps
+  its versions, and names its source. Write your own beside them.
+- **Choose the coagulant**: kefir, buttermilk, kefir grains, rennet tablets,
+  lemon juice, vinegar or citric acid. The dose, the warmth and the hours
+  follow it. Rennet is counted in the quarters a tablet breaks into, from what
+  your own packet says one sets, and its set is followed in minutes.
+- **Again, changing one thing.** A finished batch offers the same again with
+  another coagulant, warmer, drained longer or saltier, and the two stand side
+  by side with what was changed on top.
+- **Gallons.** Settings, Units has Liquids: gallons, quarts and cups, or
+  litres. Until you choose, it goes with the temperature. Cheese and kvas both
+  follow it; what is stored does not change.
+
+### Changed
+- **Cheese is milk white**, in the light and in the dark.
+- Its icons, figures and forms are the ones the bakes use.
+
+### Fixed
+- The "hands on" mark no longer touches the name of its step.
+- One cup is "1 cup", never "1 cups".
+- A backup from an earlier version can be restored again: once it held an
+  ingredient list, it was refused.
+
 ## [1.33.0] - 2026-12-26
 
 ### Added

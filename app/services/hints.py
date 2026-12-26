@@ -277,7 +277,7 @@ class HintBook:
     def step(self, log, bake=None) -> list[Hint]:
         """For one step on a bake's running sheet."""
         method = getattr(bake, "method", None)
-        method = method.value if method is not None else None
+        method = getattr(method, "value", method)
         return self.at(
             places_for(getattr(log, "step_key", None), log.name),
             method,

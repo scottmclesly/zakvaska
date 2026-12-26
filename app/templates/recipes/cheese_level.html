@@ -1,0 +1,4 @@
+{# How hard a cheese is, as one to three wedges. Expects `recipe`. #}
+<span class="cheese-level" role="img" aria-label="{{ ['Easy', 'Takes some care', 'Takes practice'][recipe.difficulty - 1] }}">
+  {%- for n in [1, 2, 3] %}<svg viewBox="0 0 14 12" aria-hidden="true"{% if n <= recipe.difficulty %} class="is-on"{% endif %}><path d="M1 7 L11 1.500 a4 4 0 0 1 2 5.500 V11 H1 z"/></svg>{% endfor -%}
+</span>

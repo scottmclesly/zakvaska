@@ -88,6 +88,7 @@ def _page_context(ctx: ViewContext, errors: list[str] | None = None) -> dict:
         "every_day": EVERY_DAY,
         "unit_cycle": measures.UNIT_CYCLE,
         "temp_units": TEMP_UNITS,
+        "volume_labels": measures.VOLUME_LABELS,
         "banner_s": round(station_service.banner_seconds(session)),
         "led_bar": ledbar.enabled(session),
         "banner_choices": BANNER_CHOICES,
@@ -127,10 +128,11 @@ def save_units(
     ctx: Ctx,
     weight_unit: Annotated[str, Form()] = "",
     temp_unit: Annotated[str, Form()] = "",
+    volume_unit: Annotated[str, Form()] = "",
 ):
-    """Both display units at once, each named rather than stepped to.
+    """The display units at once, each named rather than stepped to.
 
-    These are the only two settings that reach every page: a weight is
+    These are the only settings that reach every page: an amount is
     typed and read in whichever unit is chosen here (CLAUDE.md), so one
     place to pick them, naming what you get.
     """
@@ -138,6 +140,8 @@ def save_units(
 
     if weight_unit and weight_unit not in measures.UNIT_CYCLE:
         errors.append("That is not a unit amounts can be shown in.")
+    if volume_unit and volume_unit not in measures.VOLUME_CYCLE:
+        errors.append("Liquids are shown in litres or gallons.")
     if temp_unit and temp_unit.upper() not in TEMP_UNITS:
         errors.append("Temperatures are shown in °C or °F.")
 
@@ -149,6 +153,8 @@ def save_units(
 
     if weight_unit:
         settings_store.set_setting(ctx.session, "weight_unit", weight_unit)
+    if volume_unit:
+        settings_store.set_setting(ctx.session, "volume_unit", volume_unit)
     if temp_unit:
         settings_store.set_setting(
             ctx.session, "temp_unit", temp_unit.upper()

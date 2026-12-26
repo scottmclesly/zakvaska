@@ -6,7 +6,14 @@ from app.models.bake import Bake, BakeIngredientUse, BakeResult, BakeStageLog
 from app.models.base import Base
 from app.models.box import BoxFrame, BoxReading, JarRoi, Probe, ProbeReading, RiseLabel, RiseReading
 from app.models.brew import Brew, BrewCheck, BrewIngredientUse, BrewStep
-from app.models.cheese import Cheese, CheeseCheck, CheeseIngredientUse, CheeseStep
+from app.models.cheese import (
+    Cheese,
+    CheeseCheck,
+    CheeseIngredientUse,
+    CheeseRecipe,
+    CheeseRecipeVersion,
+    CheeseStep,
+)
 from app.models.busy_block import BusyBlock
 from app.models.device import Device, PairToken
 from app.models.enums import (
@@ -62,6 +69,8 @@ __all__ = [
     "Cheese",
     "CheeseCheck",
     "CheeseIngredientUse",
+    "CheeseRecipe",
+    "CheeseRecipeVersion",
     "CheeseStep",
     "BubbleLevel",
     "BusyBlock",

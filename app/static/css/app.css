@@ -224,8 +224,9 @@
   --focus: 2px solid var(--accent);
 }
 
+/* Cheese stays milk white with the lights down (see `.is-cheese`). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not(.is-cheese) {
     --paper: #17120e;
     --card: #211a15;
     --line: #3a2f26;
@@ -290,34 +291,29 @@
   }
 }
 
-/* Cheese is the light one: milk white and cream with a butter accent. Its
-   dark is still a dark, but a step up from the other sections'. */
+/* Cheese is the white one, in either theme: warm milk, a whiter card, the
+   edge of a curd for its lines and a rind's brown for its buttons. It sits
+   on <html>, so nothing of the dark is left under it, form controls
+   included. Every neutral leans to the crust and none to green. */
 .is-cheese {
-  --paper: #fffcf3;
-  --card: #ffffff;
-  --line: #ece2c6;
-  --ink: #2b2512;
-  --ink-soft: #6b6144;
-  --accent: #7d5a00;
+  color-scheme: light;
+  --paper: #faf6ee;
+  --card: #fffefb;
+  --line: #e9dccb;
+  --ink: #2c2118;
+  --ink-soft: #6e5d4e;
+  --accent: #8a5518;
+  --band-ok: #b07d1e;
+  --stage-rest: #f0dfc6;
+  --stage-warm: #dcc3a4;
+  --stage-other: #cdbba8;
+  --step-waits: #f4e2bd;
+  --step-waits-edge: #d9b877;
 }
 /* Milk, curd and whey, the same in either theme. */
 :root {
-  --milk: #fffdf6; --curd: #fff6dc; --curd-edge: #cdb67c; --whey: #ebdf9c; --butter: #e9bd45; --rind: #f0d27e;
+  --milk: #fffdf6; --curd: #fff5e0; --curd-edge: #cfae7c; --whey: #f0dc9c; --butter: #e9bd45; --rind: #f0d27e; --cream: #f3e2bf;
   --enamel: #f4f1e8; --enamel-edge: #a9b7c2;
-}
-
-@media (prefers-color-scheme: dark) {
-  .is-cheese {
-    --paper: #2a261b;
-    --card: #373226;
-    --line: #544c38;
-    --ink: #fbf5e3;
-    --ink-soft: #cdc1a0;
-    --accent: #f0cd72;
-    --accent-ink: #2a2107;
-    --danger: #ff9d92;
-    --danger-bg: #45281f;
-  }
 }
 
 /* === 2. Base ============================================================ */
@@ -1711,6 +1707,13 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
 .recipe-shelf[data-shelf="rye"] { --tint: var(--loaf-rye); }
 .recipe-shelf[data-shelf="wheat"] { --tint: var(--loaf-wheat); }
 .recipe-shelf[data-shelf="enriched"] { --tint: var(--loaf-enriched); }
+.recipe-shelf[data-shelf="cheese"],
+.recipe-card[data-family="cheese"] { --tint: var(--butter); }
+/* A cheese stands against milk in either theme: butter over a dark card
+   comes out green. */
+.recipe-card[data-family="cheese"] .recipe-loaf {
+  background: radial-gradient(ellipse 90% 80% at 22% 8%, var(--milk) 0%, var(--cream) 100%);
+}
 .recipe-shelf[data-shelf="other"] { --tint: var(--role-other); }
 .recipe-shelf[data-shelf="baked"] { --tint: var(--accent); }
 .recipe-shelf-head {
@@ -4064,8 +4067,9 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
 /* --- The bake-day planner ------------------------------------------- */
 
 .baketimeline .step-bar rect {
-  fill: color-mix(in srgb, var(--ink-soft) 28%, transparent);
-  stroke: color-mix(in srgb, var(--ink-soft) 50%, transparent);
+  /* A section can bring a tint of its own for the waiting steps. */
+  fill: var(--step-waits, color-mix(in srgb, var(--ink-soft) 28%, transparent));
+  stroke: var(--step-waits-edge, color-mix(in srgb, var(--ink-soft) 50%, transparent));
   stroke-width: 0.6;
 }
 /* Hands-on steps are the ones that cost you something, so they are solid. */
@@ -4152,7 +4156,7 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
 .ribbon-swatch.is-handson { height: 9px; background: var(--accent); }
 .ribbon-swatch.is-passive {
   height: 9px;
-  background: color-mix(in srgb, var(--ink-soft) 28%, transparent);
+  background: var(--step-waits, color-mix(in srgb, var(--ink-soft) 28%, transparent));
 }
 .ribbon-swatch.is-clashing { height: 9px; background: var(--band-hungry); }
 
@@ -5313,4 +5317,45 @@ form[data-sending] .btn:disabled { cursor: progress; }
 .cheese-rind { fill: var(--rind); }
 .cheese-inside { fill: var(--milk); }
 .cheese-herb { fill: none; stroke: var(--ok); stroke-width: 1.8; stroke-linecap: round; }
+/* A finished cheese, on the loaves' own canvas. */
+.cheese-side { fill: color-mix(in srgb, var(--curd) 72%, var(--curd-edge)); }
+.cheese-type .cheese-line { stroke-width: 1.2; }
+.cheese-toast { fill: none; stroke: var(--loaf); stroke-width: 2.4; stroke-linecap: round; }
+.cheese-lemon { fill: var(--butter); }
+.cheese-lemon-in { fill: var(--rind); }
+.cheese-lemon-line { fill: none; stroke: var(--milk); stroke-width: 1.1; }
+.cheese-paper { fill: var(--cloth); stroke: var(--cloth-edge); stroke-width: 1; }
+.cheese-shine { fill: none; stroke: var(--highlight); stroke-width: 3; stroke-linecap: round; }
+.cheese-leaf { fill: var(--ok); }
+.cheese-leaf-line { fill: none; stroke: var(--milk); stroke-width: 1; }
+/* Not tried yet: under a film of milk, until the hand is on it. */
+.recipe-card.is-untried .recipe-loaf::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--milk);
+  opacity: 0.35;
+  transition: opacity 200ms;
+}
+.recipe-card.is-untried:hover .recipe-loaf::after,
+.recipe-card.is-untried:focus-within .recipe-loaf::after { opacity: 0; }
+/* The planner's column is narrow: two short questions to a line. */
+#cheese-planner .field-row, .cheese-figures .field-row { align-items: flex-end; }
+#cheese-planner .form p, .cheese-figures p { margin: 0; }
+#cheese-planner .field-row > label, .cheese-figures .field-row > label { flex-basis: 9rem; }
+.cheese-state { flex-wrap: wrap; align-content: center; }
+.cheese-state .stats { flex: 1 0 100%; }
+.cheese-level { display: inline-flex; gap: var(--s-0); vertical-align: -1px; }
+.cheese-level svg { width: 14px; height: 12px; }
+.cheese-level path { fill: none; stroke: var(--curd-edge); stroke-width: 1.2; }
+.cheese-level .is-on path { fill: var(--butter); stroke: color-mix(in srgb, var(--butter) 60%, var(--loaf-rye)); }
+.shelf-add { margin-left: auto; }
+.cheese-try { margin: var(--s-4) 0 var(--s-2); font-size: var(--text-md); }
+.cheese-try + .recipe-families .icon { width: 18px; height: 18px; margin: 0; }
+.cheese-try + .recipe-families .chip { text-decoration: none; }
+.cheese-notes { margin: 0; padding-left: var(--s-4); }
+.cheese-grams { margin-right: var(--s-2); }
+table.cheese-pair thead th { text-transform: none; vertical-align: bottom; letter-spacing: 0; }
+.cheese-pair thead svg { display: block; width: 96px; height: auto; }
+.cheese-pair .is-changed td { font-weight: 650; background: color-mix(in srgb, var(--butter) 16%, transparent); }
 .cheese-curd { padding: var(--s-3) var(--card-pad); border-top: 1px solid var(--line); }

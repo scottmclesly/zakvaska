@@ -152,6 +152,14 @@ def weigh_total_input(
     return measures.input_total_text(float(value), unit, flour=flour)
 
 
+def per_volume(per_l: float | None, unit: str = measures.LITRE) -> str:
+    """Grams to a litre, as grams to the volume on display."""
+    if per_l is None:
+        return ""
+    each = measures.litres_in(unit)
+    return f"{per_l * each:.{2 if each == 1 else 1}f}".rstrip("0").rstrip(".") or "0"
+
+
 def filesize(value: int | None) -> str:
     """Bytes in the units a person reads, not the ones a disk counts in."""
     if not value:
@@ -194,6 +202,8 @@ templates.env.filters.update(
     percent=percent,
     since=since,
     until=until,
+    labelled=lambda table: [(key, one.label) for key, one in table.items()],
+    per_volume=per_volume,
     temp=format_temp,
     temp_value=temp_value,
     headline=alert_service.headline,
@@ -265,6 +275,8 @@ templates.env.globals["total_unit_label"] = measures.total_unit_label
 templates.env.globals["nudge_label"] = plan_service.nudge_label
 # "4.5 h", "2 d 2 h" — a span of hours as a person says it.
 templates.env.globals["hours_label"] = timing.hours_label
+templates.env.globals["litres_in"] = measures.litres_in
+templates.env.globals["span_text"] = timing.span_text
 #: The glyph a step or stage is drawn with: see services.hints.icon_for.
 templates.env.globals["step_icon"] = hint_service.icon_for
 # "1:4:4" — a feed ratio as a baker writes it.
@@ -365,6 +377,7 @@ def render(
         merged.setdefault("tz", ctx.tz)
         merged.setdefault("temp_unit", ctx.temp_unit)
         merged.setdefault("weight_unit", ctx.weight_unit)
+        merged.setdefault("volume_unit", ctx.volume_unit)
         # Every page carries the alert banner, so no page can forget it.
         merged.setdefault(
             "alerts", alert_service.showing(ctx.session, ctx.now)

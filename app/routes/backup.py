@@ -13,6 +13,7 @@ from starlette.background import BackgroundTask
 
 from app.routes.deps import ViewContext, get_view_context
 from app.services import backup as backup_service
+from app.services import cheese_recipes
 from app.templates_env import render
 
 router = APIRouter(prefix="/backup")
@@ -172,6 +173,9 @@ async def restore(
                 )
         try:
             report = backup_service.restore(ctx.session, path, now=ctx.now)
+            # An export from before there were cheese recipes has none.
+            if report.upgraded_from and cheese_recipes.seed(ctx.session):
+                ctx.session.commit()
         finally:
             path.unlink(missing_ok=True)
     except backup_service.BackupError as exc:

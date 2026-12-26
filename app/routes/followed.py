@@ -4,6 +4,7 @@ putting its steps on the clock, and the buttons of a running sheet."""
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Annotated
@@ -15,15 +16,23 @@ from app.models.enums import BakeStatus
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.services import alerts as alert_service
-from app.services import bakeplan, followalong
+from app.services import bakeplan, followalong, measures, timing
 from app.services import bakes as bake_service
 from app.services import busy as busy_service
 from app.services import ribbon as ribbon_service
-from app.services.units import temp_to_celsius
+from app.templates_env import per_volume
+from app.services.units import temp_in, temp_to_celsius
 
 Ctx = Annotated[ViewContext, Depends(get_view_context)]
 
 SLIDER_HOURS = 48
+
+
+def dose_text(per_l: float, ctx: ViewContext, of: str) -> str:
+    """Grams to a litre as an amount to the volume on display."""
+    unit = measures.dose_unit(ctx.weight_unit, ctx.volume_unit)
+    said = measures.input_text(per_l * measures.litres_in(ctx.volume_unit), unit, name=of)
+    return f"{said} g" if unit == measures.METRIC else said
 
 
 # --- A planner's fields -------------------------------------------------------
@@ -71,8 +80,78 @@ class Fields:
             return usual
         return usual if value is None else min(max(value, 0.0), high)
 
+    def volume(self, name: str, usual_l: float | None, low: float, high: float) -> float | None:
+        """Litres, from a volume typed in the unit on display. A field left
+        as it was drawn is the very volume it was drawn from (`exact_…`)."""
+        try:
+            litres = measures.volume_from(
+                self.params.get(name), self.ctx.volume_unit, kept=self._exact(name)
+            )
+        except ValueError as exc:
+            self.notes.append(str(exc))
+            return usual_l
+        return usual_l if litres is None else min(max(litres, low), high)
+
+    def ratio(self, name: str, usual: float, low: float, high: float) -> float:
+        """Grams to a litre, typed as grams to the volume on display."""
+        kept, each = self._exact(name), measures.litres_in(self.ctx.volume_unit)
+        if kept is not None and (self.params.get(name) or "").strip() == per_volume(kept, self.ctx.volume_unit):
+            return min(max(kept, low), high)
+        typed = self.number(name, None, low * each, high * each)
+        return usual if typed is None else typed / each
+
+    def dose(self, name: str, usual: float, of: str, high: float) -> float:
+        """Grams to a litre, typed as an amount to the volume on display:
+        "1 cup" to a gallon, "60 g" to a litre."""
+        text, kept = (self.params.get(name) or "").strip(), self._exact(name)
+        if kept is not None and text == dose_text(kept, self.ctx, of):
+            return min(max(kept, 0.0), high)
+        try:
+            grams = measures.parse_quantity(
+                text, measures.dose_unit(self.ctx.weight_unit, self.ctx.volume_unit), name=of
+            )
+        except ValueError as exc:
+            self.notes.append(str(exc))
+            return usual
+        if grams is None:
+            return usual
+        return min(max(grams / measures.litres_in(self.ctx.volume_unit), 0.0), high)
+
+    def hours(self, name: str, usual_h: float, own: float | None, low: float, high: float) -> float | None:
+        """Hours typed as "30 min", "12 h" or a bare number, which is in
+        whichever of the two the usual one is told in. Empty is `own`."""
+        raw, kept = (self.params.get(name) or "").strip(), self._exact(name)
+        if not raw:
+            return own
+        if kept is not None and raw == timing.span_text(kept):
+            return min(max(kept, low), high)
+        found = re.fullmatch(r"([\d.,]+)\s*(m|mins?|minutes?|h|hrs?|hours?)?\.?", raw.lower())
+        try:
+            if found is None:
+                raise ValueError
+            value = float(found[1].replace(",", "."))
+        except ValueError:
+            self.notes.append(f"{raw} is not a length of time, so the usual one was used.")
+            return own
+        in_minutes = found[2].startswith("m") if found[2] else usual_h < timing.MINUTES_UNDER_H
+        value = value / 60 if in_minutes else value
+        held = min(max(value, low), high)
+        if held != value:
+            self.notes.append(f"{raw} is out of range, so it was taken as {timing.span_text(held)}.")
+        return held
+
+    def _exact(self, name: str) -> float | None:
+        try:
+            value = float(self.params.get(f"exact_{name}") or "nan")
+        except ValueError:
+            return None
+        return value if math.isfinite(value) else None
+
     def temp(self, name: str, usual_c: float, low_c: float, high_c: float) -> float:
         """A temperature typed in the unit on display, as °C."""
+        kept = self._exact(name)
+        if kept is not None and (self.params.get(name) or "").strip() == str(round(temp_in(kept, self.ctx.temp_unit))):
+            return min(max(kept, low_c), high_c)
         typed = self.number(name, None, 0, 400)
         if typed is None:
             return usual_c

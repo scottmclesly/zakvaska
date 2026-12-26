@@ -102,7 +102,7 @@ class TestReading:
     def test_whats_happening(self, notebook):
         now = call(notebook, "whats_happening")
         assert now["time_zone"] == "America/New_York"
-        assert now["units"] == {"temperature": "°F", "weight": "grams"}
+        assert now["units"] == {"temperature": "°F", "weight": "grams", "liquids": "gallons, quarts, cups"}
         assert {jar["name"] for jar in now["jars"]} == {"Rye (demo)", "Soviet rye (demo)"}
         for jar in now["jars"]:
             assert jar["life"] in ("active", "hungry", "overdue", "resting")

@@ -7,7 +7,11 @@
       hx-get="/kvas/new/form" hx-target="#kvas-planner" hx-swap="outerHTML" hx-trigger="change delay:300ms">
   <input type="hidden" name="was_style" value="{{ mix.style }}">
   <input type="hidden" name="was_culture" value="{{ mix.culture }}">
-  <input type="hidden" name="was_litres" value="{{ mix.litres | num }}">
+  <input type="hidden" name="was_litres" value="{{ mix.litres | volume(volume_unit) }}">
+  <input type="hidden" name="exact_litres" value="{{ mix.litres }}">
+  <input type="hidden" name="exact_grist_per_l" value="{{ mix.grist_per_l }}">
+  <input type="hidden" name="exact_sugar_per_l" value="{{ mix.sugar_per_l }}">
+  <input type="hidden" name="exact_culture_per_l" value="{{ mix.culture_per_l }}">
   <input type="hidden" name="was_crusts" value="{{ "fresh" if mix.bread_g else "dried" }}">
   <input type="hidden" name="was_mode" value="{{ mode }}">
   {% if notes %}
@@ -49,9 +53,8 @@
   </div>
 
   <div class="field-row">
-    <label><span>Litres</span>
-      <input name="litres" id="kvas-litres" type="number" min="0.25" max="50" step="any" inputmode="decimal"
-             value="{{ mix.litres | num }}"></label>
+    <label><span>How much</span>
+      <input name="litres" id="kvas-litres" value="{{ mix.litres | volume(volume_unit) }}" title="1 gal, 3 qt or 3 l"></label>
     <label><span>{{ "Or malt to use up" if mix.style == "malt" else "Or fresh bread to use up" if mix.bread_g else "Or crusts to use up" }} <em>{{ unit_label(weight_unit) }}</em></span>
       <input name="have" id="kvas-have" value="{{ have }}" inputmode="decimal"></label>
     {% if mix.style == "crusts" %}
@@ -62,14 +65,14 @@
   </div>
 
   <fieldset>
-    <legend>Grams per litre</legend>
+    <legend>Grams to a {{ "gallon" if volume_unit == "gallon" else "litre" }}</legend>
     <div class="field-row">
       <label><span>{{ "Crusts" if mix.style == "crusts" else "Malt" }}</span>
-        <input name="grist_per_l" id="kvas-grist" type="number" min="1" max="400" step="any" value="{{ mix.grist_per_l | num }}"></label>
+        <input name="grist_per_l" id="kvas-grist" type="number" min="0" step="any" value="{{ mix.grist_per_l | per_volume(volume_unit) }}"></label>
       <label><span>Sugar</span>
-        <input name="sugar_per_l" id="kvas-sugar" type="number" min="0" max="200" step="any" value="{{ mix.sugar_per_l | num }}"></label>
+        <input name="sugar_per_l" id="kvas-sugar" type="number" min="0" step="any" value="{{ mix.sugar_per_l | per_volume(volume_unit) }}"></label>
       <label><span>{{ "Yeast" if mix.culture == "yeast" else "Starter" }}</span>
-        <input name="culture_per_l" id="kvas-dose" type="number" min="0" max="200" step="any" value="{{ mix.culture_per_l | num }}"></label>
+        <input name="culture_per_l" id="kvas-dose" type="number" min="0" step="any" value="{{ mix.culture_per_l | per_volume(volume_unit) }}"></label>
     </div>
   </fieldset>
 

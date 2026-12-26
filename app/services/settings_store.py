@@ -52,6 +52,17 @@ def weight_unit(session: Session) -> str:
     return stored if stored in UNIT_CYCLE else METRIC
 
 
+def volume_unit(session: Session) -> str:
+    """How to show a volume of milk or kvas: litres or US gallons. Until it
+    is picked it goes with the temperature: a °F kitchen buys gallons."""
+    from app.services.measures import GALLON, LITRE, VOLUME_CYCLE
+
+    stored = get_setting(session, "volume_unit")
+    if stored in VOLUME_CYCLE:
+        return stored
+    return GALLON if temp_unit(session) == "F" else LITRE
+
+
 # --- Timing settings ----------------------------------------------------
 #
 # Each one reads back as the type it means, falling back to the default when

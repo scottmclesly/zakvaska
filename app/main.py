@@ -21,6 +21,7 @@ from app.routes import (
     bakes,
     box,
     cheese,
+    cheese_recipes,
     compare,
     demo,
     devices,
@@ -44,6 +45,7 @@ from app.routes import (
     tap,
     timers,
 )
+from app.services import cheese_recipes as cheese_book
 from app.services import scheduler
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -60,6 +62,7 @@ async def lifespan(app: FastAPI):
     # against a schema the code does not match.
     if settings.migrate_on_start:
         migrate.migrate()
+        cheese_book.stock()
     # Alert state is rebuilt from the database here, so nothing is lost
     # across a restart.
     scheduler.start()
@@ -90,6 +93,8 @@ def create_app() -> FastAPI:
     app.include_router(jars.router)
     app.include_router(alerts.router)
     app.include_router(timers.router)
+    # Before the breads: theirs would read "cheese" as a recipe's number.
+    app.include_router(cheese_recipes.router)
     app.include_router(recipes.router)
     app.include_router(equipment.router)
     app.include_router(bakes.router)

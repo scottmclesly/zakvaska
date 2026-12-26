@@ -37,12 +37,12 @@ class TestItMatchesThePage:
 
         assert '<form class="form"' in section
 
-    def test_both_controls_are_labelled_selects_in_one_field_row(self, client):
+    def test_the_controls_are_labelled_selects_in_one_field_row(self, client):
         section = _units_section(client.get("/settings").text)
 
         assert 'class="field-row"' in section
-        assert section.count("<select") == 2
-        assert section.count("<span>") == 2
+        assert section.count("<select") == 3
+        assert section.count("<span>") == 3
 
     def test_it_saves_with_a_button_like_every_other_section(self, client):
         section = _units_section(client.get("/settings").text)

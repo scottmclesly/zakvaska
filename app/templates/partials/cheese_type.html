@@ -1,0 +1,92 @@
+{# A finished cheese, drawn as what it is, on the loaves' own canvas so it
+   sits on a board, a wall or a shelf as they do. Expects `shape`
+   (models/cheese.Reads.shape) and `flavour`; optionally `art_class`. No ids:
+   a page draws a lot of these. #}
+{%- set said = {
+  "curds": "a bowl of loose curds", "wheel": "a pressed wheel with a wedge cut out", "creamed": "small curds in cream",
+  "block": "a white block, sliced", "basket": "ricotta turned out of its basket", "round": "a low crumbly round",
+  "log": "a soft log, cut", "ball": "balls of mozzarella", "glass": "a glass of kefir",
+} -%}
+<svg class="{{ "" if bare else "loaf-art " }}cheese-type{% if art_class %} {{ art_class }}{% endif %} is-{{ shape }}" viewBox="0 0 96 74" role="img" aria-label="{{ said.get(shape, 'a cheese') }}">
+  {%- if not bare %}<ellipse class="loaf-shadow" cx="48" cy="67" rx="35" ry="4"/>{% endif %}
+  {%- if shape == "wheel" %}
+  <path class="cheese-rind" d="M10 34 V52 A38 14 0 0 0 62 64.800 V47 L48 34 z"/>
+  <path class="cheese-inside" d="M48 34 H86 V52 H62 V47 z"/>
+  <path class="cheese-body" d="M48 34 L62 47 A38 14 0 1 1 86 34 z"/>
+  <path class="cheese-line" d="M10 34 V52 A38 14 0 0 0 62 64.800 V47 M86 34 V52 H62"/>
+  {%- if flavour %}
+  <path class="cheese-herb" d="M22 29 l4 -2 M35 25 l4 2 M52 26 l3 -2 M66 29 l4 1 M28 37 l4 2 M43 40 l3 -2 M67 42 l3 2 M76 40 l3 -2 M71 48 l3 -1"/>
+  {%- endif %}
+
+  {%- elif shape == "block" %}
+  <path class="cheese-side" d="M12 38 h46 v24 h-46 z"/>
+  <path class="cheese-body" d="M12 38 l10 -11 h46 l-10 11 z"/>
+  <path class="cheese-inside" d="M58 38 l10 -11 v24 l-10 11 z"/>
+  <path class="cheese-line" d="M12 38 h46 v24 h-46 z M12 38 l10 -11 h46 l-10 11 M68 27 v24 l-10 11"/>
+  <path class="cheese-body" d="M66 62 l5 -21 l14 2 l-4 19 z"/>
+  <path class="cheese-toast" d="M71 46 l10 1.500 M69.500 52 l10.500 1.500 M68 58 l10.500 1"/>
+  <path class="cheese-fold" d="M20 45 h4 M33 52 h5 M45 44 h3 M26 57 h3 M49 56 h3"/>
+
+  {%- elif shape == "basket" %}
+  <path class="cheese-body" d="M17 63 L24 30 Q27 17 48 17 Q69 17 72 30 L79 63 Q48 69 17 63 z"/>
+  <path class="cheese-fold" d="M23.500 33 Q48 40 72.500 33 M21.500 43 Q48 50 74.500 43 M19.500 53 Q48 60 76.500 53 M36 18.500 L31 65 M48 17 V66 M60 18.500 L65 65"/>
+  <circle class="cheese-lemon" cx="76" cy="57" r="10"/>
+  <circle class="cheese-lemon-in" cx="76" cy="57" r="7.500"/>
+  <path class="cheese-lemon-line" d="M76 50 v14 M69 57 h14 M71 52 l10 10 M81 52 l-10 10"/>
+
+  {%- elif shape == "round" %}
+  <path class="cheese-side" d="M12 40 V54 A36 12 0 0 0 84 54 V40 z"/>
+  <ellipse class="cheese-body" cx="48" cy="40" rx="36" ry="12"/>
+  <path class="cheese-line" d="M12 40 V54 A36 12 0 0 0 84 54 V40"/>
+  <path class="cheese-fold" d="M20 47 v13 M30 51 v13 M41 52 v14 M55 52 v14 M66 51 v13 M76 47 v13 M25 39 l5 2 M42 35 l5 1 M58 42 l5 -2 M45 45 l4 1 M66 36 l4 1"/>
+  <g class="cheese-curds"><circle cx="86" cy="64" r="3"/><circle cx="79" cy="67" r="2"/><circle cx="91" cy="67" r="1.800"/></g>
+
+  {%- elif shape == "log" %}
+  <path class="cheese-paper" d="M8 45 h42 l5 21 h-44 z"/>
+  <path class="cheese-side" d="M18 32 H70 V62 H18 A8 15 0 0 1 18 32 z"/>
+  <ellipse class="cheese-body" cx="70" cy="47" rx="9" ry="15"/>
+  <path class="cheese-line" d="M70 32 H18 A8 15 0 0 0 18 62 H70"/>
+  <path class="cheese-paper" d="M9 40 q18 -4 34 1 l4 23 q-20 4 -36 0 z"/>
+  <path class="cheese-fold" d="M15 45 l22 3 M14 54 l27 2 M67 41 q4 5 1 12"/>
+
+  {%- elif shape == "ball" %}
+  <circle class="cheese-body" cx="38" cy="42" r="24"/>
+  <path class="cheese-fold" d="M33 19 q5 7 11 0 M22 33 q-4 10 3 20 M44 61 q8 -2 12 -10"/>
+  <circle class="cheese-body" cx="71" cy="53" r="13.500"/>
+  <path class="cheese-fold" d="M68 40 q3 4 7 0.500 M80 55 q-1 5 -5 7"/>
+  <path class="cheese-shine" d="M27 34 q4 -8 12 -9 M63 49 q2 -4 6 -4.500"/>
+  <path class="cheese-leaf" d="M50 24 q11 -13 24 -8 q-6 14 -22 12 z"/>
+  <path class="cheese-leaf-line" d="M52 26 q8 -6 19 -9"/>
+
+  {%- elif shape == "glass" %}
+  <path class="jar-glass" d="M30 10 h36 l-4 54 h-28 z"/>
+  <path class="cheese-milk" d="M31.500 22 h33 l-3 40 h-27 z"/>
+  <g class="cheese-curds">
+    {%- for x, y, r in [(37, 22, 3.6), (43, 19.500, 4.200), (50, 21, 4.400), (57, 22, 3.700), (47, 25.500, 3)] %}
+    <circle cx="{{ x }}" cy="{{ y }}" r="{{ r }}"/>
+    {%- endfor %}
+  </g>
+  <path class="cheese-line" d="M30 10 h36 l-4 54 h-28 z"/>
+  <path class="cheese-fold" d="M37 34 l1.500 22"/>
+
+  {%- else %}
+  {#- A bowl: loose curds heaped in it, or small ones in cream. -#}
+  <g class="cheese-curds">
+    {%- if shape == "creamed" %}
+    <ellipse cx="48" cy="38" rx="34" ry="9"/>
+    {%- for x, y, turn in [(24, 34, 12), (32, 38, -14), (40, 33, 6), (47, 39, 22), (55, 33, -9), (62, 38, 15), (69, 34, -18), (36, 29, 20), (50, 27.500, -6), (60, 29, 10), (43, 43, 0), (56, 43, 12)] %}
+    <rect x="{{ x }}" y="{{ y }}" width="5.500" height="4.500" rx="1.400" transform="rotate({{ turn }} {{ x + 3 }} {{ y + 2 }})"/>
+    {%- endfor %}
+    {%- else %}
+    {%- for x, y, r in [(48, 18, 6.500), (39, 24, 7), (57, 24, 7), (30, 31, 7), (48, 29, 8), (66, 31, 7), (22, 37, 6), (39, 37, 8), (57, 37, 8), (74, 37, 6)] %}
+    <circle cx="{{ x }}" cy="{{ y }}" r="{{ r }}"/>
+    {%- endfor %}
+    {%- endif %}
+  </g>
+  {%- if flavour and shape == "curds" %}
+  <path class="cheese-herb" d="M36 22 l3 -2 M54 21 l3 2 M45 30 l3 1 M64 29 l2 -3 M27 32 l3 1 M50 36 l3 -2"/>
+  {%- endif %}
+  {%- if shape == "creamed" %}<path class="cheese-wood" d="M66 36 L86 13" stroke-width="3.500"/>{% endif %}
+  <path class="cheese-pot" d="M11 39 h74 q-3 27 -26 27 h-22 q-23 0 -26 -27 z"/>
+  {%- endif %}
+</svg>

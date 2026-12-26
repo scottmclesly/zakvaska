@@ -119,6 +119,10 @@ DENSITIES: dict[str, float] = {
     "yogurt": 245.0,
     "cider vinegar": 239.0,
     "vinegar": 239.0,
+    "lemon juice": 244.0,
+    # A teaspoon of it is about 4.6 g; brands differ.
+    "citric acid": 220.0,
+    "light cream": 240.0,
     "olive oil": 216.0,
     "canola oil": 218.0,
     "vegetable oil": 218.0,
@@ -268,7 +272,8 @@ def in_us_volume(
     cups = grams / per_cup
 
     if cups >= 0.25:
-        text = f"{_fraction(cups)} {'cup' if cups <= 1 else 'cups'}"
+        said = _fraction(cups)
+        text = f"{said} {'cup' if cups <= 1 or said == '1' else 'cups'}"
     else:
         tbsp = cups * TBSP_PER_CUP
         # Rounded first: a recipe's percentage is stored to a tenth, so the
@@ -601,8 +606,17 @@ def parse_quantity(
     return grams
 
 
-#: Litres in each way of writing a volume of milk or whey, and the word a
-#: bare number means.
+# --- Volumes ----------------------------------------------------------------
+#
+# Milk, whey and kvas are stored in litres and shown in litres or in US
+# gallons, by the setting of their own on /settings ("volume_unit").
+
+LITRE = "litre"
+GALLON = "gallon"
+VOLUME_CYCLE = (LITRE, GALLON)
+VOLUME_LABELS = {LITRE: "litres", GALLON: "gallons, quarts, cups"}
+
+#: Litres in each way of writing a volume.
 LITRES_PER_WORD: dict[str, float] = {
     **dict.fromkeys(("l", "litre", "litres", "liter", "liters"), 1.0),
     **dict.fromkeys(("ml", "millilitre", "millilitres", "milliliter", "milliliters"), 0.001),
@@ -610,20 +624,20 @@ LITRES_PER_WORD: dict[str, float] = {
     **dict.fromkeys(("qt", "qts", "quart", "quarts"), 0.946352946),
     **dict.fromkeys(("pt", "pts", "pint", "pints"), 0.473176473),
     **dict.fromkeys(("c", "cup", "cups"), 0.2365882365),
-    "floz": 0.0295735296,
+    "floz": 0.0295735295625,
 }
 #: A litre of milk, in grams; near enough whey's too.
 MILK_G_PER_L = 1030.0
 
 
-def _volume_word(unit: str) -> str:
-    return "l" if unit == METRIC else "gallon"
+def litres_in(unit: str) -> float:
+    """Litres in the unit a bare number means, and a ratio is given to."""
+    return LITRES_PER_WORD[unit if unit == GALLON else LITRE]
 
 
-def parse_volume(text: str | None, unit: str = METRIC) -> float | None:
-    """Litres of milk or whey, however they were written down: "5 gal",
-    "3 qt", "2.5 l", or a weight ("4 kg"). A bare number is litres, or
-    gallons while a US unit is on display."""
+def parse_volume(text: str | None, unit: str = LITRE) -> float | None:
+    """Litres, however they were written down: "5 gal", "3 qt", "2.5 l", or a
+    weight of milk ("4 kg"). A bare number is in the unit on display."""
     raw = (text or "").strip()
     if not raw:
         return None
@@ -640,21 +654,48 @@ def parse_volume(text: str | None, unit: str = METRIC) -> float | None:
         each = LITRES_PER_WORD.get(token) or GRAMS_PER_WORD[token] / MILK_G_PER_L
         litres, pending = litres + pending * each, None
     if pending is not None:
-        litres += pending * LITRES_PER_WORD[_volume_word(unit)]
+        litres += pending * litres_in(unit)
     return litres
 
 
-def volume_text(litres: float | None, unit: str = METRIC) -> str:
-    """Litres, or gallons and quarts while a US unit is on display."""
+def _quarters(value: float) -> str:
+    """"1 ½" for what is that near enough, else two decimals: a volume must
+    not be bent to the nearest cup mark, only said the way people say it."""
+    near = round(value * 4) / 4
+    if near and abs(value - near) < 0.004:
+        return _fraction(near)
+    return _trim(value, 2)
+
+
+def volume_text(litres: float | None, unit: str = LITRE) -> str:
+    """Litres and millilitres, or gallons, quarts or cups: whichever of them
+    gives a number worth reading. Goes back through `parse_volume`."""
     if litres is None:
         return ""
-    if unit == METRIC:
+    if unit != GALLON:
         return f"{_trim(litres, 2)} L" if litres >= 1 else f"{round(litres * 1000)} ml"
-    for word in ("gal", "qt"):
-        if litres >= LITRES_PER_WORD[word] * 0.995:
-            return f"{_trim(litres / LITRES_PER_WORD[word], 2)} {word}"
-    cups = litres / LITRES_PER_WORD["cup"]
-    return f"{_trim(cups, 2)} cup{'' if abs(cups - 1) < 0.005 else 's'}"
+    gallons = litres / LITRES_PER_WORD["gal"]
+    # Under a gallon only a half and three quarters are gallons to a shopper.
+    if gallons >= 0.998 or any(abs(gallons - part) < 0.002 for part in (0.5, 0.75)):
+        return f"{_quarters(gallons)} gal"
+    if gallons >= 0.248:
+        return f"{_quarters(gallons * 4)} qt"
+    cups = gallons * 16
+    return f"{_quarters(cups)} cup{'' if cups <= 1.004 else 's'}"
+
+
+def volume_from(text: str | None, unit: str = LITRE, *, kept: float | None = None) -> float | None:
+    """`parse_volume`, but a field sent back as it was drawn is the volume it
+    was drawn from: 4 l shown as "1.06 gal" and saved again is still 4 l."""
+    if kept is not None and (text or "").strip() == volume_text(kept, unit):
+        return kept
+    return parse_volume(text, unit)
+
+
+def dose_unit(weight_unit: str, volume_unit: str) -> str:
+    """How a culture, an acid or salt is measured into milk: in cups and
+    spoons for a kitchen that buys its milk by the gallon."""
+    return US_VOLUME if volume_unit == GALLON else weight_unit
 
 
 def parse_total(

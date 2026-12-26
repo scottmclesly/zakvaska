@@ -1,0 +1,102 @@
+{# What a cheese is made to: the planner's fields and the recipe form's, said
+   once. Expects what `routes/cheese.field_context` gives. A length left
+   empty is the usual one, shown in grey. Every figure also carries itself
+   exactly (`exact_…`), so a field sent back as it was drawn changes nothing. #}
+{%- set is_kefir = mix.kind == "kefir" -%}
+{%- set method = mix.method -%}
+{%- set per = "gallon" if volume_unit == "gallon" else "litre" -%}
+{%- macro exact(name, value) %}{% if value is not none %}<input type="hidden" name="exact_{{ name }}" value="{{ value }}">{% endif %}{% endmacro %}
+{%- macro choose(name, label, options, chosen, note="") %}
+<label><span>{{ label }}{% if note %} <em>{{ note }}</em>{% endif %}</span>
+  <select name="{{ name }}" id="cheese-{{ name }}">
+    {% for value, said in options %}<option value="{{ value }}"{% if value == chosen %} selected{% endif %}>{{ said }}</option>
+    {% endfor %}
+  </select></label>
+{%- endmacro %}
+{%- macro length(name, label, own, usual) %}
+<label><span>{{ label }}</span>
+  <input name="{{ name }}" id="cheese-{{ name }}" value="{{ span_text(own) }}" placeholder="{{ span_text(usual | round if usual >= 2 else usual) }}" title="30 min or 12 h">{{ exact(name, own) }}</label>
+{%- endmacro %}
+{%- macro degrees(name, label, value) %}
+<label><span>{{ label }} <em>°{{ temp_unit }}</em></span>
+  <input name="{{ name }}" id="cheese-{{ name }}" type="number" step="1" value="{{ shown_temp(value) }}">{{ exact(name, value) }}</label>
+{%- endmacro %}
+{%- macro dosed(name, label, value, of) %}
+<label><span>{{ label }} <em>to a {{ per }}</em></span>
+  <input name="{{ name }}" id="cheese-{{ name }}" value="{{ dose(value, of) }}" title="1 cup, 2 tbsp or 60 g">{{ exact(name, value) }}</label>
+{%- endmacro %}
+  <input type="hidden" name="was_kind" value="{{ mix.kind }}">
+  <input type="hidden" name="was_coagulant" value="{{ mix.coagulant }}">
+  <input type="hidden" name="was_culture" value="{{ mix.culture }}">
+  <input type="hidden" name="was_acid" value="{{ mix.acid or '' }}">
+  <input type="hidden" name="was_pressed" value="{{ ends }}">
+  <div class="field-row">
+    {{ choose("kind", "Make", words.KINDS | labelled, mix.kind) }}
+    {{ choose("milk", "Milk", words.MILKS.items(), mix.milk) }}
+    <label><span>How much</span>
+      <input name="litres" id="cheese-litres" value="{{ mix.litres | volume(volume_unit) }}" title="1 gal, 3 qt, 4 l or 4 kg">{{ exact("litres", mix.litres) }}</label>
+  </div>
+
+  <div class="field-row">
+    {{ choose("coagulant", "Coagulant", coagulants | labelled, mix.coagulant) }}
+    {% if method == "sour" %}
+    {{ dosed("culture_per_l", "How much of it", mix.culture_per_l, words.CULTURES[mix.culture].name) }}
+    {% elif method == "acid" %}
+    {{ dosed("acid_per_l", "How much of it", mix.acid_per_l, words.ACIDS[mix.acid].name) }}
+    {% else %}
+    {% if mix.tablet_l %}
+    <label><span>One tablet sets <em>{{ "from the packet" if tablet_known else words.TABLET_FROM }}</em></span>
+      <input name="tablet_l" id="cheese-tablet" value="{{ mix.tablet_l | volume(volume_unit) }}" title="Milk one whole tablet sets, as its packet says">{{ exact("tablet_l", mix.tablet_l) }}</label>
+    {% endif %}
+    {% endif %}
+  </div>
+  {% if method == "rennet" %}
+  <p class="muted small">{{ words.MILK_FOR_RENNET }}</p>
+  <div class="field-row">
+    {{ choose("culture", "Soured with", [("none", "nothing"), ("buttermilk", "Buttermilk"), ("kefir", "Kefir")], mix.culture) }}
+    {% if mix.culture != "none" %}{{ dosed("culture_per_l", "How much of it", mix.culture_per_l, words.CULTURES[mix.culture].name) }}{% endif %}
+    {{ choose("acid", "Acid", [("none", "none"), ("citric", "Citric acid"), ("vinegar", "Vinegar"), ("lemon", "Lemon juice")], mix.acid or "none") }}
+    {% if mix.acid %}{{ dosed("acid_per_l", "How much of it", mix.acid_per_l, words.ACIDS[mix.acid].name) }}{% endif %}
+  </div>
+  {% endif %}
+
+  <div class="field-row">
+    {% if mix.finish == "stretch" %}{{ degrees("add_c", "Rennet goes in at", mix.add_c) }}{% endif %}
+    {{ degrees("temp", "Heated to" if method == "acid" else "Sets at" if method == "rennet" else "Kept at", mix.temp_c) }}
+    {% if method == "acid" %}
+    <label><span>Held there for</span>
+      <input name="hold_min" id="cheese-hold" value="{{ mix.hold_min ~ ' min' if mix.hold_min else '' }}" placeholder="not held"></label>
+    {% endif %}
+    {{ length("set_h", "Ferments for" if is_kefir else "Rests for" if method == "acid" else "Sets for", mix.set_h, usual_set_h) }}
+  </div>
+
+  {% if not is_kefir %}
+  <div class="field-row">
+    {{ choose("pressed", "The curd is", [("0", "left loose"), ("1", "pressed")] + ([("cream", "rinsed and creamed")] if method == "sour" else [("stretch", "stretched")] if method == "rennet" else []), ends) }}
+    {% if mix.pressed %}{{ length("press_h", "In the press", mix.press_h, words.PRESS_H) }}{% endif %}
+    {% if ends == "cream" %}{{ dosed("cream_per_l", "Light cream", mix.cream_per_l, "Light cream") }}{% endif %}
+    {% if ends != "stretch" %}{{ length("drain_h", "Drains for", mix.drain_h, usual_method.drain_h) }}{% endif %}
+  </div>
+  {% if method != "acid" and ends != "stretch" %}
+  <div class="field-row">
+    {{ choose("warm", "Before it drains it is", [("0", "not warmed"), ("1", "warmed")], "1" if mix.warm_c else "0") }}
+    {% if mix.warm_c %}
+    {{ degrees("warm_c", "Warmed to", mix.warm_c) }}
+    {{ length("warm_min", "Over", mix.warm_min / 60 if mix.warm_min else none, usual_method.warm_min / 60) }}
+    {% endif %}
+  </div>
+  {% endif %}
+  <div class="field-row">
+    {% if mix.salt_per_l is not none %}
+    {{ dosed("salt_per_l", "Salt", mix.salt_per_l, "Salt") }}
+    {% else %}
+    <label><span>Salt <em>% of the curd</em></span>
+      <input name="salt_pct" id="cheese-salt" type="number" min="0" max="{{ words.SALT_MOST | num }}" step="any" value="{{ mix.salt_pct | num }}"></label>
+    {% endif %}
+    <label><span>Herbs, garlic</span>
+      <input name="flavour" id="cheese-flavour" maxlength="120" value="{{ mix.flavour or '' }}" placeholder="none"></label>
+  </div>
+  {% if mix.salt_pct > words.SALT_LOTS %}
+  <p class="clash-note">That is very salty: {{ words.SALT_LOOSE | num }} to 2% is usual.</p>
+  {% endif %}
+  {% endif %}

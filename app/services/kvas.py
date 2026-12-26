@@ -288,7 +288,7 @@ def set_crusts(session: Session, brew: Brew, grams: float) -> None:
     """What the crusts really weigh: the litres, and all else, follow."""
     litres = grams / brew.grist_per_l
     if not MIN_L <= litres <= MAX_L:
-        raise ValueError(f"That would make {litres:.2g} litres, which is not a brew.")
+        raise ValueError("That is not a weight of crusts to make a brew from.")
     brew.litres = litres
     write_uses(session, brew)
 

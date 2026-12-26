@@ -24,7 +24,7 @@
             {% if state.temp_c is not none %}
             <div><dt>{{ icon("thermo") }}At</dt><dd>{{ state.temp_c | temp(temp_unit) }}</dd></div>
             {% endif %}
-            <div><dt>{{ icon("bowl") }}{{ brew.style_label }}</dt><dd>{{ brew.volume_l | num }} L</dd></div>
+            <div><dt>{{ icon("bowl") }}{{ brew.style_label }}</dt><dd>{{ brew.volume_l | volume(volume_unit) }}</dd></div>
           </dl>
         </div>
       </li>
@@ -67,7 +67,7 @@
           {% if brew.status.value == "failed" %}<span class="badge badge-status status-failed">{{ brew.status.label }}</span>{% endif %}
         </div>
       </div>
-      <p class="bake-meta muted">{{ brew.at | local_day }} · {{ brew.style_label }} · {{ brew.volume_l | num }} L</p>
+      <p class="bake-meta muted">{{ brew.at | local_day }} · {{ brew.style_label }} · {{ brew.volume_l | volume(volume_unit) }}</p>
       {% if brew.next_time %}
       <p class="bake-verdict"><span class="bake-next-label">Next time</span>{{ brew.next_time }}</p>
       {% endif %}

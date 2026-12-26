@@ -1,11 +1,14 @@
 <!doctype html>
-<html lang="en">
+{#- Cheese is milk white whatever the lights are doing, so its mark is on the
+    page itself, form controls and all; its recipes wear it too. -#}
+{%- set milky = request.url.path.startswith(("/cheese", "/recipes/cheese")) %}
+<html lang="en"{% if milky %} class="is-cheese"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block page_title %}{{ title }}{% endblock %}</title>
 
-  <meta name="theme-color" content="#7a4a22">
+  <meta name="theme-color" content="{{ "#faf6ee" if milky else "#7a4a22" }}">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="zakvaska">
   <link rel="manifest" href="/manifest.webmanifest">
@@ -16,7 +19,7 @@
   <script src="{{ url_for('static', path='/js/htmx.min.js') }}" defer></script>
   {% block head %}{% endblock %}
 </head>
-<body{% if request.url.path.startswith("/kvas") %} class="is-kvas"{% elif request.url.path.startswith("/cheese") %} class="is-cheese"{% endif %}>
+<body{% if request.url.path.startswith("/kvas") %} class="is-kvas"{% endif %}>
   {#- Which section this page belongs to, worked out from the address so no
       page has to say. The dashboard is the jars' page. -#}
   {%- set path = request.url.path -%}
@@ -26,8 +29,8 @@
 
       Five sections, because that is what the notebook is: jars, recipes,
       bakes, kvas, which wears a darker brown (`is-kvas`, app.css), and
-      cheese, which wears cream (`is-cheese`). Planning a bake is part of baking and is reached from the bakes
-      page; the bread maker's programs and backup are upkeep, so they are
+      cheese, which wears milk white (`is-cheese`). Planning a bake is part
+      of baking and is reached from the bakes page; the bread maker's programs and backup are upkeep, so they are
       tabs of Settings, which stands apart at the far end of the header. -#}
   {%- set sections = [
         ("jars", "/", "Jars",

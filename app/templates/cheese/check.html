@@ -1,5 +1,4 @@
 {# One look at the batch. Expects `asks`: which readings mean anything now. #}
-{% from "partials/icons.html" import icon %}
 <h2 class="section-title">How is it?</h2>
 <form class="card form kvas-check" method="post" action="/cheese/{{ cheese.id }}/checks">
   {% macro pick(name, label, options) %}
@@ -14,15 +13,19 @@
   {% endmacro %}
   {% if asks.look %}{{ pick("look", "It looks", looks.items()) }}{% endif %}
   {% if asks.taste %}{{ pick("taste", "Taste", words.TASTES.items()) }}{% endif %}
+  {% if asks.temp or asks.ph %}
   <div class="field-row">
     {% if asks.temp and (state.key == "warm" or not cheese.in_box) %}
-    <label><span>{{ icon("thermo") }}Temperature <em>°{{ temp_unit }}</em></span>
+    <label><span>Temperature <em>°{{ temp_unit }}</em></span>
       <input name="temp" type="number" step="any" inputmode="decimal"></label>
     {% endif %}
     {% if asks.ph %}
-    <label><span>{{ icon("drop") }}pH</span><input name="ph" type="number" min="3" max="7.5" step="0.01" inputmode="decimal"></label>
+    <label><span>pH</span><input name="ph" type="number" min="3" max="7.5" step="0.01" inputmode="decimal"></label>
     {% endif %}
   </div>
+  {% endif %}
+  {% if asks.taste or not asks.look %}
   <label class="checkbox"><input type="checkbox" name="spoiled" value="1"><span>Mould, slime, pink or yellow patches</span></label>
+  {% endif %}
   <div class="row-actions"><button class="btn" type="submit">Write it down</button></div>
 </form>

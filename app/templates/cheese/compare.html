@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% macro said(value, unit) %}
+  {%- if value is none or value == "" %}—
+  {%- elif unit == "temp" %}{{ value | temp(temp_unit) }}
+  {%- elif unit == "hours" %}{{ hours_label(value) }}
+  {%- elif unit == "volume" %}{{ value | volume(volume_unit) }}
+  {%- elif unit == "weight" %}{{ value | weigh_total(weight_unit) }}
+  {%- elif unit == "ratio" %}{{ value | per_volume(volume_unit) }} g to a {{ "gallon" if volume_unit == "gallon" else "litre" }}
+  {%- else %}{{ value }}{% endif -%}
+{% endmacro %}
+{% block content %}
+{#- Two batches as two versions of a recipe are compared: what was changed
+    first, then how each came out. -#}
+<section class="hero"><h1>Side by side</h1></section>
+<div class="stack">
+<form class="form card diff-picker" method="get" action="/cheese/compare">
+  <div class="field-row">
+    {% for name, one in [("a", pair[0]), ("b", pair[1])] %}
+    <label><span>{{ "This" if loop.first else "Beside" }}</span>
+      <select name="{{ name }}" onchange="this.form.submit()">
+        {% for other in others %}<option value="{{ other.id }}"{% if other.id == one.id %} selected{% endif %}>{{ other.label }}, {{ other.at | local_day }}</option>{% endfor %}
+      </select></label>
+    {% endfor %}
+  </div>
+  <noscript><div class="row-actions"><button class="btn" type="submit">Compare</button></div></noscript>
+</form>
+
+<div class="card table-card">
+<table class="data cheese-pair">
+  <thead><tr><th></th>
+    {% for one in pair %}
+    <th scope="col">{% with cheese = one, state = states[loop.index0] %}{% include "partials/cheese_art.html" %}{% endwith %}
+      <a href="/cheese/{{ one.id }}">{{ one.label }}</a></th>
+    {% endfor %}</tr></thead>
+  <tbody>
+    {% for row in changed %}
+    <tr class="is-changed"><th scope="row">{{ row.label }}</th><td>{{ said(row.first, row.unit) }}</td><td>{{ said(row.second, row.unit) }}</td></tr>
+    {% else %}
+    <tr><th scope="row">Changed</th><td colspan="2" class="muted">nothing: made the same way</td></tr>
+    {% endfor %}
+  </tbody>
+  {% if came_out %}
+  <tbody class="cheese-came-out">
+    {% for row in came_out %}
+    <tr><th scope="row">{{ row.label }}</th><td>{{ said(row.first, row.unit) }}</td><td>{{ said(row.second, row.unit) }}</td></tr>
+    {% endfor %}
+  </tbody>
+  {% endif %}
+</table>
+</div>
+{% if same %}
+<details class="card disclosure"><summary>The same in both</summary>
+  <ul class="plain">{% for row in same %}<li>{{ row.label }}: {{ said(row.first, row.unit) }}</li>{% endfor %}</ul></details>
+{% endif %}
+</div>
+{% endblock %}

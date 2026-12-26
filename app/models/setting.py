@@ -11,6 +11,9 @@ from app.models.base import Base
 # these say how to show them. Fahrenheit by default because that is the
 # kitchen this runs in; grams because that is how the rye recipes are written.
 #
+# `volume_unit` ("litre" or "gallon") has no default here: until it is picked
+# it follows the temperature (services/settings_store.volume_unit).
+#
 # The timing keys below drive the feeding ribbon and the bake-day planner:
 #   feeds_per_day           how many feeds a day an active jar gets, so the
 #                           cycle is 24 h divided by it. A jar may override.

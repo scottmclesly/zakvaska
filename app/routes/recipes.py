@@ -16,6 +16,7 @@ from app.models.enums import (
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.services import bakes as bake_service
+from app.services import cheese_recipes
 from app.services import browse
 from app.services import measures
 from app.services import recipes as recipe_service
@@ -214,6 +215,11 @@ def list_recipes(request: Request, ctx: Ctx) -> HTMLResponse:
             "cards": (cards := browse.recipe_cards(ctx.session, recipes)),
             # The same cards, shelved for browsing: yours first, then by family.
             "shelves": browse.recipe_shelves(cards),
+            "cheeses": sorted(
+                cheese_recipes.cards(ctx.session, cheese_recipes.list_recipes(ctx.session)),
+                key=lambda card: not card.made,
+            ),
+            "archived_cheeses": cheese_recipes.list_recipes(ctx.session, archived=True),
             "archived": [
                 r
                 for r in recipe_service.list_recipes(ctx.session, include_archived=True)

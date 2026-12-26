@@ -841,6 +841,8 @@ HINTS: tuple[Hint, ...] = (
             "Slide a knife in and lift. A clean split that fills with clear, "
             "yellowish whey is ready; milky whey wants longer."
         ),
+        # Not milk curdled hot with an acid: it never sets to be cut.
+        methods=("sour", "rennet"),
     ),
     Hint(
         id="cheese-tare",

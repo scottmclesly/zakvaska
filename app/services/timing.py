@@ -319,6 +319,17 @@ def _trim(value: float) -> str:
     return text or "0"
 
 
+#: A span shorter than this is told in minutes where it is typed.
+MINUTES_UNDER_H = 2.0
+
+
+def span_text(hours: float | None) -> str:
+    """Hours as they go into a field and come back: "30 min", "12 h"."""
+    if hours is None:
+        return ""
+    return f"{round(hours * 60)} min" if hours < MINUTES_UNDER_H else f"{_trim(hours)} h"
+
+
 def hours_label(hours: float) -> str:
     """A span of hours as a person says it: '20 min', '4.5 h', '1 d 2 h'."""
     if hours < 1:

@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block nav %}
+<a class="btn btn-small" href="/cheese/new?version={{ version.id }}">Make this</a>
+{% if is_latest %}<a class="btn btn-small btn-secondary" href="/recipes/cheese/{{ recipe.id }}/edit">Edit</a>{% endif %}
+{% endblock %}
+
+{% block page_class %}page--wide{% endblock %}
+
+{% block content %}
+{#- Laid out as a bread's page is: the drawing and the name, then what goes
+    in on the left and the method on the right. -#}
+<section class="hero hero-art">
+  <div class="hero-loaf">
+    {% with shape = version.shape, flavour = version.flavour, art_class = "loaf-art-lg" %}{% include "partials/cheese_type.html" %}{% endwith %}
+    <div class="shelf-plank shelf-plank-sm" aria-hidden="true"></div>
+  </div>
+  <div>
+  <h1>{{ recipe.name }}</h1>
+  <p class="jar-meta">
+    <span class="badge">{{ version.kind_label }}</span>
+    <span class="badge badge-version">{{ version.label }}</span>
+    {% if not is_latest %}<span class="badge badge-readonly">read-only</span>{% endif %}
+    {% if recipe.archived %}<span class="badge">archived</span>{% endif %}
+    {% include "recipes/cheese_level.html" %}
+  </p>
+  {% if recipe.about %}<p class="sub">{{ recipe.about }}</p>{% endif %}
+  {% if recipe.source %}
+  <p class="source muted small">Source: {% if recipe.source_ref %}<a href="{{ recipe.source_ref }}" rel="noopener" target="_blank">{{ recipe.source }}</a>{% else %}{{ recipe.source }}{% endif %}</p>
+  {% endif %}
+  </div>
+</section>
+
+{% if recipe.versions | length > 1 %}
+<nav class="version-switch" aria-label="Versions">
+  {% for other in recipe.versions %}
+  <a class="chip {% if other.id == version.id %}is-current{% endif %}"
+     href="/recipes/cheese/{{ recipe.id }}/v/{{ other.version }}">{{ other.label }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+
+<div class="split split--even recipe-page">
+<div class="stack">
+<section class="card">
+  <h2 class="section-title">Scale to</h2>
+  <form class="form scale-form" method="get">
+    <div class="field-row">
+      <label><span>Milk in hand</span>
+        <input name="milk" autocomplete="off" value="{{ mix.litres | volume(volume_unit) }}" title="1 gal, 3 qt, 4 l or 4 kg"></label>
+    </div>
+    {% if scale_error %}<p class="retard-error" role="alert">{{ scale_error }}</p>{% endif %}
+    <div class="row-actions"><button class="btn" type="submit">Work out the amounts</button></div>
+  </form>
+</section>
+
+<h2 class="section-title">Ingredients</h2>
+<div class="card table-card">{% include "cheese/weigh.html" %}</div>
+{% if version.method == "rennet" %}<p class="card notice">{{ words.MILK_FOR_RENNET }}</p>{% endif %}
+
+<h2 class="section-title">Your batches</h2>
+{% if batches %}
+<div class="card table-card">
+<table class="data">
+  <tbody>
+    {% for one in batches %}
+    <tr>
+      <td><a href="/cheese/{{ one.id }}">{{ one.label }}</a> <span class="muted small">{{ one.at | local_day }} · {{ one.recipe_version.label }}</span></td>
+      <td>{{ one.coagulant_label }}</td>
+      <td class="numeric">{% if one.rating %}{% with bake = {"result": one} %}{% include "partials/stars.html" %}{% endwith %}{% else %}<span class="muted">{{ one.status.label }}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% if batches | length > 1 %}
+<div class="row-actions table-actions"><a class="btn btn-small btn-secondary" href="/cheese/compare?a={{ batches[1].id }}&amp;b={{ batches[0].id }}">Compare the last two</a></div>
+{% endif %}
+</div>
+{% else %}
+<p class="card muted">Not tried yet.</p>
+{% endif %}
+</div>
+
+<div class="stack">
+<h2 class="section-title">Method</h2>
+<ol class="stage-list">
+  {% for step in steps %}
+  <li class="card stage">
+    <div class="stage-head">
+      <h3>{{ icon(step_icon(step.key, step.name)) }}{{ step.name }}</h3>
+      <span class="stage-facts muted">{{ hours_label(step.duration_min / 60) }}
+        {%- if step.temp_c is not none %} · {{ step.temp_c | temp(temp_unit) }}{% endif %}</span>
+    </div>
+    {% if step.stage_note %}<p class="stage-notes">{{ step.stage_note }}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% if version.notes %}
+<section class="card">
+  <h2 class="section-title">Good to know</h2>
+  <ul class="cheese-notes">{% for line in version.notes.splitlines() if line.strip() %}<li>{{ line }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+<section class="danger-zone">
+  <form method="post" action="/recipes/cheese/{{ recipe.id }}/archive">
+    <input type="hidden" name="archived" value="{{ '0' if recipe.archived else '1' }}">
+    <button class="btn btn-secondary" type="submit">{{ "Unarchive recipe" if recipe.archived else "Archive recipe" }}</button>
+  </form>
+</section>
+</div>
+</div>
+{% endblock %}

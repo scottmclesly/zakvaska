@@ -11,7 +11,7 @@
     <span class="badge badge-status status-{{ brew.status.value }}">{{ brew.status.label }}</span>
     {% if brew.archived %}<span class="badge">archived</span>{% endif %}
   </div>
-  <p class="sub">{{ brew.style_label }} · {{ brew.volume_l | num }} L · {{ brew.culture_label }}
+  <p class="sub">{{ brew.style_label }} · {{ brew.volume_l | volume(volume_unit) }} · {{ brew.culture_label }}
     {%- if brew.jar %} from <a href="/jars/{{ brew.jar.id }}">{{ brew.jar.name }}</a>{% endif %} · {{ brew.sourness_label }}</p>
 </section>
 
@@ -41,7 +41,7 @@
     <label for="crusts">The crusts weigh</label>
     <input id="crusts" name="grams" inputmode="decimal" required
            placeholder="{{ (brew.grist_per_l * brew.litres) | weigh_total(weight_unit) }}">
-    <button class="btn btn-small btn-secondary" type="submit">Fit the litres</button>
+    <button class="btn btn-small btn-secondary" type="submit">Fit the water</button>
   </form>
   {% endif %}
   {% if ask_malt %}
@@ -71,9 +71,9 @@
   {% endif %}
   {% if ask_litres %}
   <form class="inline-form kvas-litres" method="post" action="/kvas/{{ brew.id }}/strained">
-    <label for="strained">Litres after straining</label>
-    <input id="strained" name="litres" type="number" min="0.25" max="50" step="any" inputmode="decimal"
-           value="{{ brew.strained_l | num if brew.strained_l else '' }}" placeholder="{{ brew.litres | num }}">
+    <label for="strained">After straining</label>
+    <input id="strained" name="litres" title="1 gal, 3 qt or 3 l"
+           value="{{ brew.strained_l | volume(volume_unit) }}" placeholder="{{ brew.litres | volume(volume_unit) }}">
     <button class="btn btn-small btn-secondary" type="submit">Work it out</button>
   </form>
   {% endif %}

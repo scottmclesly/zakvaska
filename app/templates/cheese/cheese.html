@@ -10,9 +10,9 @@
     <span class="badge badge-status status-{{ cheese.status.value }}">{{ cheese.status.label }}</span>
     {% if cheese.archived %}<span class="badge">archived</span>{% endif %}
   </div>
-  <p class="sub">{{ cheese.litres | volume(weight_unit) }} of milk · {{ cheese.culture_label }}
-    {%- if cheese.pressed %} · Pressed{% endif %}
-    {%- if cheese.flavour %} · {{ cheese.flavour }}{% endif %}</p>
+  <p class="sub">{{ cheese.litres | volume(volume_unit) }} of {{ cheese.milk_label | lower }} · {{ cheese.coagulant_label }}
+    {%- if cheese.flavour %} · {{ cheese.flavour }}{% endif %}
+    {%- if cheese.recipe_version %} · <a href="/recipes/cheese/{{ cheese.recipe_version.recipe_id }}/v/{{ cheese.recipe_version.version }}">Recipe {{ cheese.recipe_version.label }}</a>{% endif %}</p>
 </section>
 
 <div id="cheese-live" {{ live("/cheese/" ~ cheese.id, "#cheese-live") }}>
@@ -44,11 +44,11 @@
                {% if on_scale %}list="on-scale" placeholder="{{ on_scale | weigh_total(weight_unit) }} on the scale"{% endif %}>
         {% if on_scale %}<datalist id="on-scale"><option value="{{ on_scale | round | int }} g">from the scale</option></datalist>{% endif %}</label>
       <label><span>Whey</span>
-        <input name="whey" value="{{ cheese.whey_l | volume(weight_unit) }}" title="2 l, 3 qt or 1.5 kg"></label>
-      <label><span>Salt <em>%</em></span>
-        <input name="salt" type="number" min="0" max="{{ words.SALT_MOST | num }}" step="any" inputmode="decimal" value="{{ cheese.salt_pct | num }}"></label>
+        <input name="whey" value="{{ cheese.whey_l | volume(volume_unit) }}" title="3 qt, 2 l or 1.5 kg"></label>
+      {% if cheese.salt_per_l is none %}<label><span>Salt <em>%</em></span>
+        <input name="salt" type="number" min="0" max="{{ words.SALT_MOST | num }}" step="any" inputmode="decimal" value="{{ cheese.salt_pct | num }}"></label>{% endif %}
     </div>
-    <div class="row-actions"><button class="btn btn-small btn-secondary" type="submit">Work out the salt</button></div>
+    <div class="row-actions"><button class="btn btn-small btn-secondary" type="submit">{{ "Work out the salt" if cheese.salt_per_l is none else "Save" }}</button></div>
   </form>
   {% endif %}
 </div>
@@ -93,7 +93,14 @@
   <div class="row-actions">
     <a class="btn{% if written %} btn-secondary{% else %} btn-big{% endif %}" href="/cheese/{{ cheese.id }}/result">{{ "Edit the result" if written else "Record the result" }}</a>
     {% if cheese.status.is_finished %}<a class="btn" href="/cheese/new?again={{ cheese.id }}">Make it again</a>{% endif %}
+    {% if beside %}<a class="btn btn-secondary" href="/cheese/compare?a={{ beside.id }}&amp;b={{ cheese.id }}">Beside {{ beside.label }}</a>{% endif %}
   </div>
+  {% if ideas %}
+  <h3 class="cheese-try">Again, changing one thing</h3>
+  <div class="recipe-families">
+    {% for idea in ideas %}<a class="chip" href="{{ idea.url }}">{{ icon(idea.icon) }}{{ idea.label }}</a>{% endfor %}
+  </div>
+  {% endif %}
 </section>
 {% endif %}
 

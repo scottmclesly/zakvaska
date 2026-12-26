@@ -29,7 +29,7 @@ one. So this keeps the record as data:
   written up, and two loaves can be set side by side.
 - **Kvas** and **cheese** (kefir too) are planned and followed the same way,
   with the state of a batch read from the clock, the temperature and what you
-  see, taste or measure.
+  see, taste or measure. Nine cheeses are in the recipe book to start from.
 - **Alerts** tell you when a jar wants feeding, on your wall clock, around the
   hours you are asleep.
 

@@ -1,0 +1,36 @@
+{# The recipe form, which comes back whole as a choice changes. Its figures
+   are the planner's own fields. #}
+{%- set action = "/recipes/cheese/%d/edit" % recipe.id if recipe else "/recipes/cheese/new" -%}
+<form class="form" id="cheese-form" method="post" action="{{ action }}"
+      hx-get="{{ action }}/form" hx-target="this" hx-swap="outerHTML" hx-trigger="change delay:300ms from:.cheese-figures">
+  {% if notes_said %}
+  <div class="card errors" role="alert"><ul>{% for one in notes_said %}<li>{{ one }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  <div class="card form">
+    <div class="field-row">
+      <label><span>Name</span><input name="name" required maxlength="120" value="{{ typed.name }}" placeholder="e.g. Sunday cottage cheese"></label>
+      <label><span>Difficulty</span>
+        <select name="difficulty">
+          {% for value, said in [(1, "easy"), (2, "takes some care"), (3, "takes practice")] %}
+          <option value="{{ value }}"{% if value == typed.difficulty %} selected{% endif %}>{{ said }}</option>
+          {% endfor %}
+        </select></label>
+    </div>
+    <label><span>In a line</span><input name="about" maxlength="300" value="{{ typed.about }}"></label>
+  </div>
+  <div class="card form cheese-figures">
+    {% include "cheese/fields.html" %}
+    <div class="field-row">
+      <label><span>Keeps for <em>days in the fridge</em></span>
+        <input name="keeps_days" type="number" min="1" max="365" step="1" value="{{ mix.keeps_days or '' }}" placeholder="{{ words.KEEPS_DAYS[mix.kind] }}"></label>
+    </div>
+  </div>
+  <div class="card form">
+    <label><span>Good to know <em>one a line</em></span><textarea name="notes" rows="4">{{ typed.notes }}</textarea></label>
+    <label><span>Source</span><input name="source" maxlength="200" value="{{ typed.source }}"></label>
+  </div>
+  <div class="row-actions">
+    <button class="btn btn-big" type="submit">Save recipe</button>
+    <a class="btn btn-secondary" href="{{ '/recipes/cheese/%d' % recipe.id if recipe else '/recipes' }}">Cancel</a>
+  </div>
+</form>

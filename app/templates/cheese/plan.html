@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block page_class %}page--wide{% endblock %}
 {% block content %}
-<section class="hero"><h1>Make cheese or kefir</h1></section>
+<section class="hero"><h1>{{ version.recipe.name if version else "Make cheese or kefir" }}</h1>
+{%- if version %}<p class="sub"><a href="/recipes/cheese/{{ version.recipe_id }}/v/{{ version.version }}">Read the recipe</a></p>{% endif %}</section>
 {% include "cheese/planner.html" %}
 {% include "partials/assistant/mount.html" %}
 {% endblock %}

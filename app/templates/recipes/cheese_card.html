@@ -1,0 +1,33 @@
+{# A cheese on a shelf, on the breads' own card. Expects `card`
+   (services/cheese_recipes.CheeseCard) and `to`: "recipe" for its page, or
+   "plan" for the planner filled in with it. #}
+{%- set recipe, latest = card.recipe, card.latest -%}
+<li class="card recipe-card{% if not card.made %} is-untried{% endif %}" data-family="cheese"
+    data-find="{{ ('cheese ' ~ recipe.name ~ ' ' ~ latest.coagulant_label ~ ' ' ~ (latest.flavour or '') ~ ' ' ~ (recipe.source or '')) | lower }}">
+  <div class="recipe-loaf{% if card.cover %} has-photo{% endif %}">
+    {% if card.cover %}
+    <img src="{{ card.cover.thumb_url }}" decoding="async" alt="{{ card.cover.caption or recipe.name }}">
+    {% else %}
+    <span class="recipe-board" aria-hidden="true"></span>
+    {% with shape = latest.shape, flavour = latest.flavour %}{% include "partials/cheese_type.html" %}{% endwith %}
+    {% endif %}
+    {% if to == "recipe" %}<span class="recipe-family">Cheese</span>{% endif %}
+    {% if card.best_rating %}
+    <span class="recipe-rating" title="Best so far: {{ card.best_rating }} out of 5"><span aria-hidden="true">★ {{ card.best_rating }}</span>
+      <span class="sr-only">best so far {{ card.best_rating }} out of 5</span></span>
+    {% endif %}
+  </div>
+  <div class="recipe-head-text">
+    <h3><a class="recipe-link" href="{{ '/recipes/cheese/%d' % recipe.id if to == 'recipe' else '/cheese/new?recipe=%d' % recipe.id }}">{{ recipe.name }}</a></h3>
+    <ul class="recipe-stats">
+      <li title="{{ ['Easy', 'Takes some care', 'Takes practice'][recipe.difficulty - 1] }}">
+        {%- include "recipes/cheese_level.html" %}</li>
+      <li title="Hands-on time"><strong>{{ recipe_time_label(card.hands_on_min) }}</strong> hands-on</li>
+      <li title="Start to finish">of <strong>{{ recipe_time_label(card.total_min) }}</strong></li>
+    </ul>
+    <div class="recipe-foot small muted">
+      {% if card.made %}<p class="recipe-baked">Made {{ card.made }}&times;</p>
+      {% else %}<p>Not tried yet</p>{% endif %}
+    </div>
+  </div>
+</li>

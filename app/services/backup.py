@@ -28,6 +28,7 @@ from alembic import command
 from sqlalchemy import (
     Date,
     DateTime,
+    Enum,
     MetaData,
     Table,
     create_engine,
@@ -430,6 +431,18 @@ def _rows_as_they_are(
     return rows
 
 
+def _stored_words(name: str) -> dict[str, dict[str, str]]:
+    """For a table's columns of choices, what the database holds for each: an
+    export says "in_progress" where the column says IN_PROGRESS. A table
+    read back from a scratch database does not know the difference."""
+    table = Base.metadata.tables.get(name)
+    return {
+        column.name: {one.value: one.name for one in column.type.enum_class}
+        for column in (table.columns if table is not None else ())
+        if isinstance(column.type, Enum) and column.type.enum_class is not None
+    }
+
+
 def _rows_brought_forward(
     raw: dict[str, list[Any]], manifest: Manifest
 ) -> dict[str, list[dict[str, Any]]]:
@@ -456,10 +469,18 @@ def _rows_brought_forward(
                 theirs = [t for t in then.sorted_tables if t.name != "alembic_version"]
                 _check_tables(raw, manifest, {t.name for t in theirs})
                 with engine.begin() as conn:
+                    # Some migrations write rows of their own (the first
+                    # ingredients). The export has them already.
+                    for table in reversed(theirs):
+                        conn.execute(table.delete())
                     for table in theirs:
                         dates = _decoders(table)
+                        words = _stored_words(table.name)
                         found = [
-                            _decode_row(table, row, dates, aware=False)
+                            {
+                                name: words[name].get(value, value) if name in words else value
+                                for name, value in _decode_row(table, row, dates, aware=False).items()
+                            }
                             for row in raw.get(table.name, [])
                         ]
                         if found:

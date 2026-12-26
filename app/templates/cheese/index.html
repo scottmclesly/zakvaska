@@ -27,7 +27,7 @@
             {% if state.ph is not none %}
             <div><dt>{{ icon("drop") }}Acidity</dt><dd>pH {{ state.ph | num }}</dd></div>
             {% endif %}
-            <div><dt>{{ icon("bottle") }}Milk</dt><dd>{{ cheese.litres | volume(weight_unit) }}</dd></div>
+            <div><dt>{{ icon("milk") }}Milk</dt><dd>{{ cheese.litres | volume(volume_unit) }}</dd></div>
           </dl>
         </div>
       </li>
@@ -49,7 +49,21 @@
   </a>
 </div>
 
+{% if types %}
+{#- Every cheese in the recipe book, one press from planning it: the ones
+    made in full colour, the ones not tried yet waiting paler. -#}
+<div class="recipe-shelves" data-recipe-list>
+<section class="recipe-shelf" data-shelf="cheese">
+  {% with label = "What to make", count = types | length, blurb = "" %}{% include "recipes/shelf_head.html" %}{% endwith %}
+  <ul class="recipe-row" data-shelf-row>
+    {% for card in types %}{% with to = "plan" %}{% include "recipes/cheese_card.html" %}{% endwith %}{% endfor %}
+  </ul>
+</section>
+</div>
+{% endif %}
+
 {% if past_cards %}
+<h2 class="section-title">Made</h2>
 <ul class="plain bake-list bake-wall">
   {% for card in past_cards %}
   {% set cheese, state = card.cheese, card.state %}
@@ -70,7 +84,7 @@
           {% if cheese.status.value == "failed" %}<span class="badge badge-status status-failed">{{ cheese.status.label }}</span>{% endif %}
         </div>
       </div>
-      <p class="bake-meta muted">{{ cheese.at | local_day }} · {{ cheese.litres | volume(weight_unit) }}
+      <p class="bake-meta muted">{{ cheese.at | local_day }} · {{ cheese.litres | volume(volume_unit) }}
         {%- if cheese.curd_g %} · {{ cheese.curd_g | weigh_total(weight_unit) }} curd{% endif %}</p>
       {% if cheese.next_time %}
       <p class="bake-verdict"><span class="bake-next-label">Next time</span>{{ cheese.next_time }}</p>

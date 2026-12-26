@@ -40,10 +40,10 @@
 <section class="card">
   <h2 class="section-title">{{ icon("ruler") }}Units</h2>
   <p class="muted small">
-    Stored in grams and °C whatever these say; they set how amounts are shown
-    — and how a bare number you type is read.
+    Stored in grams, litres and °C whatever these say; they set how amounts
+    are shown and how a bare number you type is read.
   </p>
-  {#- One form, built like every other section on this page: two labelled
+  {#- One form, built like every other section on this page: labelled
       selects in a field-row and a Save under them. The header's two buttons
       still step through the units a tap at a time, which is what you want
       mid-task; here you pick them. -#}
@@ -55,6 +55,17 @@
           {% for unit in unit_cycle %}
           <option value="{{ unit }}" {% if unit == weight_unit %}selected{% endif %}>
             {{ unit_label(unit) }}
+          </option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label>
+        <span>Liquids</span>
+        <select name="volume_unit">
+          {% for unit, label in volume_labels.items() %}
+          <option value="{{ unit }}" {% if unit == volume_unit %}selected{% endif %}>
+            {{ label }}
           </option>
           {% endfor %}
         </select>

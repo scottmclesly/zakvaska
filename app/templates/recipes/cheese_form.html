@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block page_class %}page--read{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>{{ "Edit recipe" if recipe else "New cheese" }}</h1>
+  {% if recipe %}<p class="sub">Changed figures are saved as <strong>v{{ recipe.latest.version + 1 }}</strong>. {{ recipe.latest.label }} stays exactly as it is.</p>{% endif %}
+</section>
+{% include "recipes/cheese_form_part.html" %}
+{% endblock %}

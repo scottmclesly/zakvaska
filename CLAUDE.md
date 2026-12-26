@@ -44,6 +44,11 @@ Comparing jars and iterating recipes is the point, so the data must be structure
   grams**, the others US cups/spoons and oz/lb. Volume readings use the per-ingredient
   densities in `app/services/measures.py` and are approximate by nature; never store or
   round-trip through them.
+- **Liquids** have a unit of their own (`settings_store.volume_unit`: litres or
+  US gallons; unset, it goes with the temperature). `measures.volume_text` /
+  `parse_volume`; ratios to a litre are shown to a gallon by `per_volume`. A
+  field carries its stored figure as `exact_<name>`, and one sent back as it
+  was drawn keeps it (`followed.Fields`), so looking never changes a brew.
 - The display unit is also the **entry** unit: every weight field goes through
   `measures.parse_quantity` (`forms.req_weight` / `opt_weight`), so a bare number is read in
   the unit on display and a written-out unit ("250 g", "1 lb 2 oz", "1 ½ cups") wins over it.
@@ -629,11 +634,23 @@ makes. Things to hold to:
   with `kind` "kefir" and has no curd, salt or press.
 - A pH overrules a look and a look a taste (`cheese._word`); the newest check
   that says anything overrules the hours, and `retime` moves the plan.
+- **What sets it** (1.34.0) is the method: `Reads.method` is sour (a culture),
+  rennet or acid (hot milk), worked out from the figures, never stored. Rennet
+  is dosed from the packet: `tablet_l` is what one tablet sets, remembered as
+  the setting `rennet_tablet_l`, rounded to the scored quarters. Extension
+  recipes assume a weaker tablet: never print their counts as the dose.
+- **A recipe is figures, and a batch is the same figures** (`Figures` in
+  `models/cheese.py`; `services/cheese_recipes.py`, `/recipes/cheese`). The
+  planner's fields (`cheese/fields.html`, `routes/cheese.read_mix`) are the
+  recipe form too, and the steps come from `cheese.specs`. Its tables are its
+  own, so no bread code meets a cheese. Seeds (`app/data/cheese_recipes.py`)
+  are added by `key` as the app starts and never changed after.
 - Every usual figure, with where it came from or that it is a guess, is in
-  `app/data/cheese.py`. Milk is read by `measures.parse_volume` ("5 gal").
-- The cream is tokens on `.is-cheese`, light in both themes: its dark is a
-  step lighter than the other sections'. The assistant reads (`get_cheese`)
-  and writes nothing.
+  `app/data/cheese.py`.
+- Its milk white is on `<html>` (`html.is-cheese`), light in both themes, form
+  controls too: the dark tokens are `:root:not(.is-cheese)`. No neutral there
+  leans to green (Scott, 2026-12-26). The assistant reads (`get_cheese`) and
+  writes nothing.
 
 **Never rebuild `jar` or `feeding` in a migration.** SQLite adds a
 constraint by rebuilding the table, the rebuild drops the old one, and with

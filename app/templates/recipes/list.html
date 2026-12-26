@@ -9,7 +9,7 @@
     This one is for screen readers and the document outline. -#}
 <h1 class="sr-only">Recipes</h1>
 
-{% if recipes %}
+{% if recipes or cheeses %}
 {#- Finding one of thirty-odd. The whole list is on the page, so this only
     hides cards: no request, and without JavaScript the bar is hidden and
     the list is simply all there. -#}
@@ -27,6 +27,9 @@
       <span class="chip-count">{{ recipes | selectattr("category", "equalto", family) | list | length }}</span>
     </button>
     {% endfor %}
+    {% if cheeses %}
+    <button class="chip" type="button" data-family="cheese" aria-pressed="false">Cheese<span class="chip-count">{{ cheeses | length }}</span></button>
+    {% endif %}
   </div>
 </form>
 {#- Outside the form on purpose: the form stays hidden until the script
@@ -49,21 +52,7 @@
 <div class="recipe-shelves" data-recipe-list>
   {% for shelf in shelves %}
   <section class="recipe-shelf" data-shelf="{{ shelf.key }}">
-    <header class="recipe-shelf-head">
-      <div>
-        <h2 class="recipe-shelf-title">{{ shelf.label }}
-          <span class="recipe-shelf-count">{{ shelf.cards | length }}</span></h2>
-        {% if shelf.blurb %}<p class="recipe-shelf-blurb muted small">{{ shelf.blurb }}</p>{% endif %}
-      </div>
-      <div class="recipe-shelf-arrows" aria-hidden="true">
-        <button type="button" class="recipe-shelf-arrow" data-shelf-step="-1" tabindex="-1" title="Back">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>
-        </button>
-        <button type="button" class="recipe-shelf-arrow" data-shelf-step="1" tabindex="-1" title="Along">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>
-        </button>
-      </div>
-    </header>
+    {% with label = shelf.label, count = shelf.cards | length, blurb = shelf.blurb %}{% include "recipes/shelf_head.html" %}{% endwith %}
     <ul class="recipe-row" data-shelf-row>
       {% for card in shelf.cards %}
       {% set recipe = card.recipe %}
@@ -130,8 +119,17 @@
     </ul>
   </section>
   {% endfor %}
+  {% if cheeses %}
+  <section class="recipe-shelf" data-shelf="cheese">
+    {% with label = "Cheese", count = cheeses | length, blurb = "Milk, something to set it, and a cloth.", add = "/recipes/cheese/new" %}{% include "recipes/shelf_head.html" %}{% endwith %}
+    <ul class="recipe-row" data-shelf-row>
+      {% for card in cheeses %}{% with to = "recipe" %}{% include "recipes/cheese_card.html" %}{% endwith %}{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 </div>
-{% else %}
+{% endif %}
+{% if not recipes %}
 <section class="empty card">
   <h2>No recipes yet</h2>
   <p>Start with the Borodinsky you are working towards.</p>
@@ -149,12 +147,15 @@
 </section>
 {% endif %}
 
-{% if archived %}
+{% if archived or archived_cheeses %}
 <section class="archived-list">
   <h2 class="section-title">Archived</h2>
   <ul class="plain">
     {% for recipe in archived %}
     <li><a href="/recipes/{{ recipe.id }}">{{ recipe.name }}</a> <span class="muted">· archived</span></li>
+    {% endfor %}
+    {% for recipe in archived_cheeses %}
+    <li><a href="/recipes/cheese/{{ recipe.id }}">{{ recipe.name }}</a> <span class="muted">· archived</span></li>
     {% endfor %}
   </ul>
 </section>
