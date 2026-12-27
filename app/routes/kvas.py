@@ -139,7 +139,7 @@ def _plan_context(ctx: ViewContext, params) -> dict:
     mix, typed, notes = _read_mix(ctx, params)
     return {
         **followed.plan_context(ctx, params, kvas.specs(mix), notes),
-        "title": "Plan a brew", "section": "/kvas", "weigh_part": "kvas/weigh.html",
+        "title": "Plan a brew", "planner_url": "/kvas", "weigh_part": "kvas/weigh.html",
         "start_label": "Start this brew",
         "mix": mix, "have": typed["have"], "words": words, "lines": kvas.lines(mix),
         "temp_display": round(temp_in(mix.temp_c, ctx.temp_unit)),

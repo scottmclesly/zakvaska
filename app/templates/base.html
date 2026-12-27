@@ -69,17 +69,21 @@
       {%- if on_phone(request) %}
       {#- A paired phone is not served Settings (app/lan.py), and what it is
           for in the kitchen is the cupboard: its camera reads barcodes. -#}
-      {%- set section = "supplies" %}
+      {%- with section = "supplies" %}
       <a class="navlink nav-settings{% if here == 'settings' %} is-here{% endif %}" href="/supplies"
          title="The cupboard: what is left, and scanning a barcode to restock."
          {%- if here == 'settings' %} aria-current="page"{% endif %}>
         {%- include "partials/nav_icon.html" %}<span>Supplies</span></a>
+      {%- endwith %}
       {%- else %}
-      {%- set section = "settings" %}
+      {#- `with`, not `set`: a name set here is seen by every page's own
+          block, over whatever its route gave it. -#}
+      {%- with section = "settings" %}
       <a class="navlink nav-settings{% if here == 'settings' %} is-here{% endif %}" href="/settings"
          title="Units, feeding rhythm, preheating, busy hours, hints — and the bread maker's programs and backup."
          {%- if here == 'settings' %} aria-current="page"{% endif %}>
         {%- include "partials/nav_icon.html" %}<span>Settings</span></a>
+      {%- endwith %}
       {%- endif %}
     </nav>
     <nav class="topnav" aria-label="This page">

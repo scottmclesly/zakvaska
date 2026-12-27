@@ -105,6 +105,11 @@ Comparing jars and iterating recipes is the point, so the data must be structure
   ferment, `lid_off_after_min` on a pot's single bake step), copied from the settings
   when a bake is written down. `followalong.fold_moments` / `lid_off_moment` work the
   times out from when the step really began; each has its own `AlertKind`.
+- **A name `base.html` sets wins over the route's** inside every page's block,
+  and only there: a partial fetched by itself is right, which hides it (1.33.0's
+  planners posted Start to "settings/start"). Use `with` for names in the frame.
+  `tests/test_form_targets.py` checks that, and that every form, button and htmx
+  call on the kvas and cheese pages reaches a route: a new page goes in it.
 - Never hard-delete jars, recipes or bakes — archive them. Lab-notebook history matters.
 - Every schema change ships with an Alembic migration.
 - Keep it dependency-light. Ask before adding a dependency not listed above.

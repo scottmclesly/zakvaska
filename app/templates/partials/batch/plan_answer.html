@@ -1,7 +1,7 @@
 {# The right of a planner: the slider, and under it the answer. #}
 <div class="stack">
   <section class="card scrubber">
-    <form hx-get="{{ section }}/new/steps" hx-target="#plan-result" hx-swap="outerHTML"
+    <form hx-get="{{ planner_url }}/new/steps" hx-target="#plan-result" hx-swap="outerHTML"
           hx-include="#plan-form" hx-trigger="input changed delay:200ms">
       <label><span>Move the {{ "finish" if mode == "ready" else "start" }}</span>
         <input type="range" name="offset" class="scrub" min="{{ slider_min }}" max="{{ slider_max }}" step="15"

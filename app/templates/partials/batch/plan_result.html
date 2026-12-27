@@ -1,5 +1,5 @@
 {# A planner's answer: the days drawn out, what to weigh, and the button.
-   Expects what `routes/followed.plan_context` gives, `section` ("/kvas"),
+   Expects what `routes/followed.plan_context` gives, `planner_url` ("/kvas"),
    `weigh_part` and `start_label`. #}
 {% from "partials/icons.html" import icon %}
 <div id="plan-result">
@@ -30,7 +30,7 @@
     </div>
     {% endif %}
     <div class="row-actions">
-      <button class="btn btn-big" type="submit" form="plan-form" formmethod="post" formaction="{{ section }}/start">{{ start_label }}</button>
+      <button class="btn btn-big" type="submit" form="plan-form" formmethod="post" formaction="{{ planner_url }}/start">{{ start_label }}</button>
     </div>
   </section>
 

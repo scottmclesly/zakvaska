@@ -7,6 +7,13 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.35.3] - 2026-12-27
+
+### Fixed
+- **Start works on a freshly opened Cheese or Kvas planner.** The button, and
+  the slider beside it, led to an address that does not exist until some field
+  had been changed, so a batch could not be started. Broken since 1.33.0.
+
 ## [1.35.2] - 2026-12-26
 
 ### Changed

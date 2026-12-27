@@ -239,7 +239,7 @@ def _plan_context(ctx: ViewContext, params) -> dict:
         **followed.plan_context(ctx, params, cheese_service.specs(mix), notes),
         **field_context(ctx, mix),
         "title": version.recipe.name if version else "Make cheese or kefir",
-        "section": "/cheese", "weigh_part": "cheese/weigh.html",
+        "planner_url": "/cheese", "weigh_part": "cheese/weigh.html",
         "start_label": "Start this kefir" if mix.kind == words.KEFIR else "Start this cheese",
         "lines": cheese_service.lines(mix), "vessels": cheese_service.vessels(mix),
         "earlier": earlier, "version": version,
