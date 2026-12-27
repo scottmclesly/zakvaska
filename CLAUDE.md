@@ -408,9 +408,11 @@ back; there are no commands for it. Things to hold to:
   in the queue, but a frame marked before it was found so stays in the set:
   its crop and mark agree. `rois_json` is the boxes the frame was read with
   (followed ones now) and a recheck never changes it on a marked frame.
-  A jar with a colour (`Jar.cap_color`) is looked for in the band under
-  its box (`box_track.misplaced`, 1.25.0): its colour under another jar's
-  box and not under its own is "misplaced". Grey says nothing.
+  A jar with a colour (`Jar.cap_color`) is looked for at the foot of every
+  box (`box_track.bands`, 1.35.1) and stands where it is clearly strongest;
+  under another jar's box it is "misplaced". Faint, equal or grey says
+  nothing: looking lower took the dark floor for a blue band and swapped two
+  names. Check a change to it against the saved photographs, names permuted.
   The same whole swap on `box.SWAP_SEEN` photographs in a row is followed
   (1.25.3, `box._follow`): the jars' boxes are relabelled to where each
   stands, on that photograph, and it reads as normal (`followed` in

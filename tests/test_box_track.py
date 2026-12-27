@@ -259,19 +259,42 @@ class TestTheRightJarInEachBox:
         data, rois = banded([Drawn(0.3), Drawn(0.3)], [self.BLUE, self.RED])
         image = Image.open(io.BytesIO(data))
         colours = {1: self.BLUE, 2: self.RED}
-        assert box_track.misplaced(image, {1: rois[0], 2: rois[1]}, colours) == {}
-        assert box_track.misplaced(image, {1: rois[1], 2: rois[0]}, colours) == {1: 2, 2: 1}
+        assert box_track.misplaced(box_track.bands(image, {1: rois[0], 2: rois[1]}, colours)) == {}
+        assert box_track.misplaced(box_track.bands(image, {1: rois[1], 2: rois[0]}, colours)) == {1: 2, 2: 1}
 
     def test_grey_and_no_colour_say_nothing(self):
         assert box_track.colour_hue(self.GREY) is None and box_track.colour_hue(None) is None
         data, rois = banded([Drawn(0.3), Drawn(0.3)], [self.GREY, None])
         image = Image.open(io.BytesIO(data))
-        assert box_track.misplaced(image, {1: rois[1], 2: rois[0]}, {1: self.GREY, 2: None}) == {}
+        assert box_track.misplaced(box_track.bands(image, {1: rois[1], 2: rois[0]}, {1: self.GREY, 2: None})) == {}
 
     def test_a_coloured_jar_in_the_grey_jars_place(self):
         data, rois = banded([Drawn(0.3), Drawn(0.3)], [self.RED, self.GREY])
         image = Image.open(io.BytesIO(data))
-        assert box_track.misplaced(image, {1: rois[1], 2: rois[0]}, {1: self.RED, 2: self.GREY}) == {2: 1}
+        assert box_track.misplaced(box_track.bands(image, {1: rois[1], 2: rois[0]}, {1: self.RED, 2: self.GREY})) == {2: 1}
+
+    def test_a_band_the_box_is_drawn_over_is_still_seen(self):
+        data, rois = banded([Drawn(0.3), Drawn(0.3)], [self.GREY, self.BLUE])
+        image = Image.open(io.BytesIO(data))
+        x, y, w, h = rois[1]
+        over = {1: (x, y, w, h + 0.06), 3: rois[0]}
+        assert box_track.bands(image, over, {1: self.BLUE, 3: self.GREY}) == {1: 1}
+
+    def test_a_faint_blue_on_the_floor_is_not_a_band(self):
+        """26 Dec 2026: the floor under the jars passed for Rye DIY's band."""
+        data, rois = banded([Drawn(0.3), Drawn(0.3)], [self.GREY, None])
+        image = Image.open(io.BytesIO(data)).convert("RGB")
+        w, h = image.size
+        x, y, bw, bh = rois[0]
+        ImageDraw.Draw(image).rectangle([x * w, (y + bh + 0.09) * h, (x + bw) * w, h], fill=self.BLUE)
+        standing = box_track.bands(image, {3: rois[0], 1: rois[1]}, {1: self.BLUE, 3: self.GREY})
+        assert box_track.misplaced(standing) == {}
+
+    def test_a_colour_as_strong_in_two_places_says_nothing(self):
+        data, rois = banded([Drawn(0.3), Drawn(0.3), Drawn(0.3)], [self.BLUE, self.BLUE, None])
+        image = Image.open(io.BytesIO(data))
+        boxes = dict(zip((2, 3, 1), rois, strict=True))
+        assert box_track.bands(image, boxes, {1: self.BLUE, 2: None, 3: self.GREY}) == {1: None}
 
     def test_swapped_jars_are_left_out_and_named(self, client, session, clock):
         from app.services import jars as jar_service
@@ -306,6 +329,9 @@ class TestFollowingASwap:
         assert box_track.swap_of({1: 2, 3: 2}, colours) is None  # one jar in two places
         # the red jar stands where the grey one was, so grey stands in red's place
         assert box_track.swap_of({3: 2}, colours) == {3: 2, 2: 3}
+        # but not while another coloured jar was not seen: it may be that one there
+        assert box_track.swap_of({3: 1}, colours, {1: 3, 2: None}) is None
+        assert box_track.swap_of({3: 1}, colours, {1: 3, 2: 2}) == {3: 1, 1: 3}
         # blue in red's place, and blue's own place unaccounted for, with blue coloured: unsure
         assert box_track.swap_of({2: 1}, {1: self.BLUE, 2: self.RED}) is None
 

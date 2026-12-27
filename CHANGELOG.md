@@ -7,6 +7,15 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.35.1] - 2026-12-26
+
+### Fixed
+- **Two jars in the box no longer swap names by themselves.** The box checks
+  the coloured band under each jar, and took the dark floor under the middle
+  jar for a blue band, so Rye DIY and Wheat DIY changed names without moving.
+  It now looks only where the band is, needs the colour to be clearly stronger
+  there than under any other jar, and does nothing when it isn't sure.
+
 ## [1.35.0] - 2026-12-26
 
 ### Added

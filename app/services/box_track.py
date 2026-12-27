@@ -17,10 +17,11 @@ feed and go back a little off. This follows both, and says when it cannot:
   basket, a hand, another jar. Photographs that are not normal are read for
   nothing and kept out of the training set; the baker can say otherwise.
 - **The right jar in each box** (`misplaced`). A jar given a colour (its
-  silicone band, `Jar.cap_color`) is looked for in the band of picture just
-  under its box. When a jar's colour is under another jar's box and not
-  under its own, the jars were put back in each other's places: "misplaced",
-  so no reading goes to the wrong jar. A grey band says nothing either way.
+  silicone band, `Jar.cap_color`) is looked for at the foot of every box
+  (`bands`), and the jar stands where its colour is clearly strongest. When
+  that is another jar's box, the jars were put back in each other's places:
+  "misplaced", so no reading goes to the wrong jar. A faint colour, or one as
+  strong in two places, says nothing, and neither does a grey band.
 
 Pillow only, at a quarter of the photograph's size: one photograph takes a
 few tens of milliseconds. The thresholds were set on the box's first week of
@@ -56,13 +57,19 @@ CELL, CELL_CHANGED = 10, 45.0
 #: The box is busy when this share of the cells round the jars has changed.
 BUSY = 0.12
 
-#: A jar's band is looked for this far under its box, as a share of the frame.
-BASE_REACH = 0.17
-#: A band shows a colour this strong at least (chroma over brightness), and a
-#: hue within BASE_HUE degrees of the jar's. Set on the box's photographs from
-#: 13 to 23 Dec 2026: 236 normal ones, none flagged; 151 with the red and blue
-#: jars swapped, all flagged.
-BASE_STRONG, BASE_HUE = 0.12, 40.0
+#: A jar's band is looked for this far above and below the foot of its box, as
+#: a share of the frame: a box may be drawn down over the band. Further down is
+#: the floor of the box, whose dark noise once passed for a blue band (26 Dec
+#: 2026: Rye DIY and Wheat DIY, which had not moved, swapped names).
+BASE_REACH = 0.05
+#: A band under another jar's box has to be this strong (chroma over
+#: brightness) to say its jar is there, and one under its own box this strong
+#: to say it is at home; everywhere else it must be under BASE_SHARE of that.
+#: A hue counts within BASE_HUE degrees of the jar's. Set on the photographs of
+#: 13 to 26 Dec 2026: bands 0.18-0.37, noise to 0.21. Of 1,611 with the right
+#: names 1 was flagged (its boxes were off the jars); of 271 since 21 Dec given
+#: wrong names, every way round, none was followed to a wrong place.
+BASE_STRONG, BASE_HOME, BASE_SHARE, BASE_HUE = 0.2, 0.12, 0.6, 30.0
 #: A jar's own colour counts as a colour from this strength (grey does not).
 COLOUR_STRONG = 0.3
 
@@ -186,6 +193,8 @@ class Look:
     busy: float | None = None
     #: box's jar -> the jar whose colour is under it instead
     misplaced: dict[int, int] = field(default_factory=dict)
+    #: a jar with a colour -> the jar whose box it stands in, None when unsure
+    bands: dict[int, int | None] = field(default_factory=dict)
     #: a swap the boxes followed: box's jar -> the jar that stands there now
     followed: dict[int, int] = field(default_factory=dict)
 
@@ -223,18 +232,19 @@ def colour_hue(colour: str | None) -> float | None:
     return math.degrees(math.atan2(b, a)) % 360
 
 
-def base_colour(image: Image.Image, roi: Roi) -> tuple[float, float]:
-    """The strongest colour in the band under a jar's box, as (strength,
-    hue), against the cast of the bottom of the picture: the camera sees
-    everything a little warm."""
+def base_colours(image: Image.Image, roi: Roi, hues: dict[int, float]) -> dict[int, float]:
+    """How strongly each hue shows round the foot of a jar's box, against the
+    cast of the bottom of the picture: the camera sees everything a little
+    warm."""
     rgb = image.convert("RGB")
     w_px, h_px = rgb.size
     cast = _chroma(ImageStat.Stat(rgb.crop((0, int(0.55 * h_px), w_px, int(0.9 * h_px)))).mean)
     x, y, w, h = roi
     left, right = int((x + w * 0.15) * w_px), int((x + w * 0.85) * w_px)
-    best = (0.0, 0.0)
+    found = dict.fromkeys(hues, 0.0)
     step = 0.005
-    for k in range(int(BASE_REACH / step)):
+    reach = round(BASE_REACH / step)
+    for k in range(-reach, reach):
         top = int((y + h + k * step) * h_px)
         if top + 3 > h_px or right <= left:
             break
@@ -242,49 +252,57 @@ def base_colour(image: Image.Image, roi: Roi) -> tuple[float, float]:
         a, b = _chroma(mean)
         a, b = a - cast[0], b - cast[1]
         strength = math.hypot(a, b) / max(1.0, sum(mean) / 3)
-        if strength > best[0]:
-            best = (strength, math.degrees(math.atan2(b, a)) % 360)
-    return best
-
-
-def misplaced(image: Image.Image, boxes: dict[int, Roi], colours: dict[int, str | None]) -> dict[int, int]:
-    """Which boxes hold another jar: box's jar -> the jar whose colour is
-    under it, when that jar's colour is not under its own box."""
-    hues = {j: h for j, c in colours.items() if (h := colour_hue(c)) is not None}
-    if not hues or len(boxes) < 2:
-        return {}
-    shows = {}
-    for jar_id, roi in boxes.items():
-        strength, hue = base_colour(image, roi)
-        shows[jar_id] = {o for o, h in hues.items() if strength >= BASE_STRONG and _hue_apart(hue, h) <= BASE_HUE}
-    found = {}
-    for other in hues:
-        if other in shows.get(other, set()):
-            continue
-        for jar_id in boxes:
-            if jar_id != other and other in shows[jar_id] and jar_id not in found:
-                found[jar_id] = other
+        hue = math.degrees(math.atan2(b, a)) % 360
+        for jar_id, own in hues.items():
+            if _hue_apart(hue, own) <= BASE_HUE:
+                found[jar_id] = max(found[jar_id], strength)
     return found
 
 
-def swap_of(misplaced: dict[int, int], colours: dict[int, str | None]) -> dict[int, int] | None:
+def bands(image: Image.Image, boxes: dict[int, Roi], colours: dict[int, str | None]) -> dict[int, int | None]:
+    """Whose box each jar with a colour stands in: where its colour is
+    clearly the strongest, or None when no box has it clearly."""
+    hues = {j: h for j, c in colours.items() if (h := colour_hue(c)) is not None}
+    if not hues or len(boxes) < 2:
+        return {}
+    shows = {box: base_colours(image, roi, hues) for box, roi in boxes.items()}
+    found: dict[int, int | None] = {}
+    for jar_id in hues:
+        ranked = sorted(boxes, key=lambda box: shows[box][jar_id], reverse=True)
+        best, second = shows[ranked[0]][jar_id], shows[ranked[1]][jar_id]
+        enough = BASE_HOME if ranked[0] == jar_id else BASE_STRONG
+        found[jar_id] = ranked[0] if best >= enough and second < BASE_SHARE * best else None
+    return found
+
+
+def misplaced(standing: dict[int, int | None]) -> dict[int, int]:
+    """Which boxes hold another jar: box's jar -> the jar standing there."""
+    return {box: jar_id for jar_id, box in standing.items() if box is not None and box != jar_id}
+
+
+def swap_of(
+    misplaced: dict[int, int], colours: dict[int, str | None], standing: dict[int, int | None] | None = None,
+) -> dict[int, int] | None:
     """The whole swap a colour check found, as box's jar -> the jar standing
     there, when every jar involved is accounted for once; else None. One jar
     with no colour of its own may be the one left over: a coloured jar in its
-    place means it stands in the coloured jar's."""
+    place means it stands in the coloured jar's, as long as every other jar
+    with a colour was seen (`standing`, from `bands`)."""
     if not misplaced:
         return None
     swap = dict(misplaced)
     if len(set(swap.values())) != len(swap):
         return None  # two boxes cannot hold the same jar
-    places, standing = set(swap), set(swap.values())
-    left_place, left_jar = standing - places, places - standing
+    places, moved = set(swap), set(swap.values())
+    left_place, left_jar = moved - places, places - moved
     if left_place or left_jar:
         if len(left_place) != 1 or len(left_jar) != 1:
             return None
         (place,), (jar,) = left_place, left_jar
         if colour_hue(colours.get(jar)) is not None:
             return None  # a coloured jar would have shown under the box it is in
+        if standing and None in standing.values():
+            return None  # it may be the jar not seen that stands there
         swap[place] = jar
     return swap
 
@@ -323,7 +341,8 @@ def look(
                 found.busy = _busy(reference, cur, rois, shift)
                 if found.busy > BUSY:
                     found.unusual = BUSY_REASON
-    found.misplaced = misplaced(image, found.boxes, colours or {})
+    found.bands = bands(image, found.boxes, colours or {})
+    found.misplaced = misplaced(found.bands)
     if found.misplaced:
         found.unusual = MISPLACED
     return found

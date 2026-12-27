@@ -310,7 +310,7 @@ def _swap_to_follow(session: Session, seen: box_track.Look) -> dict[int, int] | 
     if seen.unusual != box_track.MISPLACED:
         return None
     drawn, _ = drawn_boxes(session)
-    swap = box_track.swap_of(seen.misplaced, _colours(session, drawn))
+    swap = box_track.swap_of(seen.misplaced, _colours(session, drawn), seen.bands)
     if not swap or not all(place in seen.boxes for place in swap):
         return None
     before = list(session.scalars(select(BoxFrame).order_by(BoxFrame.taken_at.desc()).limit(SWAP_SEEN - 1)))
