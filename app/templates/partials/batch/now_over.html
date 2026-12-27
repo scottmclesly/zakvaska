@@ -21,7 +21,8 @@
   {% endif %}
   {% if not batch.is_written %}<p class="muted now-sub">Nothing written up yet. How did it turn out?</p>{% endif %}
   <div class="row-actions">
-    {% if batch.is_written %}
+    {#- A taste noted on the way is not yet the verdict. -#}
+    {% if batch.is_written and batch.status.is_finished %}
     <a class="btn" href="{{ panel.planner }}">{{ panel.again }}</a>
     {% else %}
     <a class="btn btn-big" href="{{ panel.url }}/result">Record the result</a>

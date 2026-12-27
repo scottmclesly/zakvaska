@@ -108,7 +108,7 @@
 
 {#- Recording it, and once it is written up brewing it again, is the Now
     panel's button; the other of the two is here. -#}
-{% if brew.is_written or (brew.status.is_finished and not brew.joined) %}
+{% if brew.status.is_finished and (brew.is_written or not brew.joined) %}
 <h2 class="section-title">Result</h2>
 <section class="card result">
   {% if brew.rating %}<p class="result-rating">{% with bake = {"result": brew} %}{% include "partials/stars.html" %}{% endwith %}</p>{% endif %}

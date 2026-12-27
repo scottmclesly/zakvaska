@@ -125,4 +125,6 @@ STEPS: dict[str, StepText] = {
 }
 
 TASTES = {"sweet": "Still sweet", "balanced": "Balanced", "sour": "Sour"}
+#: Offered where the taste is written in words.
+TASTED = ("good", "bready", "malty", "sweet", "sour", "sharp", "yeasty", "burnt", "thin")
 FEELS = {"soft": "Soft", "firm": "Firm", "hard": "Hard"}

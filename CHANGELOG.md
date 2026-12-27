@@ -7,6 +7,15 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.35.4] - 2026-12-27
+
+### Fixed
+- **The taste of a kvas can be written down after the ferment.** Taste was only
+  asked while it fermented, and gone the moment that step was ticked off, just
+  when a brew is tasted. "How is it?" now stays on the brew's page until the
+  last step is done, with Taste in your own words. It carries into the result
+  and does not finish the brew.
+
 ## [1.35.3] - 2026-12-27
 
 ### Fixed

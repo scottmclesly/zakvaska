@@ -500,6 +500,37 @@ class TestPouredIntoAnother:
         assert not [one for one in alert_service.showing(session, NOW + timedelta(days=2)) if one.brew_step_id in steps]
 
 
+class TestTastedAfterTheFerment:
+    def test_it_is_asked_at_every_step_after_and_between_them(self, client, session):
+        brew = brewed(session, upto="kvas_ferment")
+        session.commit()
+        url = f"/kvas/{brew.id}"
+        assert 'name="tasted"' not in client.get(url).text
+        after = brew.stage_logs[brew.stage_logs.index(brew.step("kvas_ferment")):]
+        for number, step in enumerate(after):
+            client.post(f"{url}/stages/{step.id}/start")
+            assert ('name="tasted"' in client.get(url).text) is (number > 0)
+            client.post(f"{url}/stages/{step.id}/end")
+            assert ('name="tasted"' in client.get(url).text) is (step is not after[-1])
+
+    def test_words_are_kept_and_the_brew_goes_on(self, client, session):
+        brew = brewed(session, upto=kvas.CHILL)
+        session.commit()
+        url = f"/kvas/{brew.id}"
+        assert client.post(f"{url}/checks", data={"tasted": "good"}).status_code == 200
+        session.expire_all()
+        assert brew.taste == "good" and brew.checks == [] and not brew.status.is_finished
+        assert 'value="good"' in of(client.get(url).text, "How is it?", "</form>")
+        client.post(f"{url}/checks", data={"tasted": "", "mould": ""})
+        session.expire_all()
+        assert brew.taste == "good"
+        # The verdict is still asked for at the end, with the taste in it.
+        client.post(f"{url}/stages/{brew.step(kvas.CHILL).id}/end")
+        page = client.get(url).text
+        assert page.count("Record the result") == 1 and "Edit the result" not in page
+        assert 'value="good"' in client.get(f"{url}/result").text
+
+
 class TestRightNow:
     def test_a_finished_brew_says_what_it_is_and_what_is_left(self, client, session):
         brew = brewed(session, upto=kvas.CHILL)

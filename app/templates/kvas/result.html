@@ -23,7 +23,7 @@
     <label><span>Next time <em>the point of writing it down</em></span>
       <textarea name="next_time" placeholder="e.g. less sugar, darker crusts, six hours longer">{{ brew.next_time or '' }}</textarea></label>
   </div>
-  <datalist id="kvas-tastes">{% for one in ["bready", "malty", "sweet", "sour", "sharp", "yeasty", "burnt", "thin"] %}<option value="{{ one }}">{% endfor %}</datalist>
+  <datalist id="kvas-tastes">{% for one in words.TASTED %}<option value="{{ one }}">{% endfor %}</datalist>
   <datalist id="kvas-fizz">{% for one in ["flat", "gentle", "lively", "gushed"] %}<option value="{{ one }}">{% endfor %}</datalist>
   <div class="row-actions">
     <button class="btn btn-big" type="submit">Save the result</button>

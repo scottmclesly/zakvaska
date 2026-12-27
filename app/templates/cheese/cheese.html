@@ -80,7 +80,7 @@
 
 {#- Recording it, and once it is written up making it again, is the Now
     panel's button; the other of the two is here. -#}
-{% if cheese.status.is_finished or cheese.is_written %}
+{% if cheese.status.is_finished %}
 <h2 class="section-title">Result</h2>
 <section class="card result">
   {% if cheese.rating %}<p class="result-rating">{% with bake = {"result": cheese} %}{% include "partials/stars.html" %}{% endwith %}</p>{% endif %}

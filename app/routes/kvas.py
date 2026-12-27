@@ -187,16 +187,23 @@ async def start(request: Request, ctx: Ctx):
 # --- One brew -----------------------------------------------------------------
 
 
-def _checks_open(state: kvas.State, step) -> dict[str, bool]:
+def _checks_open(brew: Brew, step) -> dict[str, bool]:
     """Which readings mean anything at the step in hand."""
     key = step.step_key if step is not None and step.is_running else None
     if key == kvas.DRYING:
         return {"bread": True}
     ferment, fizz = key == kvas.FERMENT, key == kvas.FIZZ
+    # Once fermented it can be tasted at any moment, also between two steps.
+    # After the last step the result asks.
+    fermented = brew.step(kvas.FERMENT)
+    tasted = (
+        fermented is not None and fermented.is_done
+        and any(not one.is_done for one in brew.stage_logs)
+    )
     return {
         "taste": ferment, "bubbles": ferment, "ph": ferment, "weight": ferment,
-        "feel": fizz, "temp": ferment or fizz,
-    } if ferment or fizz else {}
+        "feel": fizz, "temp": ferment or fizz, "tasted": tasted,
+    } if ferment or fizz or tasted else {}
 
 
 @router.get("/{brew_id}", response_class=HTMLResponse)
@@ -231,7 +238,7 @@ def brew_page(request: Request, ctx: Ctx, brew_id: int) -> HTMLResponse:
             one for one in kvas.live_brews(ctx.session) if one.id not in (brew.id, brew.joined_id)
         ] + ([brew.joined] if joined else []),
         "photos": photo_service.list_for(ctx.session, PhotoOwner.BREW, brew.id),
-        "asks": {} if brew.status.is_finished else _checks_open(state, view.running),
+        "asks": {} if brew.status.is_finished else _checks_open(brew, view.running),
         "on_scale": scale_reading(ctx.session, ctx.now, least=20 if is_drying else 200),
         # Fresh bread can still be said until it is dry and toasted, and the
         # crusts weighed until the water goes on.
@@ -367,9 +374,10 @@ def check(
     temp: Annotated[str, Form()] = "", ph: Annotated[str, Form()] = "",
     weight: Annotated[str, Form()] = "", taste: Annotated[str, Form()] = "",
     feel: Annotated[str, Form()] = "", bubbles: Annotated[str, Form()] = "",
-    mould: Annotated[str | None, Form()] = None,
+    mould: Annotated[str | None, Form()] = None, tasted: Annotated[str, Form()] = "",
 ):
     brew = _load(ctx, brew_id)
+    in_words = (f.opt_str(tasted) or "")[:120]
     try:
         acid = f.opt_float(ph, field="pH")
         if acid is not None and not 2 <= acid <= 8:
@@ -380,13 +388,18 @@ def check(
         grams = f.opt_weight(weight, ctx.weight_unit, field="Weight")
         if grams is not None and grams <= 0:
             raise ValueError("A weight is more than nothing.")
-        kvas.add_check(
-            ctx.session, brew, now=ctx.now, temp_c=temp_c, ph=acid, weight_g=grams,
+        read = dict(
+            temp_c=temp_c, ph=acid, weight_g=grams,
             taste=taste if taste in words.TASTES else None,
             feel=feel if feel in words.FEELS else None,
             bubbles=BubbleLevel(bubbles) if bubbles else None,
             mould=f.checkbox(mould),
         )
+        # In the baker's words it is the result's own taste, said early.
+        if in_words:
+            brew.taste = in_words
+        if not in_words or any(value is not None and value is not False for value in read.values()):
+            kvas.add_check(ctx.session, brew, now=ctx.now, **read)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     # Looking at it is an answer to the alert that asked for a look.
@@ -417,7 +430,7 @@ def undo_check(ctx: Ctx, brew_id: int, check_id: int):
 def result_form(request: Request, ctx: Ctx, brew_id: int) -> HTMLResponse:
     brew = _load(ctx, brew_id)
     return render(request=request, ctx=ctx, name="kvas/result.html",
-                  context={"title": "How was the kvas?", "brew": brew})
+                  context={"title": "How was the kvas?", "brew": brew, "words": words})
 
 
 @router.post("/{brew_id}/result")

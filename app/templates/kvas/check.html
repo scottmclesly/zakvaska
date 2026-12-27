@@ -15,6 +15,11 @@
   </fieldset>
   {% endmacro %}
   {% if asks.taste %}{{ pick("taste", "Taste", words.TASTES.items()) }}{% endif %}
+  {% if asks.tasted %}
+  <label><span>{{ icon("taste") }}Taste</span>
+    <input name="tasted" maxlength="120" list="kvas-tastes" placeholder="in your words" value="{{ brew.taste or '' }}"></label>
+  <datalist id="kvas-tastes">{% for one in words.TASTED %}<option value="{{ one }}">{% endfor %}</datalist>
+  {% endif %}
   {% if asks.feel %}{{ pick("feel", "Squeeze a bottle", words.FEELS.items()) }}{% endif %}
   {% if asks.bubbles %}
   {%- set levels = [] %}{% for one in bubbles %}{% set _ = levels.append((one.value, one.label)) %}{% endfor %}
