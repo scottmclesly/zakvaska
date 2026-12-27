@@ -513,22 +513,26 @@ class TestTastedAfterTheFerment:
             client.post(f"{url}/stages/{step.id}/end")
             assert ('name="tasted"' in client.get(url).text) is (step is not after[-1])
 
-    def test_words_are_kept_and_the_brew_goes_on(self, client, session):
+    def test_the_verdict_is_kept_and_the_brew_goes_on(self, client, session):
         brew = brewed(session, upto=kvas.CHILL)
         session.commit()
         url = f"/kvas/{brew.id}"
-        assert client.post(f"{url}/checks", data={"tasted": "good"}).status_code == 200
+        said = {"verdict": "1", "rating": "4", "tasted": "good", "fizz": "lively"}
+        assert client.post(f"{url}/checks", data=said).status_code == 200
         session.expire_all()
-        assert brew.taste == "good" and brew.checks == [] and not brew.status.is_finished
-        assert 'value="good"' in of(client.get(url).text, "How is it?", "</form>")
-        client.post(f"{url}/checks", data={"tasted": "", "mould": ""})
+        assert (brew.rating, brew.taste, brew.fizz) == (4, "good", "lively")
+        assert brew.checks == [] and not brew.status.is_finished
+        # A reading alone leaves it be, and an emptied field is emptied.
+        client.post(f"{url}/checks", data={"temp": "70"})
+        client.post(f"{url}/checks", data={**said, "fizz": ""})
         session.expire_all()
-        assert brew.taste == "good"
-        # The verdict is still asked for at the end, with the taste in it.
+        assert (brew.rating, brew.taste, brew.fizz) == (4, "good", None) and len(brew.checks) == 1
+        # The result is still asked for at the end, with all of it in it.
         client.post(f"{url}/stages/{brew.step(kvas.CHILL).id}/end")
         page = client.get(url).text
         assert page.count("Record the result") == 1 and "Edit the result" not in page
-        assert 'value="good"' in client.get(f"{url}/result").text
+        form = client.get(f"{url}/result").text
+        assert 'value="good"' in form and 'name="rating" value="4" checked' in form
 
 
 class TestRightNow:

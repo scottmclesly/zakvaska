@@ -202,7 +202,7 @@ def _checks_open(brew: Brew, step) -> dict[str, bool]:
     )
     return {
         "taste": ferment, "bubbles": ferment, "ph": ferment, "weight": ferment,
-        "feel": fizz, "temp": ferment or fizz, "tasted": tasted,
+        "feel": fizz, "temp": ferment or fizz, "verdict": tasted,
     } if ferment or fizz or tasted else {}
 
 
@@ -368,16 +368,23 @@ def crusts(ctx: Ctx, brew_id: int, grams: Annotated[str, Form()] = ""):
     return _back(brew)
 
 
+def _judge(brew: Brew, rating: str, taste: str, fizz: str) -> None:
+    brew.rating = int(rating) if rating in ("1", "2", "3", "4", "5") else None
+    brew.taste = (f.opt_str(taste) or "")[:120] or None
+    brew.fizz = (f.opt_str(fizz) or "")[:120] or None
+
+
 @router.post("/{brew_id}/checks")
 def check(
     ctx: Ctx, brew_id: int,
     temp: Annotated[str, Form()] = "", ph: Annotated[str, Form()] = "",
     weight: Annotated[str, Form()] = "", taste: Annotated[str, Form()] = "",
     feel: Annotated[str, Form()] = "", bubbles: Annotated[str, Form()] = "",
-    mould: Annotated[str | None, Form()] = None, tasted: Annotated[str, Form()] = "",
+    mould: Annotated[str | None, Form()] = None, verdict: Annotated[str, Form()] = "",
+    rating: Annotated[str, Form()] = "", tasted: Annotated[str, Form()] = "",
+    fizz: Annotated[str, Form()] = "",
 ):
     brew = _load(ctx, brew_id)
-    in_words = (f.opt_str(tasted) or "")[:120]
     try:
         acid = f.opt_float(ph, field="pH")
         if acid is not None and not 2 <= acid <= 8:
@@ -395,10 +402,10 @@ def check(
             bubbles=BubbleLevel(bubbles) if bubbles else None,
             mould=f.checkbox(mould),
         )
-        # In the baker's words it is the result's own taste, said early.
-        if in_words:
-            brew.taste = in_words
-        if not in_words or any(value is not None and value is not False for value in read.values()):
+        # The result's own fields, said early: the brew goes on.
+        if verdict:
+            _judge(brew, rating, tasted, fizz)
+        if not verdict or any(value is not None and value is not False for value in read.values()):
             kvas.add_check(ctx.session, brew, now=ctx.now, **read)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
@@ -441,9 +448,7 @@ def save_result(
 ):
     """Written up is finished: the verdict is the last thing a brew needs."""
     brew = _load(ctx, brew_id)
-    brew.rating = int(rating) if rating in ("1", "2", "3", "4", "5") else None
-    brew.taste = (f.opt_str(taste) or "")[:120] or None
-    brew.fizz = (f.opt_str(fizz) or "")[:120] or None
+    _judge(brew, rating, taste, fizz)
     brew.next_time = f.opt_str(next_time)
     if not brew.status.is_finished:
         bake_service.finish_bake(ctx.session, brew, ctx.now)

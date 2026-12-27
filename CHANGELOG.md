@@ -7,6 +7,13 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.35.5] - 2026-12-27
+
+### Added
+- **Rating and Fizz beside Taste on a kvas**, under "How is it?", from the end
+  of the ferment. They are the result's own fields, so they are already filled
+  in when the result is recorded, and the brew stays under way until then.
+
 ## [1.35.4] - 2026-12-27
 
 ### Fixed
