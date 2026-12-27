@@ -409,3 +409,129 @@ def test_a_check_can_be_taken_back(client, session):
     assert brew.checks == []
     assert abs(brew.step("kvas_ferment").planned_end - planned) <= timedelta(minutes=1)
     assert followalong.has_plan(brew)
+
+
+def of(page: str, start: str, end: str) -> str:
+    return page.split(start, 1)[1].split(end, 1)[0]
+
+
+class TestPouredIntoAnother:
+    @pytest.fixture
+    def pair(self, session):
+        first = brewed(session, at=NOW - timedelta(hours=12), upto="kvas_strain")
+        second = brewed(session, at=NOW - timedelta(hours=11), upto="kvas_strain")
+        session.commit()
+        return first, second
+
+    def test_it_is_over_and_the_other_carries_on(self, client, session, pair):
+        first, second = pair
+        assert client.post(f"/kvas/{second.id}/pour", data={"into": first.id}, follow_redirects=False).status_code == 303
+        session.expire_all()
+        assert second.joined_id == first.id and second.status is BakeStatus.DONE
+        assert not any(step.is_running for step in second.stage_logs)
+        assert kvas.live_brews(session) == [first]
+        state = kvas.state_of(session, second, now=NOW)
+        assert state.label == f"Went into {first.label}"
+
+    def test_its_page_follows_the_other_one(self, client, session, pair):
+        first, second = pair
+        client.post(f"/kvas/{second.id}/pour", data={"into": first.id})
+        page = client.get(f"/kvas/{second.id}").text
+        now = of(page, "Right now", "</section>")
+        running = first.step("kvas_strain")
+        assert f'href="/kvas/{first.id}"' in now and "Strain and start it" in now
+        assert f"/kvas/{first.id}/stages/{running.id}/end" in now
+        # Nothing it never got to is offered, and there is no result to record.
+        assert "Start Ferment" not in page and f"/kvas/{second.id}/stages/{second.step('kvas_ferment').id}" not in page
+        assert f"/kvas/{second.id}/result" not in page
+        # The button comes back to the page it was on.
+        done = client.post(f"/kvas/{first.id}/stages/{running.id}/end", data={"back": f"/kvas/{second.id}"},
+                           follow_redirects=False)
+        assert done.headers["location"] == f"/kvas/{second.id}"
+        session.expire_all()
+        assert running.is_done
+
+    def test_it_can_be_taken_back(self, client, session, pair):
+        first, second = pair
+        client.post(f"/kvas/{second.id}/pour", data={"into": first.id})
+        client.post(f"/kvas/{second.id}/pour", data={"into": ""})
+        session.expire_all()
+        assert second.joined_id is None and second.status is BakeStatus.IN_PROGRESS
+        client.post(f"/kvas/{second.id}/pour", data={"into": first.id})
+        client.post(f"/kvas/{second.id}/finish", data={"status": "in_progress"})
+        session.expire_all()
+        assert second.joined_id is None
+
+    def test_only_into_another_brew_under_way(self, client, session, pair):
+        first, second = pair
+        client.post(f"/kvas/{second.id}/pour", data={"into": first.id})
+        assert client.post(f"/kvas/{first.id}/pour", data={"into": first.id}).status_code == 400
+        assert client.post(f"/kvas/{first.id}/pour", data={"into": second.id}).status_code == 400
+        assert client.post(f"/kvas/{first.id}/pour", data={"into": "x"}).status_code == 400
+        assert client.post(f"/kvas/{first.id}/pour", data={"into": 999}).status_code == 404
+
+    def test_the_page_holds_when_the_other_is_finished(self, client, session, pair):
+        first, second = pair
+        client.post(f"/kvas/{second.id}/pour", data={"into": first.id})
+        client.post(f"/kvas/{first.id}/finish", data={"status": "done"})
+        page = client.get(f"/kvas/{second.id}").text
+        assert f'href="/kvas/{first.id}/result"' in of(page, "Right now", "</section>")
+        assert f'<option value="{first.id}" selected>' in page
+
+    def test_the_assistant_is_told_where_it_went(self, client, session, pair):
+        from app.services.assistant import tools
+
+        first, second = pair
+        client.post(f"/kvas/{second.id}/pour", data={"into": first.id})
+        session.expire_all()
+        read = tools.get_brew(tools.context(session, NOW), {"brew_id": second.id})
+        assert read["poured_into_brew_id"] == first.id and read["next"] is None
+        assert read["state"] == f"Went into {first.label}"
+
+    def test_the_clock_and_the_alerts_count_it_once(self, client, session, pair):
+        first, second = pair
+        client.post(f"/kvas/{second.id}/pour", data={"into": first.id})
+        clock = kitchen_clock.read(session, now=NOW, tz=UTC)
+        assert [due.url for due in clock.lines] == [f"/kvas/{first.id}"]
+        alert_service.reconcile(session, NOW + timedelta(days=2))
+        steps = {step.id for step in second.stage_logs}
+        assert not [one for one in alert_service.showing(session, NOW + timedelta(days=2)) if one.brew_step_id in steps]
+
+
+class TestRightNow:
+    def test_a_finished_brew_says_what_it_is_and_what_is_left(self, client, session):
+        brew = brewed(session, upto=kvas.CHILL)
+        brew.step(kvas.CHILL).actual_end = datetime.now(UTC)
+        session.commit()
+        client.post(f"/kvas/{brew.id}/finish", data={"status": "done"})
+        page = client.get(f"/kvas/{brew.id}").text
+        now = of(page, "Right now", "</section>")
+        assert "Best by" in now and "Record the result" in now
+        assert page.count("Record the result") == 1 and page.count("Brew it again") == 1
+        client.post(f"/kvas/{brew.id}/result", data={"rating": "4"})
+        page = client.get(f"/kvas/{brew.id}").text
+        assert "Brew it again" in of(page, "Right now", "</section>")
+        assert page.count("Brew it again") == 1 and page.count("Edit the result") == 1
+
+    def test_the_section_shows_each_one_under_way(self, client, session):
+        assert "Right now" not in client.get("/kvas").text
+        one, two = brewed(session, upto=kvas.STEEP), brewed(session, upto=kvas.FERMENT)
+        session.commit()
+        page = client.get("/kvas").text
+        assert page.count("Right now") == 2
+        assert "Done with Steep" in page and "Done with Ferment" in page
+        # Counter mode covers a page with one step, and here there are two.
+        assert "data-counter-on" not in page and 'class="counter"' not in page
+        step = one.step(kvas.STEEP)
+        for action in (f"stages/{step.id}/end", "replan"):
+            reply = client.post(f"/kvas/{one.id}/{action}", data={"back": "/kvas"}, follow_redirects=False)
+            assert reply.headers["location"] == "/kvas"
+        client.post(f"/kvas/{two.id}/finish", data={"status": "done"})
+        assert client.get("/kvas").text.count("Right now") == 1
+
+    @pytest.mark.parametrize("back", ["", "https://example.com", "//example.com", "/settings", "/kvas/1/../..", "/kvas\n"])
+    def test_a_button_never_leads_out_of_the_section(self, client, session, back):
+        brew = brewed(session, upto=kvas.STEEP)
+        session.commit()
+        reply = client.post(f"/kvas/{brew.id}/replan", data={"back": back}, follow_redirects=False)
+        assert reply.headers["location"] == f"/kvas/{brew.id}"

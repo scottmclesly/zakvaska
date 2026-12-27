@@ -1,4 +1,5 @@
-{# Setting a bake's status, and archiving it. Expects `bake`, `statuses`. #}
+{# Setting a bake's status, and archiving it. Expects `bake`, `statuses`,
+   and for a brew `pour_choices`, the brews it could have been poured into. #}
 {%- set step_base = step_base | default("/bakes/" ~ bake.id) -%}
 {% from "partials/icons.html" import icon %}
 <details class="card disclosure">
@@ -14,6 +15,19 @@
     </select>
     <button class="btn btn-secondary" type="submit">Set status</button>
   </form>
+
+  {% if pour_choices %}
+  <form class="inline-form" method="post" action="{{ step_base }}/pour">
+    <label for="pour-into">Poured into</label>
+    <select id="pour-into" name="into">
+      <option value="">no other brew</option>
+      {% for one in pour_choices %}
+      <option value="{{ one.id }}" {% if one.id == bake.joined_id %}selected{% endif %}>{{ one.label }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-secondary" type="submit">Save</button>
+  </form>
+  {% endif %}
 
   <form class="inline-form" method="post" action="{{ step_base }}/archive">
     <input type="hidden" name="archived" value="{{ '0' if bake.archived else '1' }}">

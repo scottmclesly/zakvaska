@@ -5,13 +5,6 @@
   <div class="kvas-said">
     <h2>{{ state.label }}</h2>
     {% if state.todo %}<p class="kvas-todo">{{ state.todo }}</p>{% endif %}
-    {#- While a step is on, the Now panel beside this says when it ends. -#}
-    {% if state.ready_at and (brew.status.is_finished or now_view.is_done) %}
-    <p class="kvas-when">
-      {{ state.ready_label }}
-      <strong>{{ state.ready_at | local_day }}</strong>
-    </p>
-    {% endif %}
     {% include "partials/batch/bar.html" %}
     {% if state.drying %}{% with dry = state.drying %}{% include "kvas/dry_line.html" %}{% endwith %}{% endif %}
     {% if state.temp_c is not none or state.ph is not none or state.sugar %}

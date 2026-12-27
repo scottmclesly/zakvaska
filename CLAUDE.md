@@ -609,6 +609,9 @@ page that does the same thing. Things to hold to:
   (`state_of`): a taste or a pH overrules the hours. The box's air is used
   only when the brew stands in it (`in_box`) and only when it reports.
   A check moves the ferment's planned end (`retime`), so the alerts follow.
+- **Poured into another** is `Brew.joined_id` (1.35.0): the brew is done, its
+  page is drawn from `kvas.carried_by`, and its steps that never happened are
+  not offered. Only a brew under way can be poured into; reopening clears it.
 - The alcohol is from the same vessel's lost weight, and is an estimate.
 - **Fresh bread** is `Brew.bread_g` (null: dried crusts), and gives the brew a
   `kvas_dry` step. `kvas.drying_of` is one exponential; a weight taken on the
@@ -626,7 +629,10 @@ makes. Things to hold to:
 - **What the two share is in one place**: `services/ferment.py` (how far a
   ferment is by the clock, the temperature and the readings; the bar; the
   alerts), `routes/followed.py` (planner fields, the step routes, the page's
-  timeline), `models/steps.py` (`WrittenStep`) and `partials/batch/`. A third
+  timeline), `models/steps.py` (`WrittenStep`) and `partials/batch/`. "Right now" is
+  `followed.Panel` through `partials/batch/now.html`, on a batch's page, its
+  section's, and a finished one's; its buttons send `back`, the page to
+  return to. A third
   thing of this kind starts from those and copies neither section.
 - **Salt follows the weighed curd** (`Cheese.curd_g`, `salt_pct`), never the
   milk: until the curd is weighed there is no amount, and the page says so.

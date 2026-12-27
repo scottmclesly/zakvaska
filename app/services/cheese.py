@@ -655,7 +655,7 @@ def _made(cheese: Cheese, now: datetime) -> State:
     best_by = keeps_until(cheese)
     past = best_by is not None and now > best_by
     done = cheese.status is BakeStatus.DONE
-    label = "Done" if done else "Past its best" if past else (
+    label = "Done" if done and (past or best_by is None) else "Past its best" if past else (
         "Ready to eat" if cheese.kind == words.CHEESE else "Ready to drink"
     )
     return State(

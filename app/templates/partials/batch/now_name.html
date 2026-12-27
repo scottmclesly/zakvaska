@@ -1,0 +1,2 @@
+{# Which batch a panel is about, on a page that is not its own. #}
+{%- if panel is defined and panel.back %}: <a href="{{ panel.url }}">{{ panel.batch.label }}</a>{% endif -%}

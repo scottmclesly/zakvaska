@@ -1,0 +1,30 @@
+{# "Right now" once the steps are over: what is true of it now, and the one
+   thing left to do. The result card below has the other. Expects `panel`. #}
+{%- set batch, state = panel.batch, panel.state -%}
+<section class="card bake-now">
+  <h2 class="section-title">Right now{% include "partials/batch/now_name.html" %}</h2>
+  {% if state.ready_at and state.ready_at >= now %}
+  <p class="now-head">
+    <span class="muted">{{ state.ready_label }}</span> <strong>{{ state.ready_at | local_day }}</strong>
+    <span class="muted">{{ state.ready_at | until(now) }}</span>
+  </p>
+  {% elif state.ready_at %}
+  <p class="now-head">
+    <span class="muted">{{ state.ready_label }}</span> <strong>{{ state.ready_at | local_day }}</strong>
+    <span class="muted">{{ state.ready_at | since(now) }}</span>
+  </p>
+  {% elif batch.finished_at %}
+  <p class="now-head">Finished <strong>{{ batch.finished_at | local_day }}</strong>
+    <span class="muted">{{ batch.finished_at | since(now) }}</span></p>
+  {% else %}
+  <p class="now-head">Every step is ticked off.</p>
+  {% endif %}
+  {% if not batch.is_written %}<p class="muted now-sub">Nothing written up yet. How did it turn out?</p>{% endif %}
+  <div class="row-actions">
+    {% if batch.is_written %}
+    <a class="btn" href="{{ panel.planner }}">{{ panel.again }}</a>
+    {% else %}
+    <a class="btn btn-big" href="{{ panel.url }}/result">Record the result</a>
+    {% endif %}
+  </div>
+</section>

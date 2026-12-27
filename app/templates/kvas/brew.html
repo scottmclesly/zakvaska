@@ -19,7 +19,7 @@
 <div class="bake-top">
 <div class="bake-top-side">
 {% include "kvas/state.html" %}
-{% if not brew.status.is_finished %}{% include "partials/bake_now.html" %}{% endif %}
+{% include "partials/batch/now.html" %}
 </div>
 {% if timeline %}
 <section class="card ribbon-card bake-day" data-chart="batch-days">
@@ -106,7 +106,9 @@
 </details>
 {% endif %}
 
-{% if brew.status.is_finished or now_view.is_done %}
+{#- Recording it, and once it is written up brewing it again, is the Now
+    panel's button; the other of the two is here. -#}
+{% if brew.is_written or (brew.status.is_finished and not brew.joined) %}
 <h2 class="section-title">Result</h2>
 <section class="card result">
   {% if brew.rating %}<p class="result-rating">{% with bake = {"result": brew} %}{% include "partials/stars.html" %}{% endwith %}</p>{% endif %}
@@ -117,10 +119,9 @@
   </dl>
   {% endif %}
   {% if brew.next_time %}<p class="next-time"><strong>Next time:</strong> {{ brew.next_time }}</p>{% endif %}
-  {% set written = brew.rating or brew.taste or brew.fizz or brew.next_time %}
   <div class="row-actions">
-    <a class="btn{% if written %} btn-secondary{% else %} btn-big{% endif %}" href="/kvas/{{ brew.id }}/result">{{ "Edit the result" if written else "Record the result" }}</a>
-    {% if brew.status.is_finished %}<a class="btn" href="/kvas/new?again={{ brew.id }}">Brew it again</a>{% endif %}
+    {% if brew.is_written %}<a class="btn btn-secondary" href="/kvas/{{ brew.id }}/result">Edit the result</a>
+    {% else %}<a class="btn btn-secondary" href="{{ panel.planner }}">{{ panel.again }}</a>{% endif %}
   </div>
 </section>
 {% endif %}

@@ -7,6 +7,21 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.35.0] - 2026-12-26
+
+### Added
+- **Right now on the Kvas and Cheese pages.** Every batch under way has the
+  bakes' own panel under the shelf: the step it is on, what comes next, and the
+  buttons, which bring you back to the page you pressed them on.
+- **Poured into another brew.** A brew strained into another one's vessel says
+  so (Status, or put this brew away). Its page then follows the other brew,
+  with that one's step and buttons, and nothing is counted or rung twice.
+
+### Changed
+- **A finished kvas or cheese keeps its Right now**: how long it is good for,
+  and the one thing left, writing it up or making it again.
+- **What to make** shows every cheese at once, over as many rows as it takes.
+
 ## [1.34.0] - 2026-12-26
 
 ### Added

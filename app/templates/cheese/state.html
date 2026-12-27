@@ -1,6 +1,8 @@
 {# How the batch is doing. Expects `cheese`, `state`, `made`, `keeps_until`,
-   `ready_ph`. #}
+   `ready_ph`, `panel`. #}
 {% from "partials/icons.html" import icon %}
+{#- Once the steps are over, the Now panel beside this says how long it keeps. -#}
+{%- set keeps = none if panel.is_over and state.ready_at else keeps_until -%}
 <section class="card kvas-state cheese-state is-{{ state.tone }}">
   {% include "partials/cheese_art.html" %}
   <div class="kvas-said">
@@ -8,7 +10,7 @@
     {% if state.todo %}<p class="kvas-todo">{{ state.todo }}</p>{% endif %}
     {% include "partials/batch/bar.html" %}
   </div>
-  {% if state.temp_c is not none or state.ph is not none or made or cheese.whey_l or keeps_until %}
+  {% if state.temp_c is not none or state.ph is not none or made or cheese.whey_l or keeps %}
   <dl class="stats stats-wide">
     {% if state.temp_c is not none %}
     <div title="{{ 'Read in the proofing box' if cheese.in_box else 'The last temperature given' }}"><dt>{{ icon("thermo") }}At</dt><dd>{{ state.temp_c | temp(temp_unit) }}</dd></div>
@@ -23,8 +25,8 @@
     {% if cheese.whey_l %}
     <div title="Saved from the cloth"><dt>{{ icon("bottle") }}Whey</dt><dd>{{ cheese.whey_l | volume(volume_unit) }}</dd></div>
     {% endif %}
-    {% if keeps_until %}
-    <div title="In the fridge.{% if cheese.flavour %} Shorter with {{ cheese.flavour }} in it.{% endif %} An estimate: look and smell first."><dt>{{ icon("calendar") }}Keeps until</dt><dd>{{ keeps_until | local_day }}</dd></div>
+    {% if keeps %}
+    <div title="In the fridge.{% if cheese.flavour %} Shorter with {{ cheese.flavour }} in it.{% endif %} An estimate: look and smell first."><dt>{{ icon("calendar") }}Keeps until</dt><dd>{{ keeps | local_day }}</dd></div>
     {% endif %}
   </dl>
   {% endif %}

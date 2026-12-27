@@ -1770,6 +1770,15 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
   scrollbar-color: color-mix(in srgb, var(--tint) 45%, var(--line)) transparent;
 }
 .recipe-row > li { scroll-snap-align: start; }
+/* Every card at once, over as many rows as it takes. */
+.recipe-grid {
+  list-style: none;
+  margin: 0 0 var(--s-5);
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 178px), 1fr));
+  gap: var(--s-4);
+}
 
 .recipe-card {
   --tint: var(--loaf);
@@ -4220,8 +4229,21 @@ table.steps tr.is-clash td {
   border-color: color-mix(in srgb, var(--band-past) 45%, var(--line));
 }
 
+/* On a section's own page: a panel for each batch under way, and the way to
+   plan the next one beside them. */
+.now-panels {
+  flex: 1 1 32rem;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--s-3);
+}
+.now-panels .section-title { margin-top: 0; }
+.now-panels > .card { align-content: start; }
+.now-panels ~ .plan-cta { align-self: flex-start; }
 .now-head { margin: 0; font-size: var(--text-lg); line-height: 1.4; }
 .now-head strong { font-size: var(--text-lg); }
+.bake-now .row-actions > .btn { flex: 0 0 auto; }
 .now-sub,
 .now-ends { margin: 0; font-size: var(--text-sm); }
 
@@ -4618,6 +4640,7 @@ table.steps tr.is-clash td {
 @media (max-width: 639px) {
   .recipe-card { flex-basis: 168px; }
   .recipe-row { gap: var(--s-3); }
+  .recipe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
   .recipe-shelf-arrows { display: none; }
   .recipe-head-text { padding: var(--s-2) var(--s-3) var(--s-3); gap: var(--s-1); }
   .recipe-card h3 { font-size: var(--text-md); }
@@ -5248,7 +5271,6 @@ form[data-sending] .btn:disabled { cursor: progress; }
 .kvas-state.is-ready h2 { color: var(--ok); }
 .kvas-state.is-over h2 { color: var(--danger); }
 .kvas-todo { font-weight: 600; }
-.kvas-when strong { font-variant-numeric: tabular-nums; }
 
 .kvas-bar { position: relative; display: flex; gap: var(--s-0); margin-block: var(--s-2); }
 .kvas-zone {

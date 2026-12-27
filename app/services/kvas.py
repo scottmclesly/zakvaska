@@ -27,6 +27,7 @@ from app.data import kvas as words
 from app.models.alert import Alert
 from app.models.brew import Brew, BrewCheck, BrewIngredientUse, BrewStep
 from app.models.enums import AlertKind, BakeStatus, BubbleLevel
+from app.services import bakes as bake_service
 from app.services import ferment, followalong
 from app.services.bakeplan import BakePlan, StepSpec
 from app.services.ferment import RETIME_MIN, Dot, Progress, Zone
@@ -237,6 +238,37 @@ def live_brews(session: Session) -> list[Brew]:
     ))
 
 
+def pour_into(session: Session, brew: Brew, into: Brew | None, *, now: datetime) -> None:
+    """It went into another brew's vessel, and that one carries on for both:
+    this one is over, so nothing of it rings or is counted twice. With None
+    it stands on its own again, and goes on if it had steps left."""
+    if into is None:
+        if brew.joined_id is not None:
+            brew.joined_id = None
+            if any(not one.is_done for one in brew.stage_logs):
+                bake_service.reopen_bake(session, brew)
+    elif into.id != brew.joined_id:
+        if into.id == brew.id or into.archived or into.status.is_finished:
+            raise ValueError("Pick a brew that is still under way.")
+        brew.joined_id = into.id
+        for step in brew.stage_logs:
+            if step.is_running:
+                step.actual_end = now
+        if not brew.status.is_finished:
+            bake_service.finish_bake(session, brew, now)
+        acknowledge_alerts(session, brew.stage_logs, now)
+    session.flush()
+    session.expire(brew, ["joined"])
+
+
+def carried_by(brew: Brew) -> Brew:
+    """The brew this one is followed in: itself, or the last it was poured
+    into. Only a brew under way is poured into, so there is no way round."""
+    while brew.joined is not None:
+        brew = brew.joined
+    return brew
+
+
 def add_check(session: Session, brew: Brew, *, now: datetime, **read) -> BrewCheck:
     """Write down one look at it. Needs at least one thing read."""
     if not any(value is not None and value is not False for value in read.values()):
@@ -442,7 +474,7 @@ class State:
     ph: float | None = None
     #: 0 still to 4 lively, for the drawing.
     fizz: int = 0
-    #: "crusts", "steep", "ferment" or "bottle", for the drawing.
+    #: "crusts", "steep", "ferment", "bottle" or "empty", for the drawing.
     vessel: str = "steep"
     drying: Drying | None = None
 
@@ -464,6 +496,8 @@ def state_of(session: Session, brew: Brew, *, now: datetime) -> State:
         return State("mould", "Throw it out", "over", "Mould has got into it.", vessel=_vessel(brew))
     if brew.status is BakeStatus.FAILED:
         return State("failed", "Failed", "over", vessel=_vessel(brew))
+    if brew.joined is not None:
+        return State("joined", f"Went into {brew.joined.label}", vessel="empty")
     step = _current(brew)
     if step is None or brew.status is BakeStatus.DONE:
         return _bottled(brew, now)
@@ -583,7 +617,9 @@ def _bottled(brew: Brew, now: datetime) -> State:
     best_by = cold + timedelta(days=words.KEEPS_DAYS) if cold else None
     past = best_by is not None and now > best_by
     if brew.status is BakeStatus.DONE:
-        return State("done", "Done", "ready", ready_at=None if past else best_by, ready_label="Best by",
+        good = best_by is not None and not past
+        return State("done", "Ready to drink" if good else "Done", "ready",
+                     ready_at=best_by if good else None, ready_label="Best by",
                      sugar=sugar_of(brew), ph=_ph(brew), vessel="bottle", fizz=1)
     return State(
         "past" if past else "ready", "Past its best" if past else "Ready to drink",

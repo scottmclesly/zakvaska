@@ -19,7 +19,7 @@
 <div class="bake-top">
 <div class="bake-top-side">
 {% include "cheese/state.html" %}
-{% if not cheese.status.is_finished %}{% include "partials/bake_now.html" %}{% endif %}
+{% include "partials/batch/now.html" %}
 </div>
 {% if timeline %}
 <section class="card ribbon-card bake-day" data-chart="batch-days">
@@ -78,7 +78,9 @@
 </details>
 {% endif %}
 
-{% if cheese.status.is_finished or now_view.is_done %}
+{#- Recording it, and once it is written up making it again, is the Now
+    panel's button; the other of the two is here. -#}
+{% if cheese.status.is_finished or cheese.is_written %}
 <h2 class="section-title">Result</h2>
 <section class="card result">
   {% if cheese.rating %}<p class="result-rating">{% with bake = {"result": cheese} %}{% include "partials/stars.html" %}{% endwith %}</p>{% endif %}
@@ -89,10 +91,9 @@
   </dl>
   {% endif %}
   {% if cheese.next_time %}<p class="next-time"><strong>Next time:</strong> {{ cheese.next_time }}</p>{% endif %}
-  {% set written = cheese.rating or cheese.taste or cheese.texture or cheese.next_time %}
   <div class="row-actions">
-    <a class="btn{% if written %} btn-secondary{% else %} btn-big{% endif %}" href="/cheese/{{ cheese.id }}/result">{{ "Edit the result" if written else "Record the result" }}</a>
-    {% if cheese.status.is_finished %}<a class="btn" href="/cheese/new?again={{ cheese.id }}">Make it again</a>{% endif %}
+    {% if cheese.is_written %}<a class="btn btn-secondary" href="/cheese/{{ cheese.id }}/result">Edit the result</a>
+    {% else %}<a class="btn btn-secondary" href="{{ panel.planner }}">{{ panel.again }}</a>{% endif %}
     {% if beside %}<a class="btn btn-secondary" href="/cheese/compare?a={{ beside.id }}&amp;b={{ cheese.id }}">Beside {{ beside.label }}</a>{% endif %}
   </div>
   {% if ideas %}

@@ -56,6 +56,10 @@ def shelf(request: Request, ctx: Ctx) -> HTMLResponse:
     ]
     return render(request=request, ctx=ctx, name="cheese/index.html", context={
         "title": "Cheese",
+        "panels": [
+            followed.panel(ctx, one["cheese"], one["state"], section="/cheese", back="/cheese", counter=False)
+            for one in cards if not one["cheese"].status.is_finished
+        ],
         "types": recipe_service.cards(ctx.session, recipe_service.list_recipes(ctx.session)),
         "live_cards": [one for one in cards if not one["cheese"].status.is_finished],
         "past_cards": [one for one in cards if one["cheese"].status.is_finished],
@@ -322,11 +326,12 @@ def cheese_page(request: Request, ctx: Ctx, cheese_id: int) -> HTMLResponse:
     cheese = _load(ctx, cheese_id)
     days = followed.drawn(ctx, cheese)
     drain = cheese.step(cheese_service.DRAIN)
+    state = cheese_service.state_of(ctx.session, cheese, now=ctx.now)
     return render(request=request, ctx=ctx, name="cheese/cheese.html", context={
         **days,
         "title": cheese.label, "cheese": cheese, "words": words, "looks": cheese_service.looks(cheese),
         "step_base": f"/cheese/{cheese.id}", "thing": cheese.kind,
-        "state": cheese_service.state_of(ctx.session, cheese, now=ctx.now),
+        "state": state, "panel": followed.panel(ctx, cheese, state, section="/cheese"),
         "lines": cheese_service.lines(cheese), "vessels": cheese_service.vessels(cheese),
         "made": cheese_service.yield_of(cheese), "keeps_until": cheese_service.keeps_until(cheese),
         "ready_ph": cheese_service.ready_ph(cheese),

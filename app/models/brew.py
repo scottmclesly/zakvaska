@@ -61,6 +61,9 @@ class Brew(Base):
     dry_temp_c: Mapped[float | None] = mapped_column(Float)
     #: Rye malt steeped along with the crusts, in all; None for none.
     malt_g: Mapped[float | None] = mapped_column(Float)
+    #: The brew this one was poured into, where the two are followed as one.
+    #: A plain integer, as every pointer added to a table in place is.
+    joined_id: Mapped[int | None] = mapped_column(Integer)
     started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     status: Mapped[BakeStatus] = mapped_column(
@@ -76,6 +79,9 @@ class Brew(Base):
 
     jar: Mapped[Jar | None] = relationship(
         primaryjoin="foreign(Brew.jar_id) == Jar.id", viewonly=True
+    )
+    joined: Mapped[Brew | None] = relationship(
+        primaryjoin="foreign(Brew.joined_id) == remote(Brew.id)", viewonly=True
     )
     stage_logs: Mapped[list[BrewStep]] = relationship(
         back_populates="brew", cascade="all, delete-orphan", order_by="BrewStep.seq"
@@ -107,6 +113,11 @@ class Brew(Base):
     @property
     def volume_l(self) -> float:
         return self.strained_l or self.litres
+
+    @property
+    def is_written(self) -> bool:
+        """Whether anything is written down of how it turned out."""
+        return bool(self.rating or self.taste or self.fizz or self.next_time)
 
     def step(self, key: str) -> BrewStep | None:
         return next((one for one in self.stage_logs if one.step_key == key), None)

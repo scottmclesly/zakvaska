@@ -353,3 +353,44 @@ def test_the_chat_opens_on_the_batch_it_was_asked_from(client, session):
     assert read["checks"][0]["ph"] == 5.0
     assert read["coagulant"] == "Kefir" and read["milk"].endswith("of milk")
     assert len(read["steps"]) == len(batch.stage_logs)
+
+
+class TestRightNow:
+    def test_the_section_shows_each_one_under_way(self, client, session):
+        assert "Right now" not in client.get("/cheese").text
+        batch = made(session, upto="cheese_set")
+        session.commit()
+        page = client.get("/cheese").text
+        assert page.count("Right now") == 1 and "data-counter-on" not in page
+        step = batch.step("cheese_set")
+        reply = client.post(
+            f"/cheese/{batch.id}/stages/{step.id}/end", data={"back": "/cheese"}, follow_redirects=False)
+        assert reply.headers["location"] == "/cheese"
+        client.post(f"/cheese/{batch.id}/finish", data={"status": "done"})
+        assert "Right now" not in client.get("/cheese").text
+
+    def test_a_finished_one_says_how_long_it_keeps_and_what_is_left(self, client, session):
+        batch = made(session, upto="cheese_chill")
+        batch.stage_logs[-1].actual_start = datetime.now(UTC) - timedelta(hours=4)
+        batch.stage_logs[-1].actual_end = datetime.now(UTC)
+        session.commit()
+        client.post(f"/cheese/{batch.id}/finish", data={"status": "done"})
+        page = client.get(f"/cheese/{batch.id}").text
+        now = page.split("Right now", 1)[1].split("</section>", 1)[0]
+        assert "Keeps until" in now and "Record the result" in now
+        for once in ("Keeps until", "Record the result", "Make it again"):
+            assert page.count(once) == 1, once
+        client.post(f"/cheese/{batch.id}/result", data={"rating": "4"})
+        page = client.get(f"/cheese/{batch.id}").text
+        assert "Make it again" in page.split("Right now", 1)[1].split("</section>", 1)[0]
+        assert page.count("Make it again") == 1
+
+    def test_every_cheese_to_make_shows_at_once(self, client, session):
+        from app.services import cheese_recipes
+
+        cheese_recipes.seed(session)
+        session.commit()
+        page = client.get("/cheese").text
+        assert 'class="recipe-grid"' in page and "data-shelf-step" not in page
+        assert page.count('class="card recipe-card') == 9
+        assert "data-shelf-step" in client.get("/recipes").text

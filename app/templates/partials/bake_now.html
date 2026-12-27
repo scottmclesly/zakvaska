@@ -4,15 +4,21 @@
    The one panel that has to be readable with flour on your hands, so it says
    three things and no more: what is on now, what the next thing to do is, and
    whether the day has slipped. Everything else is further down the page.
+
+   A brew's or a cheese's stands on other pages too (`partials/batch/now.html`):
+   `now_back` is the page its buttons come back to, and `now_counter` false
+   leaves counter mode out.
 #}
+{%- set came_from %}{% if now_back %}<input type="hidden" name="back" value="{{ now_back }}">{% endif %}{% endset -%}
+{%- set with_counter = now_counter | default(true) -%}
 {%- set step_base = step_base | default("/bakes/" ~ bake.id) -%}
 {%- set view = now_view -%}
 <section class="card bake-now {% if view.is_behind %}is-behind{% endif %}">
   <div class="panel-head">
-    <h2 class="section-title">Right now</h2>
+    <h2 class="section-title">Right now{% include "partials/batch/now_name.html" %}</h2>
     {#- Shown by the script that makes it work; without it there is no
         button that does nothing. -#}
-    {% if not view.is_done %}
+    {% if with_counter and not view.is_done %}
     <button class="btn btn-small btn-secondary" type="button"
             data-counter-on hidden>Counter mode</button>
     {% endif %}
@@ -101,17 +107,17 @@
 
   <div class="row-actions">
     {% if view.running %}
-    <form method="post" action="{{ step_base }}/stages/{{ view.running.id }}/end">
+    <form method="post" action="{{ step_base }}/stages/{{ view.running.id }}/end">{{ came_from }}
       <button class="btn btn-big" type="submit">Done with {{ view.running.name }}</button>
     </form>
     {% elif view.next_up %}
-    <form method="post" action="{{ step_base }}/stages/{{ view.next_up.id }}/start">
+    <form method="post" action="{{ step_base }}/stages/{{ view.next_up.id }}/start">{{ came_from }}
       <button class="btn btn-big" type="submit">Start {{ view.next_up.name }}</button>
     </form>
     {% endif %}
 
     {% if not view.is_done %}
-    <form method="post" action="{{ step_base }}/replan">
+    <form method="post" action="{{ step_base }}/replan">{{ came_from }}
       <button class="btn btn-secondary" type="submit">Re-plan from now</button>
     </form>
     {% endif %}
@@ -166,7 +172,7 @@
     places — so it is switched on by a class on <html> (see app.js), which
     also keeps the screen awake. Inside the live region, so its countdown
     moves like the panel's does. -#}
-{% if not view.is_done %}
+{% if with_counter and not view.is_done %}
 {%- set step = view.running or view.due_now or view.next_up -%}
 <section class="counter" aria-label="Counter mode">
   <p class="counter-what">
@@ -189,11 +195,11 @@
   {% if step.notes %}<p class="counter-how">{{ step.notes }}</p>{% endif %}
 
   {% if view.running %}
-  <form method="post" action="{{ step_base }}/stages/{{ view.running.id }}/end">
+  <form method="post" action="{{ step_base }}/stages/{{ view.running.id }}/end">{{ came_from }}
     <button class="btn counter-go" type="submit">Done</button>
   </form>
   {% else %}
-  <form method="post" action="{{ step_base }}/stages/{{ step.id }}/start">
+  <form method="post" action="{{ step_base }}/stages/{{ step.id }}/start">{{ came_from }}
     <button class="btn counter-go" type="submit">Start</button>
   </form>
   {% endif %}

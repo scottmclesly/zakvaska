@@ -204,6 +204,11 @@ class Cheese(Figures, Base):
     def at(self) -> datetime:
         return self.started_at or self.created_at
 
+    @property
+    def is_written(self) -> bool:
+        """Whether anything is written down of how it turned out."""
+        return bool(self.rating or self.taste or self.texture or self.next_time)
+
     def step(self, key: str) -> CheeseStep | None:
         return next((one for one in self.stage_logs if one.step_key == key), None)
 

@@ -1143,6 +1143,7 @@ def get_brew(ctx: ViewContext, args: dict) -> dict:
     return {
         **_brew_brief(ctx, brew),
         "status": brew.status.value,
+        "poured_into_brew_id": brew.joined_id,
         "started_with": brew.culture_label,
         "sourness_wanted": brew.sourness_label,
         "kept_at": _temp(ctx, brew.temp_c),
@@ -1193,7 +1194,7 @@ def _brew_brief(ctx: ViewContext, brew: Brew) -> dict:
         "advice": state.todo or None,
         "on_now": view.running.name if view.running else None,
         "ready_at": _when(ctx, state.ready_at),
-        "next": view.next_up.name if view.next_up else None,
+        "next": view.next_up.name if view.next_up and brew.joined is None else None,
         "alcohol_percent_estimate": round(state.sugar.abv, 1) if state.sugar else None,
     }
 

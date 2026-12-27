@@ -6,12 +6,14 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException
 from fastapi.responses import RedirectResponse
 
+from app.models.brew import Brew
 from app.models.enums import BakeStatus
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
@@ -24,6 +26,9 @@ from app.templates_env import per_volume
 from app.services.units import temp_in, temp_to_celsius
 
 Ctx = Annotated[ViewContext, Depends(get_view_context)]
+
+#: The page a button was pressed on (`partials/bake_now.html`).
+Back = Annotated[str, Form(alias="back")]
 
 SLIDER_HOURS = 48
 
@@ -218,10 +223,47 @@ def plan_context(ctx: ViewContext, params, specs, notes: list[str]) -> dict:
 # --- One batch ----------------------------------------------------------------
 
 
-def drawn(ctx: ViewContext, batch) -> dict:
-    """The day chart and the Now panel of a batch under way."""
+@dataclass(frozen=True)
+class Panel:
+    """What "Right now" is drawn from (`partials/batch/now.html`), wherever
+    it stands: on the batch's own page, on its section's, or on the page of
+    a brew that was poured into it."""
+
+    batch: Any
+    view: followalong.NowView
+    state: Any
+    #: Where its buttons post, and its own page.
+    url: str
+    #: Where its planner is, for making it again.
+    planner: str
+    again: str
+    #: The page to come back to, when that is not the batch's own. The panel
+    #: names its batch there.
+    back: str = ""
+    #: Counter mode covers the page with one step, so only where there is one.
+    counter: bool = True
+
+    @property
+    def is_over(self) -> bool:
+        return self.batch.status.is_finished or self.view.is_done
+
+
+def panel(ctx: ViewContext, batch, state, *, section: str, back: str = "", counter: bool = True) -> Panel:
+    busy = followalong.busy_for(ctx.session, batch, now=ctx.now, tz=ctx.tz)
+    return Panel(
+        batch=batch, view=followalong.now_view(batch, now=ctx.now, busy=busy), state=state,
+        url=f"{section}/{batch.id}", planner=f"{section}/new?again={batch.id}",
+        again="Brew it again" if section == "/kvas" else "Make it again", back=back, counter=counter,
+    )
+
+
+def drawn(ctx: ViewContext, batch, *, only_done: bool = False) -> dict:
+    """The day chart and the Now panel of a batch under way. `only_done`
+    leaves out the steps that never happened and never will."""
     intervals = followalong.busy_for(ctx.session, batch, now=ctx.now, tz=ctx.tz)
     steps = followalong.drawn_steps(batch, now=ctx.now, busy=intervals)
+    if only_done:
+        steps = [step for step in steps if step.state == followalong.DONE]
     days = None
     if steps:
         first, last = min(step.start for step in steps), max(step.reach for step in steps)
@@ -242,8 +284,12 @@ def add_step_routes(router: APIRouter, *, load: Callable, acknowledge: Callable)
     """The running sheet's own buttons, and putting the batch away.
     `load(ctx, id)` finds it or answers 404."""
 
-    def back(batch) -> RedirectResponse:
-        return RedirectResponse(f"{router.prefix}/{batch.id}", status_code=303)
+    def back(batch, to: str = "") -> RedirectResponse:
+        """To the page the button was on: the batch's own unless it said
+        otherwise, and never anywhere but this section."""
+        if not re.fullmatch(rf"{router.prefix}(/\d+)?", to):
+            to = f"{router.prefix}/{batch.id}"
+        return RedirectResponse(to, status_code=303)
 
     def step_of(batch, step_id: int):
         step = next((one for one in batch.stage_logs if one.id == step_id), None)
@@ -260,18 +306,18 @@ def add_step_routes(router: APIRouter, *, load: Callable, acknowledge: Callable)
         ctx.session.commit()
 
     @router.post("/{batch_id}/stages/{step_id}/start")
-    def step_start(ctx: Ctx, batch_id: int, step_id: int):
+    def step_start(ctx: Ctx, batch_id: int, step_id: int, to: Back = ""):
         batch = load(ctx, batch_id)
         bake_service.start_stage(ctx.session, batch, step_of(batch, step_id), ctx.now)
         follow(ctx, batch)
-        return back(batch)
+        return back(batch, to)
 
     @router.post("/{batch_id}/stages/{step_id}/end")
-    def step_end(ctx: Ctx, batch_id: int, step_id: int):
+    def step_end(ctx: Ctx, batch_id: int, step_id: int, to: Back = ""):
         batch = load(ctx, batch_id)
         bake_service.end_stage(ctx.session, batch, step_of(batch, step_id), ctx.now)
         follow(ctx, batch)
-        return back(batch)
+        return back(batch, to)
 
     @router.post("/{batch_id}/stages/{step_id}/clear")
     def step_clear(ctx: Ctx, batch_id: int, step_id: int):
@@ -288,17 +334,19 @@ def add_step_routes(router: APIRouter, *, load: Callable, acknowledge: Callable)
         return back(batch)
 
     @router.post("/{batch_id}/replan")
-    def replan(ctx: Ctx, batch_id: int):
+    def replan(ctx: Ctx, batch_id: int, to: Back = ""):
         batch = load(ctx, batch_id)
         followalong.replan(ctx.session, batch, now=ctx.now)
         alert_service.reconcile(ctx.session, ctx.now)
         ctx.session.commit()
-        return back(batch)
+        return back(batch, to)
 
     @router.post("/{batch_id}/finish")
     def finish(ctx: Ctx, batch_id: int, status: Annotated[str, Form()] = BakeStatus.DONE.value):
         batch = load(ctx, batch_id)
         chosen = BakeStatus(status)
+        if chosen is not BakeStatus.DONE and isinstance(batch, Brew):
+            batch.joined_id = None  # Under way or failed, it is its own again.
         if chosen.is_finished:
             bake_service.finish_bake(ctx.session, batch, ctx.now, status=chosen)
             acknowledge(ctx.session, batch.stage_logs, ctx.now)

@@ -56,6 +56,10 @@ def shelf(request: Request, ctx: Ctx) -> HTMLResponse:
     ]
     return render(request=request, ctx=ctx, name="kvas/index.html", context={
         "title": "Kvas",
+        "panels": [
+            followed.panel(ctx, one["brew"], one["state"], section="/kvas", back="/kvas", counter=False)
+            for one in cards if not one["brew"].status.is_finished
+        ],
         "live_cards": [one for one in cards if not one["brew"].status.is_finished],
         "past_cards": [one for one in cards if one["brew"].status.is_finished],
     })
@@ -202,7 +206,9 @@ def _checks_open(state: kvas.State, step) -> dict[str, bool]:
 @router.get("/{brew_id}", response_class=HTMLResponse)
 def brew_page(request: Request, ctx: Ctx, brew_id: int) -> HTMLResponse:
     brew = _load(ctx, brew_id)
-    days = followed.drawn(ctx, brew)
+    carried = kvas.carried_by(brew)
+    joined = carried is not brew
+    days = followed.drawn(ctx, brew, only_done=joined)
     view = days["now_view"]
     state = kvas.state_of(ctx.session, brew, now=ctx.now)
     straining = next((one for one in brew.stage_logs if one.step_key == "kvas_strain"), None)
@@ -218,6 +224,16 @@ def brew_page(request: Request, ctx: Ctx, brew_id: int) -> HTMLResponse:
         "title": brew.label, "brew": brew, "words": words,
         "step_base": f"/kvas/{brew.id}", "thing": "brew",
         "state": state, "lines": kvas.lines(brew),
+        "panel": followed.panel(
+            ctx, carried, kvas.state_of(ctx.session, carried, now=ctx.now) if joined else state,
+            section="/kvas", back=f"/kvas/{brew.id}" if joined else "",
+        ),
+        "sheet_steps": [one for one in brew.stage_logs if one.actual_start] if joined else brew.stage_logs,
+        # What it can be poured into: any other brew under way, and the one
+        # it went into, whatever that is doing now.
+        "pour_choices": [
+            one for one in kvas.live_brews(ctx.session) if one.id not in (brew.id, brew.joined_id)
+        ] + ([brew.joined] if joined else []),
         "photos": photo_service.list_for(ctx.session, PhotoOwner.BREW, brew.id),
         "asks": {} if brew.status.is_finished else _checks_open(state, view.running),
         "on_scale": scale_reading(ctx.session, ctx.now, least=20 if is_drying else 200),
@@ -241,6 +257,20 @@ def brew_page(request: Request, ctx: Ctx, brew_id: int) -> HTMLResponse:
 
 
 followed.add_step_routes(router, load=_load, acknowledge=kvas.acknowledge_alerts)
+
+
+@router.post("/{brew_id}/pour")
+def pour(ctx: Ctx, brew_id: int, into: Annotated[str, Form()] = ""):
+    """It was poured into another brew, which is followed for both; or, with
+    nothing picked, it was not."""
+    brew = _load(ctx, brew_id)
+    try:
+        kvas.pour_into(ctx.session, brew, _load(ctx, int(into)) if into else None, now=ctx.now)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    alert_service.reconcile(ctx.session, ctx.now)
+    ctx.session.commit()
+    return _back(brew)
 
 
 @router.post("/{brew_id}/strained")

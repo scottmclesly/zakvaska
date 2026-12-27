@@ -1,5 +1,6 @@
 {# The head of a shelf: its name, a line on it, and arrows for a mouse.
-   Expects `label`, `count`, `blurb`; optionally `add`, where a new one is written. #}
+   Expects `label`, `count`, `blurb`; optionally `add`, where a new one is written, and
+   `arrows` false for one that does not scroll. #}
     <header class="recipe-shelf-head">
       <div>
         <h2 class="recipe-shelf-title">{{ label }}
@@ -7,12 +8,12 @@
         {% if blurb %}<p class="recipe-shelf-blurb muted small">{{ blurb }}</p>{% endif %}
       </div>
       {% if add %}<a class="btn btn-small btn-secondary shelf-add" href="{{ add }}">New cheese</a>{% endif %}
-      <div class="recipe-shelf-arrows" aria-hidden="true">
+      {% if arrows | default(true) %}<div class="recipe-shelf-arrows" aria-hidden="true">
         <button type="button" class="recipe-shelf-arrow" data-shelf-step="-1" tabindex="-1" title="Back">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>
         </button>
         <button type="button" class="recipe-shelf-arrow" data-shelf-step="1" tabindex="-1" title="Along">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>
         </button>
-      </div>
+      </div>{% endif %}
     </header>

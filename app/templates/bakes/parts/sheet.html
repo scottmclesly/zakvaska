@@ -1,19 +1,21 @@
 {# The running sheet: every step, with what was planned and what it took.
-   Expects `bake`, and optionally `sheet_title`. #}
+   Expects `bake`, and optionally `sheet_title` and `sheet_steps`, when not
+   every step is to be shown. #}
 {%- set step_base = step_base | default("/bakes/" ~ bake.id) -%}
 {% from "partials/icons.html" import icon %}
 {#- A loaf's steps are told in minutes; a brew's run for days. -#}
 {%- macro length(minutes) %}{{ hours_label(minutes / 60) if thing is defined else minutes ~ " min" }}{% endmacro %}
 <section class="bake-sheet">
 <h2 class="section-title">{{ sheet_title or "Running sheet" }}</h2>
-{% if bake.stage_logs %}
+{%- set steps = sheet_steps | default(bake.stage_logs) %}
+{% if steps %}
 <ol class="stage-run">
   {#- The step underway, and the first one not yet begun, are open: those
       are the two you will tap. Everything else is one line — done steps
       with what they took, later ones with when they are due and what they
       ask for — and opens to the same buttons and the same note field. -#}
   {% set seen = namespace(next=false) %}
-  {% for log in bake.stage_logs %}
+  {% for log in steps %}
   {% set is_next = not log.actual_start and not seen.next %}
   {% if is_next %}{% set seen.next = true %}{% endif %}
   {% set open = log.is_running or is_next %}

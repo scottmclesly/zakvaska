@@ -1,6 +1,7 @@
 {# A brew, drawn: slices on a rack until the water goes on, a jar
    under a cloth while it steeps and ferments, a bottle
-   once it is bottled. Expects `state` (services/kvas.State) and `brew`.
+   once it is bottled, and a jar with only a film left
+   when it went into another brew. Expects `state` (services/kvas.State) and `brew`.
    Optionally `art_class`.
 
    It moves by the jars' own `life-*` (app.css): the livelier the brew, the
@@ -8,7 +9,7 @@
 {%- set bottle = state.vessel == "bottle" -%}
 {%- set life = "resting" if state.fizz == 0 else ("hungry" if state.fizz < 3 else "active") -%}
 {%- set shape = "M31 8 h10 v9 q0 6 6 11 q6 5 6 13 v47 q0 8 -7 8 h-20 q-7 0 -7 -8 v-47 q0 -8 6 -13 q6 -5 6 -11 z" if bottle else jar_body_path -%}
-{%- set top = 30 if bottle else 34 -%}
+{%- set top = 30 if bottle else 89 if state.vessel == "empty" else 34 -%}
 <svg class="jar-art kvas-art {{ art_class or '' }} state-active life-{{ life }} is-{{ state.vessel }}{% if state.key == 'mould' %} is-off{% endif %}"
      viewBox="0 0 72 103" style="--j: {{ (brew.id or 0) % 5 }}" role="img" aria-label="{{ brew.label }}: {{ state.label }}">
   {%- if state.vessel == "crusts" %}
