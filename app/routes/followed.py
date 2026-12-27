@@ -225,9 +225,9 @@ def plan_context(ctx: ViewContext, params, specs, notes: list[str]) -> dict:
 
 @dataclass(frozen=True)
 class Panel:
-    """What "Right now" is drawn from (`partials/batch/now.html`), wherever
-    it stands: on the batch's own page, on its section's, or on the page of
-    a brew that was poured into it."""
+    """What "Right now" is drawn from (`partials/batch/now.html`), on
+    the batch's own page or on that of a brew that was poured into it. Never
+    on a section's page."""
 
     batch: Any
     view: followalong.NowView
@@ -240,20 +240,18 @@ class Panel:
     #: The page to come back to, when that is not the batch's own. The panel
     #: names its batch there.
     back: str = ""
-    #: Counter mode covers the page with one step, so only where there is one.
-    counter: bool = True
 
     @property
     def is_over(self) -> bool:
         return self.batch.status.is_finished or self.view.is_done
 
 
-def panel(ctx: ViewContext, batch, state, *, section: str, back: str = "", counter: bool = True) -> Panel:
+def panel(ctx: ViewContext, batch, state, *, section: str, back: str = "") -> Panel:
     busy = followalong.busy_for(ctx.session, batch, now=ctx.now, tz=ctx.tz)
     return Panel(
         batch=batch, view=followalong.now_view(batch, now=ctx.now, busy=busy), state=state,
         url=f"{section}/{batch.id}", planner=f"{section}/new?again={batch.id}",
-        again="Brew it again" if section == "/kvas" else "Make it again", back=back, counter=counter,
+        again="Brew it again" if section == "/kvas" else "Make it again", back=back,
     )
 
 
@@ -286,8 +284,8 @@ def add_step_routes(router: APIRouter, *, load: Callable, acknowledge: Callable)
 
     def back(batch, to: str = "") -> RedirectResponse:
         """To the page the button was on: the batch's own unless it said
-        otherwise, and never anywhere but this section."""
-        if not re.fullmatch(rf"{router.prefix}(/\d+)?", to):
+        otherwise, and never anywhere but another batch's."""
+        if not re.fullmatch(rf"{router.prefix}/\d+", to):
             to = f"{router.prefix}/{batch.id}"
         return RedirectResponse(to, status_code=303)
 

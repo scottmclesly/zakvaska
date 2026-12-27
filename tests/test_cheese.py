@@ -356,18 +356,13 @@ def test_the_chat_opens_on_the_batch_it_was_asked_from(client, session):
 
 
 class TestRightNow:
-    def test_the_section_shows_each_one_under_way(self, client, session):
-        assert "Right now" not in client.get("/cheese").text
+    def test_it_is_on_the_batch_and_not_on_the_section(self, client, session):
         batch = made(session, upto="cheese_set")
         session.commit()
-        page = client.get("/cheese").text
-        assert page.count("Right now") == 1 and "data-counter-on" not in page
-        step = batch.step("cheese_set")
-        reply = client.post(
-            f"/cheese/{batch.id}/stages/{step.id}/end", data={"back": "/cheese"}, follow_redirects=False)
-        assert reply.headers["location"] == "/cheese"
-        client.post(f"/cheese/{batch.id}/finish", data={"status": "done"})
-        assert "Right now" not in client.get("/cheese").text
+        section = client.get("/cheese").text
+        assert f'href="/cheese/{batch.id}"' in section and "Right now" not in section
+        page = client.get(f"/cheese/{batch.id}").text
+        assert page.count("Right now") == 1 and "data-counter-on" in page
 
     def test_a_finished_one_says_how_long_it_keeps_and_what_is_left(self, client, session):
         batch = made(session, upto="cheese_chill")

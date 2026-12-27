@@ -632,10 +632,12 @@ makes. Things to hold to:
   ferment is by the clock, the temperature and the readings; the bar; the
   alerts), `routes/followed.py` (planner fields, the step routes, the page's
   timeline), `models/steps.py` (`WrittenStep`) and `partials/batch/`. "Right now" is
-  `followed.Panel` through `partials/batch/now.html`, on a batch's page, its
-  section's, and a finished one's; its buttons send `back`, the page to
-  return to. A third
-  thing of this kind starts from those and copies neither section.
+  `followed.Panel` through `partials/batch/now.html`, on a batch's own page,
+  under way or finished, and **never on a section's page** (Scott, 2026-12-26:
+  it "should not appear on Kvas top page, but be on the individual brews
+  pages"). On the page of a brew poured into another its buttons send `back`,
+  that page. A third thing of this kind starts from those and copies neither
+  section.
 - **Salt follows the weighed curd** (`Cheese.curd_g`, `salt_pct`), never the
   milk: until the curd is weighed there is no amount, and the page says so.
 - Only the steps chosen are written (`cheese.specs`). A kefir is a `Cheese`

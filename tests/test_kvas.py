@@ -444,6 +444,8 @@ class TestPouredIntoAnother:
         # Nothing it never got to is offered, and there is no result to record.
         assert "Start Ferment" not in page and f"/kvas/{second.id}/stages/{second.step('kvas_ferment').id}" not in page
         assert f"/kvas/{second.id}/result" not in page
+        # The raisins go in the bottles, and the bottles are the other one's.
+        assert "Raisins" not in page and "Raisins" in client.get(f"/kvas/{first.id}").text
         # The button comes back to the page it was on.
         done = client.post(f"/kvas/{first.id}/stages/{running.id}/end", data={"back": f"/kvas/{second.id}"},
                            follow_redirects=False)
@@ -513,24 +515,16 @@ class TestRightNow:
         assert "Brew it again" in of(page, "Right now", "</section>")
         assert page.count("Brew it again") == 1 and page.count("Edit the result") == 1
 
-    def test_the_section_shows_each_one_under_way(self, client, session):
-        assert "Right now" not in client.get("/kvas").text
-        one, two = brewed(session, upto=kvas.STEEP), brewed(session, upto=kvas.FERMENT)
+    def test_it_is_on_the_brew_and_not_on_the_section(self, client, session):
+        brew = brewed(session, upto=kvas.STEEP)
         session.commit()
-        page = client.get("/kvas").text
-        assert page.count("Right now") == 2
-        assert "Done with Steep" in page and "Done with Ferment" in page
-        # Counter mode covers a page with one step, and here there are two.
-        assert "data-counter-on" not in page and 'class="counter"' not in page
-        step = one.step(kvas.STEEP)
-        for action in (f"stages/{step.id}/end", "replan"):
-            reply = client.post(f"/kvas/{one.id}/{action}", data={"back": "/kvas"}, follow_redirects=False)
-            assert reply.headers["location"] == "/kvas"
-        client.post(f"/kvas/{two.id}/finish", data={"status": "done"})
-        assert client.get("/kvas").text.count("Right now") == 1
+        section = client.get("/kvas").text
+        assert f'href="/kvas/{brew.id}"' in section and "Right now" not in section
+        page = client.get(f"/kvas/{brew.id}").text
+        assert page.count("Right now") == 1 and "Done with Steep" in page and "data-counter-on" in page
 
-    @pytest.mark.parametrize("back", ["", "https://example.com", "//example.com", "/settings", "/kvas/1/../..", "/kvas\n"])
-    def test_a_button_never_leads_out_of_the_section(self, client, session, back):
+    @pytest.mark.parametrize("back", ["", "https://example.com", "//example.com", "/settings", "/kvas", "/kvas/1/../..", "/kvas\n"])
+    def test_a_button_leads_only_to_a_brew(self, client, session, back):
         brew = brewed(session, upto=kvas.STEEP)
         session.commit()
         reply = client.post(f"/kvas/{brew.id}/replan", data={"back": back}, follow_redirects=False)

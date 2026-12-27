@@ -7,6 +7,16 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.35.2] - 2026-12-26
+
+### Changed
+- **Right now is on each brew's and each cheese's own page only.** The Kvas and
+  Cheese pages are back to the shelf and the planner.
+
+### Fixed
+- A brew poured into another no longer lists raisins to weigh out. They go in
+  with the brew that is bottled.
+
 ## [1.35.1] - 2026-12-26
 
 ### Fixed

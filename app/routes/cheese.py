@@ -56,10 +56,6 @@ def shelf(request: Request, ctx: Ctx) -> HTMLResponse:
     ]
     return render(request=request, ctx=ctx, name="cheese/index.html", context={
         "title": "Cheese",
-        "panels": [
-            followed.panel(ctx, one["cheese"], one["state"], section="/cheese", back="/cheese", counter=False)
-            for one in cards if not one["cheese"].status.is_finished
-        ],
         "types": recipe_service.cards(ctx.session, recipe_service.list_recipes(ctx.session)),
         "live_cards": [one for one in cards if not one["cheese"].status.is_finished],
         "past_cards": [one for one in cards if one["cheese"].status.is_finished],

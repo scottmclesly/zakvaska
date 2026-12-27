@@ -4229,18 +4229,6 @@ table.steps tr.is-clash td {
   border-color: color-mix(in srgb, var(--band-past) 45%, var(--line));
 }
 
-/* On a section's own page: a panel for each batch under way, and the way to
-   plan the next one beside them. */
-.now-panels {
-  flex: 1 1 32rem;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-  gap: var(--s-3);
-}
-.now-panels .section-title { margin-top: 0; }
-.now-panels > .card { align-content: start; }
-.now-panels ~ .plan-cta { align-self: flex-start; }
 .now-head { margin: 0; font-size: var(--text-lg); line-height: 1.4; }
 .now-head strong { font-size: var(--text-lg); }
 .bake-now .row-actions > .btn { flex: 0 0 auto; }

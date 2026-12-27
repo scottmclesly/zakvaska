@@ -112,9 +112,11 @@ def lines(mix: Mix | Brew) -> tuple[Line, ...]:
         Line("Sugar", mix.sugar_per_l * mix.volume_l, mix.sugar_per_l, role="sweetener"),
         Line(culture.name, mix.culture_per_l * mix.volume_l, mix.culture_per_l,
              role="levain" if mix.culture == "starter" else "other"),
-        Line("Raisins", words.RAISINS_G * mix.volume_l, words.RAISINS_G,
-             note=f"about {max(1, round(6 * mix.volume_l))}, in the bottles"),
     ]
+    # One poured into another is bottled there, and its raisins are that one's.
+    if getattr(mix, "joined_id", None) is None:
+        made.append(Line("Raisins", words.RAISINS_G * mix.volume_l, words.RAISINS_G,
+                         note=f"about {max(1, round(6 * mix.volume_l))}, in the bottles"))
     return tuple(line for line in made if line.grams > 0)
 
 

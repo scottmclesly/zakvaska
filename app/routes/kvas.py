@@ -56,10 +56,6 @@ def shelf(request: Request, ctx: Ctx) -> HTMLResponse:
     ]
     return render(request=request, ctx=ctx, name="kvas/index.html", context={
         "title": "Kvas",
-        "panels": [
-            followed.panel(ctx, one["brew"], one["state"], section="/kvas", back="/kvas", counter=False)
-            for one in cards if not one["brew"].status.is_finished
-        ],
         "live_cards": [one for one in cards if not one["brew"].status.is_finished],
         "past_cards": [one for one in cards if one["brew"].status.is_finished],
     })

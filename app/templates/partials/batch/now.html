@@ -1,5 +1,5 @@
 {# "Right now" for a brew or a cheese, the bakes' own panel while a step is
    still to come. Expects `panel` (routes/followed.Panel). #}
-{% with bake = panel.batch, now_view = panel.view, step_base = panel.url, now_back = panel.back, now_counter = panel.counter %}
+{% with bake = panel.batch, now_view = panel.view, step_base = panel.url, now_back = panel.back %}
 {% if panel.is_over %}{% include "partials/batch/now_over.html" %}{% else %}{% include "partials/bake_now.html" %}{% endif %}
 {% endwith %}

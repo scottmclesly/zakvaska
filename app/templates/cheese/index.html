@@ -36,15 +36,10 @@
     <div class="shelf-plank" aria-hidden="true"></div>
   </div>
 </section>
+</div>
 {% endif %}
 
 <div class="bakes-top">
-  {#- What each of them is at, in the bakes' own panel. A press comes back here. -#}
-  {% if panels %}
-  <div class="now-panels">
-    {% for panel in panels %}{% include "partials/batch/now.html" %}{% endfor %}
-  </div>
-  {% endif %}
   <a class="card plan-cta" href="/cheese/new">
     {{ icon("clock") }}
     <span class="plan-cta-text">
@@ -53,7 +48,6 @@
     </span>
   </a>
 </div>
-{% if live_cards %}</div>{% endif %}
 
 {% if types %}
 {#- Every cheese in the recipe book, one press from planning it: the ones
