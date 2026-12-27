@@ -619,6 +619,9 @@ page that does the same thing. Things to hold to:
 - **Poured into another** is `Brew.joined_id` (1.35.0): the brew is done, its
   page is drawn from `kvas.carried_by`, and its steps that never happened are
   not offered. Only a brew under way can be poured into; reopening clears it.
+- **Taste** is a pick while it ferments (it judges the ferment) and, from then to
+  the last step, `Brew.taste` in the baker's words under "How is it?" (1.35.4).
+  That is the result's own field, and noting it does not finish the brew.
 - The alcohol is from the same vessel's lost weight, and is an estimate.
 - **Fresh bread** is `Brew.bread_g` (null: dried crusts), and gives the brew a
   `kvas_dry` step. `kvas.drying_of` is one exponential; a weight taken on the
