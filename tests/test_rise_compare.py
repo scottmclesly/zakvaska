@@ -127,6 +127,7 @@ class TestOnTheOneGraph:
         assert drawn.back_h == pytest.approx(rise_compare.BACK_H)
         page = client.get("/").text
         assert page.count("ribbon-card") == 1 and "Projected and real" not in page   # one card
+        assert "Rise projection" in page
         assert 'class="ribbon-seen-line"' in page and 'class="ribbon-seen-peak"' in page
         assert 'class="ribbon-said"' in page and "seen by the box" in page and "changes no prediction" in page
         assert "last 24 hours, next " in page

@@ -7,6 +7,12 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.38.1] - 2026-12-28
+
+### Changed
+- The graph on the Jars page is called **Rise projection**; it was "The next
+  while", and it now looks back as well.
+
 ## [1.38.0] - 2026-12-28
 
 ### Changed

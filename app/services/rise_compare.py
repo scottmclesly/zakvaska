@@ -1,6 +1,6 @@
 """Projected against real: what the timing model said a fed jar would do,
 and what the proofing box's camera saw it do, on the one graph: the feeding
-ribbon ("The next while" on the Jars page, and the jar's own page).
+ribbon ("Rise projection" on the Jars page, and the jar's own page).
 
 The projection is the ribbon's own: each feed's predicted hours to its peak
 (`plan.recent_cycles`) through the model's one curve (`timing.rise_score`).
