@@ -174,10 +174,13 @@ def read_mix(ctx: ViewContext, params, base=None) -> tuple[cheese_service.Mix, l
     if finish == "cream":
         own = (mine.cream_per_l if mine else None) or words.CREAM_PER_L
         cream = (fields.dose("cream_per_l", own, "Light cream", 500) if held else own) or own
-    warm_min = hold = None
+    warm_min = cool_min = hold = None
     if warmed:
         spent = hours("warm_min", usual_of.warm_min / 60, 0.05, 6) if "warm_min" in params else None
         warm_min = round(spent * 60) if spent else mine.warm_min if mine else None
+        # Empty is "not cooled": said, once the form has the field at all.
+        spent = hours("cool_min", words.COOL_MIN / 60, 0.05, 24) if "cool_min" in params else None
+        cool_min = round(spent * 60) if spent else None if "cool_min" in params else mine.cool_min if mine else None
     if method == words.ACID:
         spent = fields.hours("hold_min", 0.5, None, 0, 3) if held and "hold_min" in params else None
         hold = round(spent * 60) if spent else None if "hold_min" in params else mine.hold_min if mine else None
@@ -188,7 +191,7 @@ def read_mix(ctx: ViewContext, params, base=None) -> tuple[cheese_service.Mix, l
         if method == words.RENNET else None,
         add_c=temp("add_c", 31.0, 15.0, 45.0) if finish == "stretch" else None,
         hold_min=hold,
-        warm_c=temp("warm_c", usual_of.warm_c, 30.0, 65.0) if warmed else None, warm_min=warm_min,
+        warm_c=temp("warm_c", usual_of.warm_c, 30.0, 65.0) if warmed else None, warm_min=warm_min, cool_min=cool_min,
         drain_h=hours("drain_h", usual_of.drain_h, 0.05, 96) if finish != "stretch" else None,
         pressed=pressed, press_h=hours("press_h", words.PRESS_H, 0.25, 96) if pressed else None,
         finish=finish, cream_per_l=cream, salt_pct=salt_pct, salt_per_l=salt_per_l,
@@ -314,7 +317,7 @@ def _checks_open(cheese: Cheese, step) -> dict[str, bool]:
     if step.step_key in cheese_service.SETTING:
         # Nobody tastes or measures a set that is over in half an hour.
         return dict.fromkeys(("look", "taste", "ph", "temp") if cheese.method == words.SOUR else ("look",), True)
-    return {"temp": True} if step.step_key == cheese_service.WARM else {}
+    return {"temp": True} if step.step_key in (cheese_service.WARM, cheese_service.COOL) else {}
 
 
 @router.get("/{cheese_id}", response_class=HTMLResponse)

@@ -31,7 +31,8 @@ themselves are in `cheese_recipes.py`. Where the figures come from:
   rest (Larimer County Extension, Cheesemaking Demonstration Recipes).
 
 Estimates, with no solid source: a curd set by rennet draining for two hours,
-one set by acid for a quarter of an hour, a lemon as 45 ml of juice; how much kefir to a litre of milk (recipes
+one set by acid for a quarter of an hour, a warmed curd cooling in its whey
+for three, a lemon as 45 ml of juice; how much kefir to a litre of milk (recipes
 run from a spoonful to as much kefir as milk), the hours at other
 temperatures, a tablespoon of grains as 15 g, how sour is too sour for a
 curd, how long the fridge takes, and how much sooner garlic or herbs turn a
@@ -161,6 +162,10 @@ READY_FROM, READY_TO, SCALE_TO = 0.85, 1.4, 1.9
 
 #: This much over what was meant, and the curd goes tough.
 TOO_HOT_C = 3.0
+#: A warmed curd left in its whey until it is no warmer than the room: how
+#: long a covered gallon takes (an estimate), and what counts as cool.
+COOL_MIN = 3 * 60
+COOL_TO_C = 26.0
 PRESS_H = 4.0
 CHILL_MIN = 4 * 60
 
@@ -188,6 +193,7 @@ STEPS: dict[str, StepText] = {
     "cheese_mix": StepText("Mix in the culture", "Bring the milk to the temperature it will stand at, then stir it in gently.", "milk"),
     "cheese_set": StepText("Set", "Covered, and not moved.", "hourglass"),
     "cheese_warm": StepText("Warm the curd", "Cut it, then warm it slowly, hardly stirring.", "curd"),
+    "cheese_cool": StepText("Cool in the whey", "Off the heat and left alone, until it is no warmer than the room.", "thermo"),
     "cheese_heat": StepText("Heat the milk", "Slowly, stirring, so that it does not catch.", "flame"),
     "cheese_rennet": StepText("Stir in the rennet", "Dissolve it first in cool water without chlorine. Half a minute of slow stirring, then leave it be.", "tablet"),
     "cheese_acid": StepText("Stir in the acid", "A little at a time, until the whey runs clear. You may not need it all.", "drop"),

@@ -1235,6 +1235,7 @@ def get_cheese(ctx: ViewContext, args: dict) -> dict:
         "recipe": f"{cheese.recipe_version.recipe.name}, {cheese.recipe_version.label}" if cheese.recipe_version else None,
         "kept_at": _temp(ctx, cheese.temp_c),
         "curd_warmed_to": _temp(ctx, cheese.warm_c),
+        "cooled_in_whey_minutes": cheese.cool_min,
         "pressed": cheese.pressed,
         "herbs_and_garlic": cheese.flavour,
         "ingredients": [

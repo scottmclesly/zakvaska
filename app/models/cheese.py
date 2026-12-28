@@ -93,6 +93,9 @@ class Figures(Reads):
     #: How hot the curd is warmed, or None when it is not, and for how long.
     warm_c: Mapped[float | None] = mapped_column(Float)
     warm_min: Mapped[int | None] = mapped_column(Integer)
+    #: Minutes the warmed curd then cools in its whey, or None when it is
+    #: ladled out warm.
+    cool_min: Mapped[int | None] = mapped_column(Integer)
     pressed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     #: Percent of the drained curd, or else grams to a litre of milk.
     salt_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)

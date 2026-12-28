@@ -225,6 +225,7 @@ def compare(first: Cheese, second: Cheese) -> tuple[list[Row], list[Row]]:
         ("Kept at", "temp", lambda one: one.temp_c),
         ("Planned to set for", "hours", lambda one: cheese_service.set_h(one)),
         ("Curd warmed to", "temp", lambda one: one.warm_c),
+        ("Cooled in the whey for", "hours", lambda one: one.cool_min / 60 if one.cool_min else None),
         ("Drained for", "hours", lambda one: cheese_service.drain_h(one) if one.kind == words.CHEESE else None),
         ("Pressed for", "hours", lambda one: (one.press_h or words.PRESS_H) if one.pressed else None),
         ("Salt", "", lambda one: f"{one.salt_pct:g}% of the curd" if one.salt_pct else None),

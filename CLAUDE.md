@@ -674,6 +674,10 @@ makes. Things to hold to:
   section.
 - **Salt follows the weighed curd** (`Cheese.curd_g`, `salt_pct`), never the
   milk: until the curd is weighed there is no amount, and the page says so.
+- **Cooled in the whey** (1.39.0) is `cool_min` on the figures, and only a
+  warmed curd has it: `cheese_cool`, between the warming and the cloth. Its
+  three hours (`COOL_MIN`) are an estimate; a temperature at or under
+  `COOL_TO_C` overrules its clock.
 - Only the steps chosen are written (`cheese.specs`). A kefir is a `Cheese`
   with `kind` "kefir" and has no curd, salt or press.
 - A pH overrules a look and a look a taste (`cheese._word`); the newest check

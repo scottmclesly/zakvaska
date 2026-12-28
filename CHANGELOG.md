@@ -7,6 +7,19 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.39.0] - 2026-12-28
+
+### Added
+- **A warmed curd can cool in its whey.** A cheese whose curd is warmed can
+  now say how long it is then left in the whey, off the heat, before it is
+  ladled out: "Then cooled in the whey for" on the planner and on a cheese
+  recipe, empty for a curd that is ladled out warm. It is a step of its own,
+  "Cool in the whey", between warming and the cloth. Three hours is the
+  starting figure for a covered gallon and is an estimate.
+  - While it cools the page says so by the clock, and takes a temperature:
+    one at or under 26 °C (79 °F) says it is cool enough, whatever the clock
+    says.
+
 ## [1.38.1] - 2026-12-28
 
 ### Changed

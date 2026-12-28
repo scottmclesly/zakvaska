@@ -83,6 +83,8 @@
     {% if mix.warm_c %}
     {{ degrees("warm_c", "Warmed to", mix.warm_c) }}
     {{ length("warm_min", "Over", mix.warm_min / 60 if mix.warm_min else none, usual_method.warm_min / 60) }}
+    <label><span>Then cooled in the whey for</span>
+      <input name="cool_min" id="cheese-cool" value="{{ span_text(mix.cool_min / 60) if mix.cool_min else '' }}" placeholder="not cooled" title="3 h or 90 min">{{ exact("cool_min", mix.cool_min / 60 if mix.cool_min else none) }}</label>
     {% endif %}
   </div>
   {% endif %}

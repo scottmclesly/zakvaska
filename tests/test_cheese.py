@@ -110,6 +110,14 @@ class TestTimeline:
         ]
         assert self.keys(kefir()) == ["kefir_mix", "kefir_ferment", "kefir_strain", "kefir_chill"]
 
+    def test_a_warmed_curd_can_cool_in_its_whey(self):
+        keys = self.keys(mix(warm_c=48.0, cool_min=180))
+        assert keys[2:5] == ["cheese_warm", "cheese_cool", "cheese_ladle"]
+        cooling = next(step for step in cheese.specs(mix(warm_c=48.0, cool_min=180)) if step.key == "cheese_cool")
+        assert (cooling.duration_min, cooling.hands_on, cooling.temp_c) == (180, False, None)
+        # Nothing was warmed, so nothing cools.
+        assert "cheese_cool" not in self.keys(mix(cool_min=180))
+
     def test_ten_degrees_warmer_takes_half_the_time(self):
         def hours(one):
             return cheese.specs(one)[1].duration_min / 60
@@ -175,6 +183,18 @@ class TestState:
         at = batch.step("cheese_warm").actual_start + timedelta(minutes=20)
         cheese.add_check(session, batch, now=at, temp_c=56.0)
         assert "tough" in cheese.state_of(session, batch, now=at).todo
+
+    def test_cooling_goes_by_the_clock_until_a_thermometer_says(self, session):
+        batch = made(session, mix(warm_c=48.0, cool_min=180), upto="cheese_cool")
+        at = batch.step("cheese_cool").actual_start + timedelta(hours=1)
+        state = cheese.state_of(session, batch, now=at)
+        assert (state.label, state.tone, state.temp_c, state.vessel) == ("Cooling", "working", None, "curd")
+        cheese.add_check(session, batch, now=at, temp_c=35.0)
+        assert cheese.state_of(session, batch, now=at).label == "Cooling"
+        cheese.add_check(session, batch, now=at, temp_c=24.0)
+        assert cheese.state_of(session, batch, now=at).label == "Cool enough?"
+        late = cheese.state_of(session, batch, now=at + timedelta(hours=6))
+        assert (late.label, late.tone) == ("Ladle it out", "over")
 
     def test_spoiled_ends_it(self, session):
         batch = made(session, upto="cheese_set")
@@ -286,6 +306,26 @@ class TestPages:
         assert round(batch.checks[0].temp_c, 1) == 22.2
         again = client.get(f"/cheese/new?again={batch.id}").text
         assert 'value="garlic"' in again and "Press" in again
+
+    def test_cooled_in_the_whey_is_chosen_on_the_form_and_kept(self, client, session):
+        asked = {"kind": "cheese", "coagulant": "kefir", "was_coagulant": "kefir", "was_kind": "cheese",
+                 "litres": "4 l", "warm": "1", "warm_min": "3 h", "cool_min": "2 h"}
+        page = client.get("/cheese/new/form", params=asked).text
+        assert "Cool in the whey" in page and 'name="cool_min" id="cheese-cool" value="2 h"' in page
+        client.post("/cheese/start", data=asked)
+        batch = session.query(Cheese).one()
+        assert (batch.warm_min, batch.cool_min, batch.step("cheese_cool").planned_min) == (180, 120, 120)
+        again = client.get(f"/cheese/new?again={batch.id}").text
+        assert 'id="cheese-cool" value="2 h"' in again
+        # Emptied, it is not cooled; and unwarmed, the field is not there.
+        assert "Cool in the whey" not in client.get("/cheese/new/form", params={**asked, "cool_min": ""}).text
+        assert "cheese-cool" not in client.get("/cheese/new/form", params={**asked, "warm": "0"}).text
+        running = batch.step("cheese_cool")
+        for step in batch.stage_logs[:running.seq]:
+            step.actual_start, step.actual_end = step.planned_start, step.planned_end
+        running.actual_start = running.planned_start
+        session.commit()
+        assert 'name="temp"' in client.get(f"/cheese/{batch.id}").text
 
     def test_kefir_has_no_curd(self, client, session):
         batch = self.walk(client, session, {"kind": "kefir"})

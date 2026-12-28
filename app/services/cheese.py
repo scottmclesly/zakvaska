@@ -30,6 +30,7 @@ from app.services.ferment import Dot, Progress, Zone, bar, clocked, current, dot
 
 SET, WARM, DRAIN, SALT = "cheese_set", "cheese_warm", "cheese_drain", "cheese_salt"
 PRESS, STRETCH, FERMENT = "cheese_press", "cheese_stretch", "kefir_ferment"
+COOL = "cheese_cool"
 CHILLS = ("cheese_chill", "kefir_chill")
 #: The steps that set the milk: what the readings speak of.
 SETTING = (SET, FERMENT)
@@ -65,6 +66,7 @@ class Mix(Reads):
     press_h: float | None = None
     warm_c: float | None = None
     warm_min: int | None = None
+    cool_min: int | None = None
     pressed: bool = False
     salt_pct: float = 0.0
     salt_per_l: float | None = None
@@ -274,6 +276,8 @@ def specs(mix: Mix) -> tuple[StepSpec, ...]:
             name="Cut and stir the curd" if kept else None,
             note="Cut it, then stir it slowly and keep it warm." if kept else None,
         ))
+        if mix.cool_min:
+            made.append(step(COOL, mix.cool_min))
     seasoned = bool(mix.salt_pct or mix.salt_per_l or mix.flavour or mix.finish)
     if mix.finish == "cream":
         made.append(step("cheese_rinse", 20, hands_on=True))
@@ -520,6 +524,8 @@ def _wait(working: str, ready: str, over: str, ready_label: str, names: Sequence
 _WAITS = {
     WARM: _wait("Warming", "Firm enough?", "Take it off the heat", "Off the heat",
                 ("Warming", "Firm", "Tough"), (0.8, 1.3, 1.8)),
+    COOL: _wait("Cooling", "Cool enough?", "Ladle it out", "Cooled",
+                ("Cooling", "Cool", "Souring"), (0.9, 1.6, 2.2)),
     DRAIN: _wait("Draining", "Drained enough?", "Drying out", "Drained",
                  ("Draining", "Drained", "Dry"), (0.85, 1.6, 2.2)),
     PRESS: _wait("Pressing", "Take it out", "Take it out", "Out of the press",
@@ -629,13 +635,16 @@ def _waiting(cheese: Cheese, step: CheeseStep, now: datetime) -> State:
     todo = ""
     if step.step_key == WARM and read and cheese.warm_c and read.temp_c > cheese.warm_c + words.TOO_HOT_C:
         tone, todo = "over", "Hotter than you meant: it turns tough."
+    elif step.step_key == COOL and read and tone == "working" and read.temp_c <= words.COOL_TO_C:
+        tone = "ready"  # the thermometer over the clock
     elif step.step_key == DRAIN and tone != "working" and not cheese.curd_g:
         todo = "Weigh the curd."
+    planned = None if step.step_key == COOL else step.planned_temp_c  # it is on its way down
     return State(
         step.step_key.removeprefix("cheese_"), {"working": said.working, "ready": said.ready, "over": said.over}[tone],
         tone, todo, ready_at=step.planned_end, ready_label=said.ready_label, zones=said.bar, x=x,
         dots=dots(cheese, step, now, share, said.scale_to),
-        temp_c=read.temp_c if read else step.planned_temp_c, ph=_ph(cheese), vessel=_vessel(cheese),
+        temp_c=read.temp_c if read else planned, ph=_ph(cheese), vessel=_vessel(cheese),
     )
 
 

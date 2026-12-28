@@ -65,6 +65,14 @@ class TestTheBook:
         assert client.get(f"/recipes/cheese/{one.id}/v/1").status_code == 200
         assert client.get(f"/recipes/cheese/{one.id}/v/9").status_code == 404
 
+    def test_a_recipe_can_cool_its_warmed_curd_in_the_whey(self, client, session, book):
+        one = book["cottage"]
+        sent = fields(client.get(f"/recipes/cheese/{one.id}/edit").text)
+        client.post(f"/recipes/cheese/{one.id}/edit", data=sent | {"warm": "1", "cool_min": "3 h"})
+        session.expire_all()
+        assert one.latest.version == 2 and one.latest.warm_c and one.latest.cool_min == 180
+        assert "Cool in the whey" in client.get(f"/recipes/cheese/{one.id}").text
+
     def test_a_recipe_of_ones_own(self, client, session):
         assert client.get("/recipes/cheese/new").status_code == 200
         made = client.post("/recipes/cheese/new", data={"name": "Mine", "kind": "cheese", "coagulant": "buttermilk"})
