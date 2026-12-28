@@ -197,6 +197,17 @@
     </circle>
     {%- endfor %}
 
+    {#- What the box's camera saw, in the jar's colour over the prediction,
+        and a dot where it saw the rise peak (services/rise_compare.py). -#}
+    {%- if row.seen or row.seen_peaks %}
+    <g class="ribbon-seen"{% if row.cap_color %} style="--cap: {{ row.cap_color }}"{% endif %}>
+      {%- for run in row.seen %}<polyline class="ribbon-seen-line" points="{{ run }}"/>{% endfor %}
+      {%- for point in row.seen_peaks %}
+      <circle class="ribbon-seen-peak" cx="{{ point.x | round(2) }}" cy="{{ point.y | round(2) }}" r="4"><title>{{ point.mark.title }}</title></circle>
+      {%- endfor %}
+    </g>
+    {%- endif %}
+
     {#- Planned feeds: hollow, because they have not happened. -#}
     {%- for point in row.planned %}
     <g class="ribbon-planned {% if point.clashes %}is-clash{% endif %}">
@@ -254,6 +265,7 @@
           so it is a tooltip. -#}
       {%- if row.is_estimate %}<title>The curve is the model's guess until this jar has three recorded peaks</title>{% endif %}
       {%- if row.note %} <tspan class="ribbon-note">· {{ row.note }}</tspan>{% endif %}
+      {%- if row.said %}<tspan class="ribbon-said" dx="8">{{ row.said }}</tspan>{% endif %}
     </text>
 
   </g>

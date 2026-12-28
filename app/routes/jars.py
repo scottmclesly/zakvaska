@@ -35,7 +35,7 @@ from app.models.enums import (
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.routes.station import snapshot
-from app.services import box, box_chart
+from app.services import box, box_chart, rise_compare
 from app.services import scale_live
 from app.services import compare as compare_service
 from app.services import alerts as alert_service
@@ -324,7 +324,7 @@ def jar_detail(request: Request, ctx: Ctx, jar_id: int) -> HTMLResponse:
         ),
         None,
     )
-    feeding_ribbon, plans = plan_service.build_ribbon(
+    feeding_ribbon, plans = rise_compare.ribbon(
         ctx.session, [jar], now=ctx.now, tz=ctx.tz
     )
     made = plans[jar.id]

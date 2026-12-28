@@ -11,7 +11,9 @@
   {%- if ribbon_title %}
   <figcaption class="chart-head">
     <h2 class="section-title">{{ ribbon_title }}</h2>
-    <span class="muted small">next {{ ribbon.span_h | round | int }} hours</span>
+    <span class="muted small">
+      {%- if ribbon.back_h > 7 %}last {{ ribbon.back_h | round | int }} hours, next {{ ribbon.ahead_h | round | int }}
+      {%- else %}next {{ ribbon.span_h | round | int }} hours{% endif %}</span>
   </figcaption>
   {%- endif %}
 
@@ -26,11 +28,15 @@
     {%- if ribbon.busy %}
     <li><span class="ribbon-swatch is-busy"></span>busy</li>
     {%- endif %}
+    {%- if ribbon.has_seen %}
+    <li><span class="ribbon-swatch is-seen"></span>seen by the box</li>
+    {%- endif %}
   </ul>
 
   <p class="chart-caption muted small">
     {%- if ribbon_caption %}{{ ribbon_caption }}
     {%- else %}Solid is what happened, dashed is what the plan would bring; thicker means a better moment to use it.
+    {%- if ribbon.has_seen %} The line in each jar's colour is what the box's camera saw, on the same scale: the top of the curve is the jar's usual peak. For comparison only; it changes no prediction.{% endif %}
     {%- endif %}
   </p>
 </figure>

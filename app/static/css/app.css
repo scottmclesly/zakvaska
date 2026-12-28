@@ -3908,20 +3908,12 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
   font-variant-numeric: tabular-nums;
 }
 
-/* Projected against real (partials/rise_compare.html). The projection is
-   neutral on purpose: the jar's colour is kept for what really happened. */
-.rc-grid { stroke: var(--line); stroke-width: 0.8; stroke-dasharray: 2 4; }
-.rc-grid.is-zero { stroke: var(--ink-soft); stroke-dasharray: none; opacity: 0.6; }
-.rc-scale { fill: var(--ink-soft); font-size: 10px; font-variant-numeric: tabular-nums; }
-.rc-fed { stroke: var(--ink-soft); stroke-width: 1.4; }
-.rc-projected { fill: none; stroke: var(--ink-soft); stroke-width: 1.6; stroke-dasharray: 5 4; stroke-linecap: round; }
-.rc-projected-peak { fill: var(--card); stroke: var(--ink-soft); stroke-width: 1.6; }
-.rc-real { fill: none; stroke: color-mix(in srgb, var(--cap, var(--accent)) 75%, var(--ink)); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
-.rc-real-peak, .rc-dot { fill: color-mix(in srgb, var(--cap, var(--accent)) 75%, var(--ink)); stroke: var(--card); stroke-width: 1.5; }
-.rc-words { fill: var(--ink-soft); font-size: var(--text-xs); paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; font-variant-numeric: tabular-nums; }
-.rc-label .ribbon-name { stroke-width: 3px; stroke-linejoin: round; }
-.rc-swatch { display: inline-block; width: 22px; height: 0; margin-right: var(--s-1); vertical-align: middle; border-top: 2.4px solid var(--accent); }
-.rc-swatch.is-projected { border-top: 1.6px dashed var(--ink-soft); }
+/* What the box's camera saw, over the prediction (services/rise_compare.py):
+   the jar's own colour, which the bands of the prediction never use. */
+.ribbon-seen-line { fill: none; stroke: color-mix(in srgb, var(--cap, var(--accent)) 80%, var(--ink)); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+.ribbon-seen-peak { fill: color-mix(in srgb, var(--cap, var(--accent)) 80%, var(--ink)); stroke: var(--card); stroke-width: 1.5; }
+.ribbon-said { fill: var(--ink-soft); font-size: var(--text-xs); font-weight: 400; font-variant-numeric: tabular-nums; }
+.ribbon-swatch.is-seen { background: var(--ink); height: 2.4px; border-radius: 2px; }
 
 .ribbon-key {
   display: flex;

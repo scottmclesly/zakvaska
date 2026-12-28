@@ -37,7 +37,8 @@ def home(request: Request, ctx: Ctx) -> HTMLResponse:
     )
     # Stacked ribbons on one time axis: the jars can be read against each
     # other, and a feed planned at four in the morning is visible as such.
-    feeding_ribbon, plans = plan_service.build_ribbon(
+    # What the box's camera saw lies over each prediction, on the one graph.
+    feeding_ribbon, plans = rise_compare.ribbon(
         ctx.session, [card.jar for card in cards], now=ctx.now, tz=ctx.tz
     )
     # A loaf underway is the other thing worth knowing at a glance. Read
@@ -72,8 +73,6 @@ def home(request: Request, ctx: Ctx) -> HTMLResponse:
             "box": box_service.glance(ctx.session, ctx.now),
             # Each jar's level as the box reads it now, for the shelf.
             "rises": {card.jar.id: box_service.rise_now(ctx.session, card.jar, ctx.now) for card in cards},
-            # What the plan projected against what the box saw, for comparison.
-            "compare": rise_compare.compare(ctx.session, [card.jar for card in cards], now=ctx.now, tz=ctx.tz),
             # Just fed, and the level they were fed at not known yet.
             "settling": {card.jar.id for card in cards if box_service.settling(ctx.session, card.jar, ctx.now)},
             # Offered on the empty shelf only, and only until the first jar.

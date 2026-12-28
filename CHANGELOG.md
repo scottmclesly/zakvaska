@@ -7,6 +7,23 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.38.0] - 2026-12-28
+
+### Changed
+- **The projected rise and the real one are on one graph, in one card.**
+  1.37.0 put what the box's camera saw in a card of its own under "The next
+  while", where it could not be read against the plan. It is now on "The next
+  while" itself, and on the same graph on a jar's own page: a line in the
+  jar's colour over that jar's curve, on the curve's own scale (the top of
+  the curve is the jar's usual peak), with a dot where the camera saw it
+  peak. The difference is in words beside the jar's name, as much as fits.
+  - The graph looks back as well as ahead once the box has something to
+    show: a day, or to the feed before last when a jar was only just fed, so
+    one whole rise is always there to set against its projection. What is
+    ahead is as far as it was. With no box, nothing changed.
+  - The "Projected and real" card is gone.
+  - Still for comparison only: it changes no prediction, plan or alert.
+
 ## [1.37.1] - 2026-12-28
 
 ### Fixed

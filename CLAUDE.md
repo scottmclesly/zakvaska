@@ -435,15 +435,19 @@ back; there are no commands for it. Things to hold to:
   stands, on that photograph, and it reads as normal (`followed` in
   `track_json`). A partial swap is never guessed, except one colourless jar
   left over (`box_track.swap_of`).
-- **Projected against real** (1.37.0, `services/rise_compare.py`,
-  `partials/rise_compare.html`, the Jars page): the model's projection
-  (`plan.recent_cycles` through `timing.rise_score`), dashed and neutral,
-  against `box.feed_rises`, solid in the jar's colour. The projection's
-  height is the jar's usual peak (`usual_peak`: the median of feeds seen to
-  peak, None under `USUAL_FROM`, then drawn to 100% and said). A peak is
-  called only once clearly turned down (`real_peak`); gaps in the photographs
-  stay gaps. **Comparison only: nothing in it may feed a prediction, a plan
-  or an alert** (`test_it_changes_no_prediction`).
+- **Projected against real is one graph** (1.38.0; Scott, 2026-12-28: "It
+  needs to be 1 card"): what the camera saw is drawn on the feeding ribbon
+  itself, home and jar page, never in a card of its own.
+  `services/rise_compare.py` finds the marks and words (`onto`, from
+  `box.feed_rises`) and `ribbon.py` lays them out (`RibbonSeries.seen`,
+  `seen_peaks`, `said`); `rise_compare.ribbon` is `plan.build_ribbon` with
+  them, opened back `BACK_H`, or to the feed before last within
+  `BACK_MOST_H`. The top of a jar's curve is its usual peak (`usual_peak`:
+  the median of feeds seen to peak, 100% under `USUAL_FROM`, and said). A
+  peak is called only once clearly turned down (`real_peak`); gaps in the
+  photographs stay gaps. **Comparison only: nothing in it may feed a
+  prediction, a plan or an alert**: it is added to a series after the plan
+  is made (`test_it_changes_no_prediction`).
 - The chart on a jar's page is `services/box_chart.py` + inline SVG
   (`partials/box_chart.html`); its styles are in `app.css` because the jar
   page does not load `station.css`.

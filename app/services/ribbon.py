@@ -111,6 +111,16 @@ class ObservationMark:
 
 
 @dataclass(frozen=True)
+class SeenMark:
+    """A rise the proofing box's camera read off a photograph."""
+
+    at: datetime
+    rise_pct: float
+    #: For a peak: what to say when it is pointed at.
+    title: str = ""
+
+
+@dataclass(frozen=True)
 class BusyMark:
     start: datetime
     end: datetime
@@ -158,6 +168,17 @@ class RibbonSeries:
     is_estimate: bool = False
     #: Shown instead of a curve when there is nothing to draw.
     note: str | None = None
+    #: What the box's camera saw, to lie over the prediction for comparison:
+    #: one run per unbroken stretch of photographs (a gap is left a gap).
+    seen: Sequence[Sequence[SeenMark]] = ()
+    #: Where it saw each rise peak.
+    seen_peaks: Sequence[SeenMark] = ()
+    #: The rise, in percent, that reads as the top of the predicted curve:
+    #: the jar's usual peak, so the two can be set against each other.
+    seen_top: float = 100.0
+    #: The difference in words, longest first: the first that fits beside
+    #: the name is the one written, and the last one if none does.
+    said: Sequence[str] = ()
 
 
 # --- What comes out -----------------------------------------------------
@@ -310,6 +331,11 @@ class RibbonRow:
     #: The hungry stretches ahead: after the current rise is spent, and
     #: after each projected one, until the feed that follows.
     waits: tuple[HungryWait, ...] = ()
+    #: What the box's camera saw, as polylines, and its peaks.
+    seen: tuple[str, ...] = ()
+    seen_peaks: tuple[ObservationPoint, ...] = ()
+    #: The difference in words, for beside the name.
+    said: str = ""
 
     @property
     def hungry_width(self) -> float:
@@ -374,6 +400,18 @@ class Ribbon:
     @property
     def clashes(self) -> tuple[PlannedPoint, ...]:
         return tuple(one for row in self.rows for one in row.clashes)
+
+    @property
+    def back_h(self) -> float:
+        return max((self.now - self.start).total_seconds() / 3600, 0.0)
+
+    @property
+    def ahead_h(self) -> float:
+        return max((self.end - self.now).total_seconds() / 3600, 0.0)
+
+    @property
+    def has_seen(self) -> bool:
+        return any(row.seen or row.seen_peaks for row in self.rows)
 
 
 # --- Laying it out ------------------------------------------------------
@@ -445,6 +483,12 @@ def _ticks(
 #: About how wide one character of the ratio's type (`--text-xs`) runs, in
 #: chart units; the bake timeline goes by the same figure.
 CHAR_W = 6.4
+#: A jar's name (`--text-sm`, bold) and the words beside it (`--text-xs`).
+NAME_CHAR_W = 8.2
+SAID_CHAR_W = 5.9
+#: How far over the top of its predicted curve a camera's line may be drawn,
+#: as a share of the curve's height: the name line above is that tall.
+SEEN_OVER = 1.4
 #: How close the ratio may come to a mark it must not touch: the now line,
 #: a planned feed's ring (radius 4) and its own feed's dot.
 RATIO_GAP = 7.0
@@ -774,6 +818,29 @@ def _ribbon_at(
                     )
                 )
 
+        # What the camera saw, on the prediction's own scale: the jar's
+        # usual peak is the top of the curve. Over it there is the name
+        # line's height to climb into, and no more.
+        def seen_y(pct: float) -> float:
+            share = min(max(pct / one.seen_top, 0.0), SEEN_OVER) if one.seen_top > 0 else 0.0
+            return baseline - share * curve_h
+
+        seen = tuple(
+            " ".join(f"{x_for(m.at):.1f},{seen_y(m.rise_pct):.1f}" for m in run if start <= m.at <= end)
+            for run in one.seen
+            if sum(1 for m in run if start <= m.at <= end) > 1
+        )
+        seen_peaks = tuple(
+            ObservationPoint(mark=m, x=x_for(m.at), y=seen_y(m.rise_pct))
+            for m in one.seen_peaks if start <= m.at <= end
+        )
+        name_w = len(one.name) * NAME_CHAR_W + (14 if one.cap_color else 0) + (60 if one.is_control else 0)
+        room = plot.w - name_w - 10
+        said = next(
+            (text for text in one.said if len(text) * SAID_CHAR_W <= room),
+            one.said[-1] if one.said else "",
+        )
+
         planned_xs = [
             x_for(mark.at) for mark in one.planned if start <= mark.at <= end
         ]
@@ -811,6 +878,9 @@ def _ribbon_at(
                 hungry_x1=hungry_x1,
                 hungry_x2=hungry_x2,
                 hungry_since=hungry_since,
+                seen=seen,
+                seen_peaks=seen_peaks,
+                said=said,
             )
         )
 

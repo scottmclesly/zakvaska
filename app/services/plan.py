@@ -868,15 +868,25 @@ def build_ribbon(
     now: datetime,
     tz,
     span_h: int | None = None,
+    look_back_h: float | None = None,
+    extend=None,
 ):
     """A laid-out ribbon for these jars, and each jar's plan beside it.
 
     Returns (ribbon, {jar_id: JarPlan}). The plans come back too because the
     page wants them for the badges and the move buttons, and working them out
     twice would mean two different answers the moment a clock ticked.
+
+    `look_back_h` opens the window that much earlier and leaves what is
+    ahead as it was. `extend(jar, series, start)` may add to a jar's series
+    what this module does not know of (what the box's camera saw:
+    `rise_compare.ribbon`); it gets the series after the plan is made, so
+    nothing it adds can reach a prediction.
     """
     span = span_h if span_h is not None else settings_store.ribbon_span_h(session)
     start, end = ribbon.window(now, span)
+    if look_back_h is not None:
+        start = min(start, now - timedelta(hours=look_back_h))
     intervals = busy_service.busy_intervals(session, start, end, tz)
 
     series: list[ribbon.RibbonSeries] = []
@@ -885,7 +895,7 @@ def build_ribbon(
         one, made = jar_series(
             session, jar, now=now, start=start, end=end, busy=intervals
         )
-        series.append(one)
+        series.append(extend(jar, one, start) if extend is not None else one)
         plans[jar.id] = made
 
     drawn = ribbon.ribbon(

@@ -6,6 +6,9 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import select
+
+from app.models import Feeding
 
 from app.services import box, plan, rise_compare
 from app.services.box import RisePoint
@@ -105,44 +108,81 @@ class TestTheLine:
         assert rise_compare._calm([14, 14, 14, 90], ended=True) == [14, 14, 14, 14]
 
 
-class TestOnTheJarsPage:
+class TestOnTheOneGraph:
+    """The camera's rise is on the feeding ribbon itself: one card, one time
+    axis, the prediction and what happened read against each other."""
+
     def a_rise(self, client, session, clock, jar):  # noqa: F811
         TestTheRiseCurve().a_day(client, session, clock, jar, [0.3, 0.36, 0.45, 0.6, 0.6, 0.6, 0.5, 0.4, 0.33, 0.33, 0.33])
 
-    def test_a_jar_the_box_reads_gets_a_row_with_both_lines(self, client, session, clock, jar):  # noqa: F811
-        self.a_rise(client, session, clock, jar)
-        drawn = rise_compare.compare(session, [jar], now=clock.now, tz=UTC)
-        [row] = drawn.rows
-        [one] = row.feeds
-        assert one.projected and one.runs and one.peak is not None
-        assert one.feed.peak.rise_pct == pytest.approx(100, abs=15)
-        assert row.usual is None and row.words.startswith("projected ") and "peaked" in row.words
-        assert [label for _, label in row.scale] == ["0%", "50%", "100%", "150%"]
-        assert len(drawn.sizes) == len(rise_compare.SIZES)
-        page = client.get("/").text
-        assert "Projected and real" in page and 'class="rc-projected"' in page and 'class="rc-real"' in page
-        assert 'class="rc-real-peak"' in page and 'id="home-compare"' in page
-        assert "height not predicted yet" in page and "changes no prediction" in page
+    def drawn(self, session, clock, jar):  # noqa: F811
+        return rise_compare.ribbon(session, [jar], now=clock.now, tz=UTC)[0]
 
-    def test_the_words_never_run_past_the_row(self, client, session, clock, jar):  # noqa: F811
+    def test_the_ribbon_carries_the_cameras_line_its_peak_and_the_words(self, client, session, clock, jar):  # noqa: F811
         self.a_rise(client, session, clock, jar)
-        for drawn in rise_compare.compare(session, [jar], now=clock.now, tz=UTC).sizes:
-            for row in drawn.rows:
-                assert len(row.words) * rise_compare.WORD_W <= drawn.plot.w or " · " not in row.words
+        drawn = self.drawn(session, clock, jar)
+        [row] = drawn.rows
+        assert row.seen and len(row.seen_peaks) == 1 and drawn.has_seen
+        assert "peaked" in row.said and row.seen_peaks[0].mark.title.startswith(f"{jar.name}: projected ")
+        assert drawn.back_h == pytest.approx(rise_compare.BACK_H)
+        page = client.get("/").text
+        assert page.count("ribbon-card") == 1 and "Projected and real" not in page   # one card
+        assert 'class="ribbon-seen-line"' in page and 'class="ribbon-seen-peak"' in page
+        assert 'class="ribbon-said"' in page and "seen by the box" in page and "changes no prediction" in page
+        assert "last 24 hours, next " in page
+        assert 'class="ribbon-seen-line"' in client.get(f"/jars/{jar.id}").text
+
+    def test_a_jar_just_fed_shows_the_whole_rise_before(self, client, session, clock, jar):  # noqa: F811
+        from app.services import jars as jar_service
+
+        self.a_rise(client, session, clock, jar)     # fed about ten hours ago
+        clock.tick(hours=30)
+        jar_service.log_feeding(session, jar, fed_at=clock.now, starter_g=30.0, flour_g=100.0, water_g=100.0)
+        session.commit()
+        clock.tick(minutes=20)
+        drawn = self.drawn(session, clock, jar)
+        first = session.scalars(select(Feeding.fed_at).order_by(Feeding.fed_at)).first()
+        assert drawn.start < first and 40 < drawn.back_h < rise_compare.BACK_MOST_H
+        assert len(drawn.rows[0].seen_peaks) == 1     # that rise's peak is in view
+        clock.tick(hours=40)                          # too long ago: back to a day
+        assert self.drawn(session, clock, jar).back_h == pytest.approx(rise_compare.BACK_H)
+
+    def test_the_peak_sits_on_the_predictions_own_scale(self, client, session, clock, jar):  # noqa: F811
+        """Under three peaks seen, 100% is the top of the curve."""
+        self.a_rise(client, session, clock, jar)
+        [row] = self.drawn(session, clock, jar).rows
+        peak = row.seen_peaks[0]
+        assert (row.bottom - peak.y) / (row.bottom - row.top) == pytest.approx(peak.mark.rise_pct / 100, abs=0.01)
+
+    def test_what_is_ahead_is_as_far_as_it_was(self, client, session, clock, jar):  # noqa: F811
+        plain = plan.build_ribbon(session, [jar], now=clock.now, tz=UTC)[0]
+        self.a_rise(client, session, clock, jar)
+        assert self.drawn(session, clock, jar).ahead_h == pytest.approx(plain.ahead_h)
+
+    def test_the_words_beside_the_name_are_the_longest_that_fit(self, client, session, clock, jar):  # noqa: F811
+        self.a_rise(client, session, clock, jar)
+        sizes = self.drawn(session, clock, jar).sizes
+        said = [one.rows[0].said for one in sizes]
+        assert all(said) and len(said[-1]) >= len(said[0])
+        for one in sizes[1:]:
+            from app.services import ribbon as ribbon_service
+            row = one.rows[0]
+            assert len(row.said) * ribbon_service.SAID_CHAR_W <= one.plot.w - len(jar.name) * ribbon_service.NAME_CHAR_W - 10
         long = [feed(T0 + timedelta(hours=13)), feed()]
-        assert rise_compare._row_words(long, None, T0, NY, room=1000).count(" · ") == 2
-        assert rise_compare._row_words(long, None, T0, NY, room=400).count(" · ") == 1
-        assert rise_compare._row_words(long, None, T0, NY, room=100).count(" · ") == 0
+        options = rise_compare.said(long, None, T0, NY)
+        assert options[0].count(" · ") == 2 and options[-1] == "not seen by the box"
+        assert rise_compare.said([feed(T0 + timedelta(hours=13))], 60.0, T0, NY)[-1] == "peaked 5 h later"
 
     def test_a_gap_in_the_photographs_is_left_as_a_gap(self, client, session, clock, jar):  # noqa: F811
         self.a_rise(client, session, clock, jar)
-        [row] = rise_compare.compare(session, [jar], now=clock.now, tz=UTC).rows
-        # Three settling photographs five minutes apart, then one an hour.
-        assert len(row.feeds[0].runs) == 1 and row.feeds[0].runs[0].count(" ") == 2
+        [row] = self.drawn(session, clock, jar).rows
+        # Three settling photographs five minutes apart, then one an hour:
+        # only the three are joined up.
+        assert len(row.seen) == 1 and row.seen[0].count(" ") == 2
 
     def test_the_real_line_starts_once_the_jar_has_settled(self, client, session, clock, jar):  # noqa: F811
-        from tests.test_box import Drawn, mark, post_frame
         from app.services import jars as jar_service
+        from tests.test_box import Drawn, mark, post_frame
 
         _, made = post_frame(client, [Drawn(0.3)])
         mark(client, jar, made.rois[0])
@@ -153,29 +193,30 @@ class TestOnTheJarsPage:
         post_frame(client, [Drawn(0.1)], seed=1)
         clock.tick(minutes=5)
         post_frame(client, [Drawn(0.32)], seed=2)
-        [row] = rise_compare.compare(session, [jar], now=clock.now, tz=UTC).rows
-        assert row.feeds[-1].runs == () and row.words.startswith("projected ") and ", settling" in row.words
-        assert "settling" in client.get("/").text
+        [row] = self.drawn(session, clock, jar).rows
+        assert row.seen == () and "settling" in row.said and "%" not in row.said
 
-    def test_no_box_no_graph(self, client, session, clock, jar):  # noqa: F811
-        assert rise_compare.compare(session, [jar], now=clock.now, tz=UTC) is None
-        assert "Projected and real" not in client.get("/").text
+    def test_no_box_and_the_ribbon_is_as_it_was(self, client, session, clock, jar):  # noqa: F811
+        from app.services import jars as jar_service
+
+        jar_service.log_feeding(session, jar, fed_at=clock.now, starter_g=30.0, flour_g=100.0, water_g=100.0)
+        session.commit()
+        drawn = self.drawn(session, clock, jar)
+        plain = plan.build_ribbon(session, [jar], now=clock.now, tz=UTC)[0]
+        assert drawn == plain and not drawn.has_seen
+        page = client.get("/").text
+        assert "seen by the box" not in page and "next 48 hours" in page
 
     def test_it_changes_no_prediction(self, client, session, clock, jar):  # noqa: F811
-        """Comparison only: the plan is the same with the camera's peaks and without."""
-        from app.models import RiseReading
-
+        """Comparison only: the plan and every predicted curve are the same
+        with the camera's rise on the ribbon and without it."""
         self.a_rise(client, session, clock, jar)
-        until = clock.now + timedelta(hours=48)
-        before = plan.jar_plan(session, jar, now=clock.now, until=until)
-        cycles = [(c.fed_at, c.peak_h) for c in plan.recent_cycles(session, jar, since=T0, until=clock.now)]
-        rise_compare.compare(session, [jar], now=clock.now, tz=UTC)
-        rise_compare.accuracy(session, [jar], clock.now)
-        session.query(RiseReading).delete()
-        session.commit()
-        after = plan.jar_plan(session, jar, now=clock.now, until=until)
-        assert [f.at for f in after.planned] == [f.at for f in before.planned] and after.factor == before.factor
-        assert [(c.fed_at, c.peak_h) for c in plan.recent_cycles(session, jar, since=T0, until=clock.now)] == cycles
+        with_seen, plans = rise_compare.ribbon(session, [jar], now=clock.now, tz=UTC)
+        plain, plain_plans = plan.build_ribbon(session, [jar], now=clock.now, tz=UTC, look_back_h=rise_compare.BACK_H)
+        assert plans[jar.id] == plain_plans[jar.id]
+        [row], [bare] = with_seen.rows, plain.rows
+        assert row.curves == bare.curves and row.projections == bare.projections and row.planned == bare.planned
+        assert row.seen and not bare.seen
 
     def test_how_far_off_is_counted_over_the_feeds_seen_to_peak(self, client, session, clock, jar):  # noqa: F811
         self.a_rise(client, session, clock, jar)
