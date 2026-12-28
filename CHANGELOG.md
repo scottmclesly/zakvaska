@@ -7,6 +7,24 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.37.0] - 2026-12-28
+
+### Added
+- **Projected and real, on one graph**, on the Jars page under "The next
+  while". A row a jar over the last 48 hours, on one time axis with the now
+  line and a scale in percent. Dashed and neutral is the rise the plan
+  projected, with an open circle at its peak; solid in the jar's colour is
+  what the box's camera saw, from when the fed jar had settled, with a dot at
+  its peak. Beside the name it says the difference: "projected 08:14, peaked
+  13:39, 5 h 25 min later", or "still rising, 118% now".
+  - The projection is drawn to the jar's usual peak: the middle one of the
+    feeds the box has seen peak. Before three of those the height is not
+    predicted, the row says so, and it is drawn to 100%.
+  - A peak is called only once the level has clearly turned down. A stretch
+    with no photos is left as a gap.
+  - For comparison only: what the camera saw changes no prediction, plan or
+    alert.
+
 ## [1.36.0] - 2026-12-28
 
 ### Fixed

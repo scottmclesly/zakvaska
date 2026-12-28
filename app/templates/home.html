@@ -120,6 +120,13 @@
     </div>
     {% endif %}
 
+    {#- What the plan projected against what the box's camera saw. -#}
+    {% if compare %}
+    <div id="home-compare" {{ live("/", "#home-compare") }}>
+      {% include "partials/rise_compare.html" %}
+    </div>
+    {% endif %}
+
     {#- Setting jars head to head is something you ask for, about jars you
         pick: "Add to comparison" on a jar's page, and /compare draws it. -#}
     <div class="dash-pair">

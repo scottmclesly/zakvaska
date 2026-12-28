@@ -1,0 +1,80 @@
+{# Projected against real, a row a jar (services/rise_compare.py). Expects
+   `compare`. Dashed and neutral is what the timing model projected, an open
+   circle at its peak; solid in the jar's colour is what the box's camera
+   saw, a filled dot at its peak. Comparison only: it changes no prediction.
+   Drawn at every width in `sizes`; the stylesheet shows the nearest. #}
+<figure class="ribbon-card card rc-card" data-chart="compare">
+  <figcaption class="chart-head">
+    <h2 class="section-title">Projected and real</h2>
+    <span class="muted small">last {{ ((compare.now - compare.start).total_seconds() / 3600) | round | int }} hours</span>
+  </figcaption>
+  <div class="chart-fit">
+  {%- for c in (compare.sizes or (compare,)) %}
+  {%- set plot = c.plot %}
+  {%- set flag_w = 46 %}
+  {%- set flag_x = [[c.now_x - flag_w / 2, plot.x] | max, plot.right - flag_w] | min %}
+  <svg class="ribbon rc fit fit-{{ c.width | int }}" viewBox="{{ c.viewbox }}" role="img"
+       aria-label="Projected and real rise for {% for row in c.rows %}{{ row.jar.name }}: {{ row.words }}{% if not loop.last %}; {% endif %}{% endfor %}.">
+    <g class="ribbon-ticks">
+      {%- for tick in c.ticks %}
+      <line class="ribbon-tick {% if tick.is_day_start %}is-day{% endif %}"
+            x1="{{ tick.x | round(2) }}" y1="{{ plot.y }}" x2="{{ tick.x | round(2) }}" y2="{{ c.axis_y + 4 }}"/>
+      {%- if tick.is_day_start and tick.x < plot.right - 80 %}
+      <text class="ribbon-daylabel" x="{{ (tick.x + 4) | round(2) }}" y="{{ plot.y - 6 }}">{{ tick.day_label }}</text>
+      {%- endif %}
+      {%- if tick.x > plot.x + 18 and tick.x < plot.right - 18 and (tick.x < flag_x - 17 or tick.x > flag_x + flag_w + 17) %}
+      <text class="ribbon-xlabel" x="{{ tick.x | round(2) }}" y="{{ c.axis_y + 17 }}" text-anchor="middle">{{ tick.label }}</text>
+      {%- endif %}
+      {%- endfor %}
+    </g>
+    {%- for row in c.rows %}
+    <g class="rc-row"{% if row.jar.cap_color %} style="--cap: {{ row.jar.cap_color }}"{% endif %}>
+      {%- for y, label in row.scale %}
+      <line class="rc-grid{% if loop.first %} is-zero{% endif %}" x1="{{ plot.x }}" x2="{{ plot.right }}" y1="{{ y | round(1) }}" y2="{{ y | round(1) }}"/>
+      <text class="rc-scale" x="{{ plot.x - 5 }}" y="{{ (y + 3.5) | round(1) }}" text-anchor="end">{{ label }}</text>
+      {%- endfor %}
+      {%- for d in row.feeds %}
+      {%- if d.in_window %}
+      <line class="rc-fed" x1="{{ d.x | round(1) }}" x2="{{ d.x | round(1) }}" y1="{{ row.bottom - 5 }}" y2="{{ row.bottom + 5 }}"><title>Fed {{ d.feed.fed_at | local_dt }}</title></line>
+      {%- endif %}
+      {%- if d.projected %}<polyline class="rc-projected" points="{{ d.projected }}"/>{% endif %}
+      {%- for run in d.runs %}<polyline class="rc-real" points="{{ run }}"/>{% endfor %}
+      {%- if d.projected_peak %}
+      <circle class="rc-projected-peak" cx="{{ d.projected_peak[0] | round(1) }}" cy="{{ d.projected_peak[1] | round(1) }}" r="4"><title>Projected to peak {{ d.feed.projected_at | local_dt }}</title></circle>
+      {%- endif %}
+      {%- if d.peak %}
+      <circle class="rc-real-peak" cx="{{ d.peak[0] | round(1) }}" cy="{{ d.peak[1] | round(1) }}" r="4"><title>{{ row.jar.name }}: {{ d.words }} ({{ d.feed.peak.rise_pct | round | int }}%)</title></circle>
+      {%- endif %}
+      {%- endfor %}
+    </g>
+    {%- endfor %}
+    <g class="ribbon-now">
+      <line x1="{{ c.now_x | round(2) }}" y1="{{ plot.y - 3 }}" x2="{{ c.now_x | round(2) }}" y2="{{ c.axis_y + 5 }}"/>
+      <circle cx="{{ c.now_x | round(2) }}" cy="{{ plot.y - 3 }}" r="3.5"/>
+      <rect class="ribbon-now-flag" x="{{ flag_x | round(2) }}" y="{{ c.axis_y + 5 }}" width="{{ flag_w }}" height="16" rx="8"/>
+      <text class="ribbon-now-label" x="{{ (flag_x + flag_w / 2) | round(2) }}" y="{{ c.axis_y + 16.5 }}" text-anchor="middle">{{ c.now | local_time }}</text>
+      <title>Now, {{ c.now | local_dt }}</title>
+    </g>
+    {#- Names and words last, over the now line on a halo of the card. -#}
+    {%- for row in c.rows %}
+    <g class="ribbon-label rc-label"{% if row.jar.cap_color %} style="--cap: {{ row.jar.cap_color }}"{% endif %}>
+      <a href="/jars/{{ row.jar.id }}">
+        <circle class="rc-dot" cx="{{ plot.x + 5 }}" cy="{{ row.label_y - 4.5 }}" r="4.5"/>
+        <text class="ribbon-name" x="{{ plot.x + 15 }}" y="{{ row.label_y }}">{{ row.jar.name }}</text>
+      </a>
+      <text class="rc-words" x="{{ plot.x }}" y="{{ row.words_y }}">{{ row.words }}</text>
+    </g>
+    {%- endfor %}
+  </svg>
+  {%- endfor %}
+  </div>
+  <ul class="ribbon-key plain">
+    <li><span class="rc-swatch is-projected"></span>projected</li>
+    <li><span class="rc-swatch is-real"></span>seen by the box</li>
+  </ul>
+  <p class="chart-caption muted small">
+    {%- if compare.unpredicted %}Dashed is when the plan expected each rise; its height is the jar's usual peak, known after three peaks the box has seen (until then it is drawn to 100%).
+    {%- else %}Dashed is when the plan expected each rise, drawn to the jar's usual peak.{% endif %}
+    The box's line starts once a fed jar has settled. For comparison only: it changes no prediction.
+  </p>
+</figure>

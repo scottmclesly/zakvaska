@@ -777,17 +777,28 @@ def _rises(session: Session, jar: Jar, since: datetime) -> list[RiseSince]:
     return [_one_rise(part) for part in _levels(session, jar, since)]
 
 
-def _levels(session: Session, jar: Jar, since: datetime) -> list[list[Level]]:
-    """The levels after each of those feeds, the baker's marks in them."""
-    from app.models import RiseLabel
+def feed_rises(session: Session, jar: Jar, since: datetime) -> list[tuple[datetime, RiseSince]]:
+    """The same, each beside the time of the feed it followed."""
+    return list(zip(_fed(session, jar, since), _rises(session, jar, since), strict=True))
 
+
+def _fed(session: Session, jar: Jar, since: datetime) -> list[datetime]:
+    """The feeds with anything after `since` in them: the last one before
+    it, and every one after."""
     fed = [
         at for at in session.scalars(
             select(Feeding.fed_at).where(Feeding.jar_id == jar.id).order_by(Feeding.fed_at)
         )
     ]
     before = [at for at in fed if at <= since]
-    fed = before[-1:] + fed[len(before):]
+    return before[-1:] + fed[len(before):]
+
+
+def _levels(session: Session, jar: Jar, since: datetime) -> list[list[Level]]:
+    """The levels after each of those feeds, the baker's marks in them."""
+    from app.models import RiseLabel
+
+    fed = _fed(session, jar, since)
     if not fed:
         return []
     readings = session.scalars(
