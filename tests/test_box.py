@@ -613,9 +613,11 @@ class TestTheIceBath:
 class TestARiseReadAsAWhole:
     """box._one_rise: what the first week of real photographs did to it."""
 
-    def rise(self, *levels, confidence=0.9):
+    def rise(self, *levels, confidence=0.9, every=20):
+        """A photograph every `every` minutes: a real one is every five, and
+        a starter takes hours over what these do in a few readings."""
         return box._one_rise([
-            RiseReading(jar_id=1, level=v, confidence=confidence, taken_at=T0 + timedelta(minutes=5 * i))
+            RiseReading(jar_id=1, level=v, confidence=confidence, taken_at=T0 + timedelta(minutes=every * i))
             for i, v in enumerate(levels)
         ])
 
@@ -623,7 +625,7 @@ class TestARiseReadAsAWhole:
         """Old Rye, 23 Dec 2026: the smear read 0.51, the starter was at 0.37."""
         rise = self.rise(*[0.51] * 12, *[0.47] * 6, *[0.42] * 6, *[0.37] * 6, *[0.38] * 6)
         assert min(p.rise_pct for p in rise.points) == 0 and rise.low_since is None
-        assert rise.points[0].at >= T0 + timedelta(minutes=5 * 11)   # not known under the smear
+        assert rise.points[0].at >= T0 + timedelta(minutes=20 * 11)   # not known under the smear
         assert rise.points[0].rise_pct == pytest.approx(27, abs=12)
 
     def test_a_starter_that_falls_back_ends_at_nothing_and_not_under_it(self):
@@ -646,20 +648,214 @@ class TestARiseReadAsAWhole:
         assert rise.low_since is None and rise.points[-1].rise_pct == pytest.approx(74, abs=2)
 
     def test_a_first_photograph_misread_low_is_not_what_it_rose_from(self):
-        rise = self.rise(0.05, *[0.3] * 6, *[0.45] * 6)
+        rise = self.rise(0.05, *[0.3] * 14, *[0.45] * 6, every=5)
         assert rise.points[-1].rise_pct == pytest.approx(50, abs=1)
 
     def test_the_jars_empty_place_after_a_feed_is_not_what_it_rose_from(self):
         """Old Rye, 25 Dec 2026: 0.825 was the gap where the jar goes."""
         for away in (1, 2, 5):
-            rise = self.rise(*[0.825] * away, *[0.31] * 12, *[0.465] * 6)
+            rise = self.rise(*[0.825] * away, *[0.31] * 14, *[0.465] * 6, every=5)
             assert rise.low_since is None and rise.floor == pytest.approx(0.31)
             assert rise.points[-1].rise_pct == pytest.approx(50, abs=1)
         # Starter taken out later on is still seen.
-        assert self.rise(0.825, *[0.31] * 14, *[0.1] * 4).low_since is not None
+        assert self.rise(0.825, *[0.31] * 14, *[0.1] * 4, every=5).low_since is not None
 
     def test_nothing_sure_is_nothing(self):
         assert self.rise(0.3, 0.4, confidence=0.1).points == []
+
+
+class TestTheFedLevelSettles:
+    """Right after a feed the jars are still in hand. What is read then is
+    not what the starter rose from, whether it reads low or high, and until
+    the fed level is known there is no rise at all."""
+
+    def rise(self, *levels, every=5):
+        return TestARiseReadAsAWhole().rise(*levels, every=every)
+
+    def shown(self, *levels):
+        """The rise as each photograph came in: None while it is settling."""
+        found = []
+        for upto in range(1, len(levels) + 1):
+            rise = self.rise(*levels[:upto])
+            found.append(None if rise.settling else round(rise.points[-1].rise_pct))
+        return found
+
+    def test_one_low_reading_and_then_the_starter_is_not_213_percent(self):
+        """0.1 then 0.313 is exactly 213% when 0.1 is taken as the fed level."""
+        rise = self.rise(0.1, 0.313)
+        assert rise.settling and rise.points == [] and rise.floor is None
+
+    def test_nor_when_the_next_readings_do_not_agree(self):
+        """The old guard wanted the two after the low one within 0.02."""
+        assert self.shown(0.1, 0.313, 0.36, 0.33, 0.33, 0.33) == [None, None, None, None, 0, 0]
+
+    def test_nor_when_two_or_three_photographs_in_a_row_are_low(self):
+        for low in (2, 3, 6):
+            shown = self.shown(*[0.1] * low, *[0.313] * 4, 0.32)
+            assert max(v for v in shown if v is not None) <= 3, shown
+            assert self.rise(*[0.1] * low, *[0.313] * 4).floor == pytest.approx(0.313)
+
+    def test_a_level_read_too_high_is_not_it_either(self):
+        assert self.shown(0.82, 0.31, 0.31, 0.31, 0.32) == [None, None, None, 0, 3]
+        assert self.shown(0.82, 0.82, 0.82, 0.31, 0.31, 0.31)[3:] == [None, None, 0]
+
+    def test_it_settles_on_three_photographs_that_agree(self):
+        assert self.shown(0.30, 0.31, 0.30, 0.30, 0.33) == [None, None, 0, 0, 10]
+        assert not self.rise(0.30, 0.31, 0.30).settling
+
+    def test_one_misread_while_it_stands_does_not_start_it_again(self):
+        rise = self.rise(*[0.3] * 4, 0.7, *[0.3] * 4, *[0.45] * 6, every=10)
+        assert rise.floor == pytest.approx(0.3) and rise.points[-1].rise_pct == pytest.approx(50, abs=1)
+
+    def test_a_jump_after_the_first_hour_is_the_starters_own_business(self):
+        rise = self.rise(*[0.3] * 3, 0.45, 0.6, every=40)
+        assert rise.points[-1].rise_pct == pytest.approx(100, abs=1)
+
+    def test_a_restless_reader_is_not_settling_for_ever(self):
+        rise = self.rise(*[0.30, 0.34, 0.30, 0.34] * 4, every=5)
+        assert not rise.settling and rise.floor == pytest.approx(0.30, abs=0.02)
+
+    # 28 Dec 2026, 05:00 to 05:30 UTC, as the notebook has it. Old Rye was fed
+    # at 05:00:05 and photographed at 05:00:42 with its jar on the scale; the
+    # next three photographs were left out as moved; at 05:21 the baker marked
+    # all three levels on the 05:20 photograph. The page said 213%, 0%, 0%.
+    TONIGHT = {
+        "Old Rye": ([(5451, "05:00:42", 0.1083), (5455, "05:20:43", 0.5292), (5456, "05:25:42", 0.5333),
+                     (5457, "05:30:42", 0.5333)], 0.3386),
+        "Rye DIY": ([(5455, "05:20:43", 0.5), (5456, "05:25:42", 0.4833), (5457, "05:30:42", 0.4875)], 0.4025),
+        "Wheat DIY": ([(5455, "05:20:43", 0.325), (5456, "05:25:42", 0.3208), (5457, "05:30:42", 0.3125)], 0.2681),
+    }
+
+    def tonight(self, name, upto, marked):
+        rows, mark_ = self.TONIGHT[name]
+        readings = [
+            RiseReading(jar_id=1, frame_id=frame, level=level, confidence=1.0,
+                        taken_at=datetime.fromisoformat(f"2026-12-28T{at}"))
+            for frame, at, level in rows[:upto]
+        ]
+        return box._one_rise(box._corrected(readings, {5455: mark_} if marked else {}))
+
+    @pytest.mark.parametrize("name", ["Old Rye", "Rye DIY", "Wheat DIY"])
+    def test_tonights_readings_as_the_reader_had_them(self, name):
+        rows, _ = self.TONIGHT[name]
+        for upto in range(1, len(rows) + 1):
+            rise = self.tonight(name, upto, marked=False)
+            assert rise.settling or max(p.rise_pct for p in rise.points) < 5, (name, upto)
+        assert self.tonight(name, 2, marked=False).settling
+
+    @pytest.mark.parametrize("name", ["Old Rye", "Rye DIY", "Wheat DIY"])
+    def test_tonights_readings_with_the_bakers_marks(self, name):
+        """A marked level is the fed level at once, and the jar's empty place
+        before it is not: 0.3386 over 0.1083 was the 213%."""
+        rows, mark_ = self.TONIGHT[name]
+        first = next(i for i, row in enumerate(rows) if row[0] == 5455) + 1
+        for upto in range(first, len(rows) + 1):
+            rise = self.tonight(name, upto, marked=True)
+            assert not rise.settling and rise.floor == pytest.approx(mark_, abs=0.03)
+            assert max(p.rise_pct for p in rise.points) < 5, (name, upto)
+        if name == "Old Rye":
+            assert self.tonight(name, 1, marked=True).settling
+
+    def test_the_page_says_settling_and_draws_no_fed_line_until_it_is(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.3)])
+        mark(client, jar, made.rois[0])
+        clock.tick(minutes=1)
+        jar_service.log_feeding(session, jar, fed_at=clock.now, starter_g=30.0, flour_g=100.0, water_g=100.0)
+        session.commit()
+        clock.tick(minutes=1)
+        post_frame(client, [Drawn(0.1)], seed=1)        # the jar is not back yet
+        clock.tick(minutes=5)
+        post_frame(client, [Drawn(0.32)], seed=2)
+        assert box.settling(session, jar, clock.now) and box.rise_now(session, jar, clock.now) is None
+        page = client.get("/box").text
+        assert ">settling</strong>" in page and "bx-mark-fed" not in page and "%</strong>" not in page
+        assert ">settling</text>" in page and page.count('role="slider"') == 1
+        assert "settling</dd>" in client.get("/").text
+        for seed in (3, 4):
+            clock.tick(minutes=5)
+            post_frame(client, [Drawn(0.32)], seed=seed)
+        assert not box.settling(session, jar, clock.now)
+        assert box.rise_now(session, jar, clock.now).rise_pct < 4
+        page = client.get("/box").text
+        assert ">settling<" not in page and "bx-mark-fed" in page and ">fed</text>" in page
+        assert "bx-mark-foot" not in page                # the jar's foot read as a 0% line
+
+    def test_the_bakers_mark_settles_it_at_once(self, client, session, clock, jar):
+        _, made = post_frame(client, [Drawn(0.3)])
+        mark(client, jar, made.rois[0])
+        clock.tick(minutes=1)
+        jar_service.log_feeding(session, jar, fed_at=clock.now, starter_g=30.0, flour_g=100.0, water_g=100.0)
+        session.commit()
+        clock.tick(minutes=1)
+        post_frame(client, [Drawn(0.1)], seed=1)
+        clock.tick(minutes=5)
+        post_frame(client, [Drawn(0.45)], seed=2)        # a smear over starter at 0.32
+        frame = box.latest_frame(session)
+        client.post("/box/level", data={"frame_id": frame.id, "jar_id": jar.id, "level": "0.32"})
+        session.expire_all()
+        assert not box.settling(session, jar, clock.now)
+        assert box.rise_now(session, jar, clock.now).rise_pct == 0
+        [mark_] = box.level_marks(session, frame, [jar], clock.now)
+        assert mark_.fed == pytest.approx(0.32) and not mark_.settling
+
+
+class TestJarsAreExpectedToMoveAfterAFeed:
+    """A feed is the signal that the jars are in hand. A photograph that does
+    not match then is what a feed looks like, and nothing is asked (28 Dec
+    2026: three photographs "moved" between the feeds, and "The view has
+    moved. Line up the jars" over a box whose jars were on the counter)."""
+
+    def fed_and_moved(self, client, session, clock, jar, after=5):
+        _, made = post_frame(client, [Drawn(0.3)])
+        mark(client, jar, made.rois[0])
+        clock.tick(minutes=1)
+        jar_service.log_feeding(session, jar, fed_at=clock.now, starter_g=30.0, flour_g=100.0, water_g=100.0)
+        session.commit()
+        clock.tick(minutes=after)
+        post_frame(client, [Drawn(0.3)], seed=1)
+        frame = box.latest_frame(session)
+        frame.unusual, frame.unusual_by = "moved", "auto"
+        session.query(RiseReading).filter(RiseReading.frame_id == frame.id).delete()
+        session.commit()
+        return frame
+
+    def test_a_view_that_moved_just_after_a_feed_asks_nothing(self, client, session, clock, jar):
+        frame = self.fed_and_moved(client, session, clock, jar)
+        assert box.handled(session, clock.now) and box.expected(session, frame, clock.now)
+        page = client.get("/box").text
+        assert "bx-concern" not in page and "The view has moved" not in page
+        assert ">settling</strong>" in page          # fed, not read since: no dashes, no rise
+        setup = client.get("/box/setup").text
+        assert "just fed, so that is expected" in setup
+        assert "draw them again" not in setup and "The box is like this now" not in setup
+
+    def test_half_an_hour_on_it_is_a_question_again(self, client, session, clock, jar):
+        frame = self.fed_and_moved(client, session, clock, jar, after=31)
+        assert not box.handled(session, clock.now) and not box.expected(session, frame, clock.now)
+        assert "The view has moved" in client.get("/box").text
+        assert "draw them again" in client.get("/box/setup").text
+        assert not box.settling(session, jar, clock.now)
+
+    def test_what_the_baker_left_out_and_the_light_off_are_not_the_feed(self, client, session, clock, jar):
+        frame = self.fed_and_moved(client, session, clock, jar)
+        frame.unusual_by = "baker"
+        assert not box.expected(session, frame, clock.now)
+        frame.unusual, frame.unusual_by = "dark", "auto"
+        assert not box.expected(session, frame, clock.now)
+
+    def test_a_feed_under_way_at_the_station_counts_before_it_is_saved(self, client, session, clock, jar, monkeypatch):
+        _, made = post_frame(client, [Drawn(0.3)])
+        mark(client, jar, made.rois[0])
+        assert not box.handled(session, clock.now)
+        from app.services import station
+        monkeypatch.setattr(station, "current", lambda: object())
+        assert box.handled(session, clock.now)
+
+    def test_a_jar_the_box_does_not_know_is_not_the_boxs_business(self, client, session, clock, jar):
+        post_frame(client, [Drawn(0.3)])
+        jar_service.log_feeding(session, jar, fed_at=clock.now, starter_g=30.0, flour_g=100.0, water_g=100.0)
+        session.commit()
+        assert not box.handled(session, clock.now) and not box.settling(session, jar, clock.now)
 
 
 class TestALevelPutRight:
@@ -728,21 +924,22 @@ class TestTheRiseCurve:
         assert len(points) == 3 and 85 <= points[-1].rise_pct <= 115
 
     def a_day(self, client, session, clock, jar, levels: list[float]) -> None:
-        """Mark the jar, feed it, then a frame every five minutes at `levels`."""
+        """Mark the jar, feed it, three frames five minutes apart at the first
+        level while it settles, then a frame an hour at the rest."""
         _, made = post_frame(client, [Drawn(levels[0])])
         mark(client, jar, made.rois[0])
         clock.tick(minutes=1)
         jar_service.log_feeding(session, jar, fed_at=clock.now, starter_g=30.0, flour_g=100.0, water_g=100.0)
         session.commit()
-        for i, level in enumerate(levels):
-            clock.tick(minutes=5)
+        for i, level in enumerate([levels[0]] * 2 + levels):
+            clock.tick(minutes=5 if i < 3 else 60)
             post_frame(client, [Drawn(level)], seed=i + 1)
             client.post("/api/sensors/box", json=reading(air_c=25.0 + i * 0.1))
 
     def test_rise_is_measured_from_the_first_frame_after_the_feed(self, client, session, clock, jar):
         self.a_day(client, session, clock, jar, [0.3, 0.3, 0.36, 0.45, 0.6])
         points = box.rise_series(session, jar, T0 - timedelta(hours=1))
-        assert len(points) == 5
+        assert len(points) == 7
         assert abs(points[0].rise_pct) < 4                       # just fed: nothing risen
         assert 85 <= points[-1].rise_pct <= 115                  # doubled
         assert [p.rise_pct for p in points] == sorted(p.rise_pct for p in points)
@@ -752,9 +949,10 @@ class TestTheRiseCurve:
         clock.tick(minutes=1)
         jar_service.log_feeding(session, jar, fed_at=clock.now, starter_g=30.0, flour_g=100.0, water_g=100.0)
         session.commit()
-        clock.tick(minutes=5)
-        post_frame(client, [Drawn(0.28)])
-        clock.tick(minutes=5)
+        for _ in range(3):
+            clock.tick(minutes=5)
+            post_frame(client, [Drawn(0.28)])
+        clock.tick(hours=1)
         post_frame(client, [Drawn(0.35)])
         points = box.rise_series(session, jar, T0 - timedelta(hours=1))
         assert abs(points[-2].rise_pct) < 4 and 15 <= points[-1].rise_pct <= 35

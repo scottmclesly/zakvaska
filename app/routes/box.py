@@ -184,6 +184,8 @@ def setup_page(request: Request, ctx: Ctx, error: str = ""):
                 r.jar_id: (r.x, r.y, r.w, r.h) for r in rois.values()
             },
             "reasons": box_track.REASONS,
+            # Left out because the jars were just fed: said, and nothing asked.
+            "expected": box.expected(ctx.session, frame, ctx.now),
             "misplaced": _misplaced(frame, jars),
             "followed": _followed(ctx, jars),
             "error": error,

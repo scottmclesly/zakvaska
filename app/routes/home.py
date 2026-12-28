@@ -71,6 +71,8 @@ def home(request: Request, ctx: Ctx) -> HTMLResponse:
             "box": box_service.glance(ctx.session, ctx.now),
             # Each jar's level as the box reads it now, for the shelf.
             "rises": {card.jar.id: box_service.rise_now(ctx.session, card.jar, ctx.now) for card in cards},
+            # Just fed, and the level they were fed at not known yet.
+            "settling": {card.jar.id for card in cards if box_service.settling(ctx.session, card.jar, ctx.now)},
             # Offered on the empty shelf only, and only until the first jar.
             "demo_offer": not cards and demo_service.can_load(ctx.session),
             "archived": [

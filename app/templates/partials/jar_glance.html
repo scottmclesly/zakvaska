@@ -24,6 +24,8 @@
       <dd>{{ "about " if live_rise.unsure }}{{ live_rise.rise_pct | round | int | string | replace("-", "−") }}%</dd></div>
     <div><dt>{{ icon("bubbles") }}Highest</dt>
       <dd>{{ live_rise.peak_pct | round | int | string | replace("-", "−") }}% <span class="muted">{{ live_rise.peak_at | since(now) }}</span></dd></div>
+    {%- elif settling is defined and jar.id in settling %}
+    <div><dt>{{ icon("rise") }}Rise now</dt><dd class="muted">settling</dd></div>
     {%- elif card.rise_pct is not none %}
     <div><dt>{{ icon("rise") }}Last measured</dt><dd>{{ card.rise_pct | percent }}</dd></div>
     {%- elif box is defined and box %}

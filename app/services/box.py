@@ -615,6 +615,14 @@ MOVED_OFF = 0.02
 #: feed. A level left behind for good within it was never the starter: it was
 #: the jar's empty place, or a hand.
 SETTLING = timedelta(hours=1)
+#: The level a jar was fed at is known once this many photographs running
+#: agree on it to within `STEADY` of the jar, or the baker has marked it.
+#: Until then the jar may be on the counter, half back in its place, or behind
+#: a hand, and whatever is read is not what it rose from (Old Rye, 28 Dec
+#: 2026: photographed 37 s after its feed with the jar on the scale, its
+#: empty place read 0.108, the starter was at 0.339, and it "rose" 213%).
+SETTLED_AFTER = 3
+STEADY = 0.03
 
 
 @dataclass(frozen=True)
@@ -627,6 +635,9 @@ class RiseSince:
     #: The level the rise is measured from, and the photograph it was read on.
     floor: float | None = None
     floor_frame: int | None = None
+    #: Fed, photographed, and the level it was fed at not yet known
+    #: (`_settled`): there is no rise to show, and no zero either.
+    settling: bool = False
 
 
 @dataclass(frozen=True)
@@ -638,6 +649,8 @@ class Level:
     level: float
     confidence: float
     frame_id: int | None
+    #: The baker put this one where it is.
+    marked: bool = False
 
 
 #: Starter moves slowly between two photographs. Levels further apart than
@@ -674,27 +687,56 @@ def _corrected(readings: list[RiseReading], marked: dict[int, float]) -> list[Le
                 off = before[1] + (after[1] - before[1]) * min(max(share, 0.0), 1.0)
             levels.append(Level(
                 r.taken_at, min(max(r.level + off, 0.0), 1.0),
-                1.0 if r.frame_id in marked else r.confidence, r.frame_id,
+                1.0 if r.frame_id in marked else r.confidence, r.frame_id, r.frame_id in marked,
             ))
     return sorted(levels, key=lambda one: one.taken_at)
+
+
+def _settled(readings: list[RiseReading] | list[Level]) -> int | None:
+    """Which reading the fed level starts at, or None while it is not known.
+
+    Two things are never the starter in the hour after a feed's first
+    photograph. A level left behind by a jump: starter does not move `JUMP`
+    of the jar between two photographs, so what stood before the jump was the
+    jar's empty place, a hand or a smear, whether it read low or high. One
+    photograph that jumps and comes straight back is a misread and ends
+    nothing. And a level nothing has agreed with yet."""
+    start, was = 0, readings[0].level
+    for i in range(1, len(readings)):
+        if readings[i].taken_at - readings[0].taken_at >= SETTLING:
+            break
+        level = readings[i].level
+        if abs(level - was) <= JUMP:
+            was = level
+        elif i + 1 == len(readings) or abs(readings[i + 1].level - level) <= STEADY:
+            start, was = i, level  # it stays there (or nothing says otherwise yet)
+    for i in range(start, len(readings)):
+        if getattr(readings[i], "marked", False):
+            return i
+        run = [r.level for r in readings[i: i + SETTLED_AFTER]]
+        if len(run) == SETTLED_AFTER and max(run) - min(run) <= STEADY:
+            return i
+    # Never steady in a whole hour is a restless reader, not a jar in hand.
+    return start if readings[-1].taken_at - readings[start].taken_at >= SETTLING else None
 
 
 def _one_rise(readings: list[RiseReading] | list[Level]) -> RiseSince:
     """The rise after one feed, from its readings in order.
 
-    What it rose from is the lowest the starter has stood, not the first
-    level read: right after a feed the wall above the starter is smeared,
-    and the smear reads as starter until the starter climbs past it or it
-    dries (Old Rye, 23 Dec 2026: "fed at" 0.51 of the jar, really 0.37, so
-    every later level came out negative). Nothing here is ever under zero."""
+    What it rose from is the lowest the starter has stood since its level
+    settled (`_settled`), not the first level read: right after a feed the
+    jar is still in hand, and once it is back the wall above the starter is
+    smeared, and the smear reads as starter until the starter climbs past it
+    or it dries (Old Rye, 23 Dec 2026: "fed at" 0.51 of the jar, really 0.37,
+    so every later level came out negative). Nothing here is ever under zero."""
     trusted = [i for i, r in enumerate(readings) if r.confidence >= MIN_CONFIDENCE]
     if not trusted:
         return RiseSince([])
     readings = readings[trusted[0]:]
-    if len(readings) > 2:
-        one, two, three = (r.level for r in readings[:3])
-        if one < two * TAKEN_OUT and abs(three - two) <= MOVED_OFF and readings[2].taken_at - readings[0].taken_at < RISE_FRESH:
-            readings = readings[1:]  # nothing climbs that far in minutes and then stands: a misread
+    begins = _settled(readings)
+    if begins is None:
+        return RiseSince([], settling=True)
+    readings = readings[begins:]
     last = len(readings) - 1
     levels = []
     for i in range(last + 1):  # the middle one of five: one misread is not a level
@@ -781,6 +823,8 @@ class LevelMark:
     #: The level its rise is measured from, and the photograph that shows it.
     fed: float | None
     fed_frame: int | None
+    #: Just fed, and that level not known yet: no line for it, and no rise.
+    settling: bool = False
 
     def at(self, level: float) -> float:
         return round(self.y + (1 - level) * self.h, 2)
@@ -806,6 +850,7 @@ def level_marks(session: Session, frame: BoxFrame, jars: list[Jar], now: datetim
         marks.append(LevelMark(
             jar, x * frame.width, y * frame.height, w * frame.width, h * frame.height, level, rise.floor,
             there.id if there is not None and jar.id in rise_dataset.frame_rois(there) else None,
+            rise.settling,
         ))
     return marks
 
@@ -828,6 +873,63 @@ def low_since(session: Session, jar: Jar, now: datetime) -> datetime | None:
         return None
     rises = _rises(session, jar, now)
     return rises[-1].low_since if rises else None
+
+
+#: Jars that were just fed are out of the box, on their way back, or back a
+#: little off, for this long after the last feed. A photograph that does not
+#: match in that time is what a feed looks like, not a question for the baker.
+HANDLED = timedelta(minutes=30)
+
+
+def handled(session: Session, now: datetime) -> bool:
+    """The jars are in hand: a feed is under way at the station, or a jar the
+    box knows was fed within `HANDLED`. The feed is the signal; nobody has to
+    be asked whether the view moved."""
+    from app.services import station  # the station knows nothing of the box
+
+    if station.current() is not None:
+        return True
+    known = [roi.jar_id for roi in rois(session).values()]
+    if not known:
+        return False
+    fed = session.scalar(
+        select(Feeding.fed_at).where(Feeding.jar_id.in_(known), Feeding.fed_at <= now)
+        .order_by(Feeding.fed_at.desc()).limit(1)
+    )
+    return fed is not None and now - fed <= HANDLED
+
+
+def expected(session: Session, frame: BoxFrame | None, now: datetime) -> bool:
+    """This photograph was left out, by the app, for what a feed does to the
+    view (jars out, set back off their places, a hand), while the jars were
+    in hand. Not the light off, and never what the baker said."""
+    return (
+        frame is not None and frame.unusual in (box_track.MOVED, box_track.BUSY_REASON, box_track.MISPLACED)
+        and frame.unusual_by != "baker" and handled(session, now)
+    )
+
+
+def settling(session: Session, jar: Jar, now: datetime) -> bool:
+    """Just fed, and the level it was fed at not yet known: the pages say so
+    in place of a rise. Either the jar has been read since and the readings
+    do not agree yet, or it was fed within `HANDLED` and has not been read at
+    all. Not a jar the box has merely not read lately; that is "not read"."""
+    fed_at = session.scalar(
+        select(Feeding.fed_at).where(Feeding.jar_id == jar.id, Feeding.fed_at <= now)
+        .order_by(Feeding.fed_at.desc()).limit(1)
+    )
+    if fed_at is None:
+        return False
+    seen = session.scalar(
+        select(RiseReading.taken_at).where(RiseReading.jar_id == jar.id, RiseReading.taken_at >= fed_at)
+        .order_by(RiseReading.taken_at.desc()).limit(1)
+    )
+    if seen is None:
+        return now - fed_at <= HANDLED and jar.id in rois(session)
+    if now - seen > RISE_FRESH:
+        return False
+    rises = _rises(session, jar, now)
+    return bool(rises) and rises[-1].settling
 
 
 #: A level read longer ago than this is not where the starter stands now.
@@ -1019,7 +1121,11 @@ def glance(session: Session, now: datetime) -> Glance | None:
         frame=frame,
         photo_fresh=frame is not None and now - frame.taken_at <= PHOTO_FRESH,
         air_c=air.value if air else None,
-        unread=box_track.REASONS.get(frame.unusual, frame.unusual) if frame and frame.unusual else None,
+        unread=(
+            None if not frame or not frame.unusual
+            else "just fed" if expected(session, frame, now)
+            else box_track.REASONS.get(frame.unusual, frame.unusual)
+        ),
         view=_view(session, frame) if frame else None,
     )
 

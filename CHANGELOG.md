@@ -7,6 +7,35 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.36.0] - 2026-12-28
+
+### Fixed
+- **No jar shows a rise it cannot have just after a feed.** Old Rye showed
+  213% twenty-one minutes after its feed: it was photographed 37 seconds after
+  the feed with the jar still on the scale, the empty place read as a jar a
+  tenth full, and that became the level it "rose" from. A level read while the
+  jars are in hand no longer counts, whether it reads low or high. The level a
+  jar was fed at is taken once three photographs in a row agree on it, or at
+  once when you set the line yourself, and a level left behind by a jump in
+  the first hour is dropped. Until then the jar says **settling** in place of
+  a percentage, on The box page and in the jar's card on the Jars page.
+
+### Added
+- **The jars are expected to move after a feed.** While a feed is under way at
+  the station, and for half an hour after any jar in the box is fed, a photo
+  that does not match the jar boxes is what a feed looks like. It is still
+  left out, but nothing is asked: no "The view has moved. Line up the jars",
+  and Settings says it is expected. If the view still does not match after
+  that, it asks as before.
+- `scripts/replay_rises.py` replays every feed in a notebook, read-only, and
+  lists any jar that shows a rise it cannot have had in its first hour.
+
+### Changed
+- **The lines on the box's photo say what they are.** The dashed line is the
+  level the jar was fed at, which is 0%: it now carries the word "fed" and
+  reaches past the jar's side, so it shows on every jar, also when the level
+  stands on it. The short line at the jar's foot is gone; it read as the 0%.
+
 ## [1.35.5] - 2026-12-27
 
 ### Added

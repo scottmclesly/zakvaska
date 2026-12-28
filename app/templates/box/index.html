@@ -48,16 +48,17 @@
              preserveAspectRatio="none" filter="url(#bx-soft)"/>
       <image href="{{ src }}" width="{{ box.frame.width }}" height="{{ box.frame.height }}" mask="url(#bx-fade)"/>
       {#- Where each jar's starter is taken to stand: its line, to drag if it
-          is off (static/js/box_marks.js), a dashed one where its rise is
-          measured from, and the foot of the jar both are measured up from. -#}
+          is off (static/js/box_marks.js), and a dashed one, named, where its
+          rise is measured from. That one is the 0%: it reaches past the jar's
+          side and its name is under it, so it shows with the level on it.
+          Just fed, there is none yet, and the level says so. -#}
       {%- for m in marks %}
       <g class="bx-mark"{% if m.jar.cap_color %} style="--cap: {{ m.jar.cap_color }}"{% endif %}>
-        <a href="/box/setup" aria-label="{{ m.jar.name }}: the foot of the jar"><title>The foot of the jar, as drawn. Click to move it.</title>
-          <path class="bx-mark-hit" d="M{{ m.x | round(1) }} {{ m.at(0) }}h{{ (m.w * 0.16) | round(1) }}"/>
-          <path class="bx-mark-foot" d="M{{ m.x | round(1) }} {{ m.at(m.level) }}V{{ m.at(0) }}h{{ (m.w * 0.16) | round(1) }}"/></a>
         {%- if m.fed is not none %}
-        {%- set dash %}<title>Fed at. Its rise is measured from here.</title><path class="bx-mark-hit" d="M{{ m.x | round(1) }} {{ m.at(m.fed) }}h{{ m.w | round(1) }}"/><path class="bx-mark-fed" d="M{{ m.x | round(1) }} {{ m.at(m.fed) }}h{{ m.w | round(1) }}"/>{% endset %}
+        {%- set dash %}<title>The level it was fed at. Its rise is measured from here: this line is 0%.</title><path class="bx-mark-hit" d="M{{ m.x | round(1) }} {{ m.at(m.fed) }}h{{ m.w | round(1) }}"/><path class="bx-mark-fed" d="M{{ (m.x - m.w * 0.07) | round(1) }} {{ m.at(m.fed) }}h{{ (m.w * 1.07) | round(1) }}"/><text class="bx-mark-word" x="{{ (m.x + m.w * 0.05) | round(1) }}" y="{{ (m.at(m.fed) + 11) | round(1) }}">fed</text>{% endset %}
         {%- if m.fed_frame %}<a href="/box/label?frame={{ m.fed_frame }}&jar={{ m.jar.id }}" aria-label="{{ m.jar.name }}: the level it was fed at">{{ dash }}</a>{% else %}<g>{{ dash }}</g>{% endif %}
+        {%- elif m.settling %}
+        <text class="bx-mark-word" x="{{ (m.x + m.w * 0.05) | round(1) }}" y="{{ (m.at(m.level) + 11) | round(1) }}"><title>Just fed. The level it was fed at is taken once three photos agree, or you set this line.</title>settling</text>
         {%- endif %}
         <g class="bx-mark-level" transform="translate(0 {{ m.at(m.level) }})" tabindex="0" role="slider" aria-orientation="vertical"
            aria-label="{{ m.jar.name }}: the top of the starter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (m.level * 100) | round | int }}"
@@ -102,6 +103,8 @@
         <span class="bx-jar-name">{{ jar.name }}</span>
         {%- if rise %}
         <strong class="bx-rise">{{ "~" if rise.unsure }}{{ rise.rise_pct | round | int }}%</strong>
+        {%- elif tile.settling %}
+        <strong class="bx-rise is-none is-settling" title="Just fed. Its rise shows once three photos agree on the level it was fed at.">settling</strong>
         {%- else %}
         <strong class="bx-rise is-none" title="Not read now">– –</strong>
         {%- endif %}

@@ -97,6 +97,8 @@ class Tile:
     card: JarCard
     rise: box.RiseNow | None
     temp_c: float | None
+    #: Just fed: the level it was fed at is not known yet, so there is no rise.
+    settling: bool = False
 
 
 @dataclass(frozen=True)
@@ -129,6 +131,7 @@ def tiles(session: Session, cards: list[JarCard], now: datetime) -> list[Tile]:
         found.append(Tile(
             card=card, rise=box.rise_now(session, card.jar, now),
             temp_c=sum(reads) / len(reads) if reads else None,
+            settling=box.settling(session, card.jar, now),
         ))
     found.sort(key=lambda tile: places[tile.card.jar.id].x if tile.card.jar.id in places else 2.0)
     return found
@@ -151,6 +154,8 @@ def concerns(session: Session, frame: BoxFrame | None, cards: list[JarCard], now
         hours = (now - frame.taken_at) / timedelta(hours=1)
         long = f"{round(hours * 60)} minutes" if hours < 2 else f"{round(hours)} hours" if hours < 48 else f"{round(hours / 24)} days"
         found.append(Concern(f"No photo from the box for {long}", "Check it", "/settings/connections"))
+    elif box.expected(session, frame, now):
+        pass  # the jars were just fed: of course the view has moved
     elif frame.unusual:
         text, action = _LEFT_OUT.get(frame.unusual, ("This photo was left out", "Look"))
         found.append(Concern(text, action, "/box/setup" if action else ""))

@@ -365,7 +365,11 @@ back; there are no commands for it. Things to hold to:
   band's middle). A `JarRoi` is the **inside** of a jar as fractions of the
   frame. Rise is against the **lowest** the starter has stood since each feed
   (`box._one_rise`), never the first reading: that is often the smear on the
-  glass. Fed starter cannot stand lower than it was fed, so a level well
+  glass. **The fed level has to settle first** (1.36.0, `box._settled`):
+  three photographs running within `STEADY`, or the baker's mark; a level
+  left behind by a jump of `JUMP` in the first hour is never it, low or
+  high. Until then the rise is `settling` and the pages say that word, never
+  a percentage or 0%. `scripts/replay_rises.py` replays a whole notebook. Fed starter cannot stand lower than it was fed, so a level well
   under is starter taken out (`box.low_since`), and nothing is negative.
   Nothing is stored as a percentage.
 - **On the home shelf** the box is `partials/box_art.html` from
@@ -384,7 +388,8 @@ back; there are no commands for it. Things to hold to:
   zone stays clear: `box.wide_view`); on a phone they are cards below it; and one line with a button only when something is wrong
   (`box_view.concerns`). No forms, no hints, nothing about training. The one
   thing done on it is a jar's level (1.29.0): `box.level_marks` draws the
-  line it is read at, the level the rise is measured from and the jar's foot;
+  line it is read at and, dashed and named "fed", the level the rise is
+  measured from (the jar's foot is not drawn: it read as the 0%);
   the line is dragged and saved (`static/js/box_marks.js`, `POST /box/level`)
   as a `RiseLabel`. **Marks correct the rise** (`box._corrected`): by as much
   as the mark moved its own reading, the ones round it too, up to where the
@@ -393,6 +398,13 @@ back; there are no commands for it. Things to hold to:
   out), `/box/heater`, `/box/calibrate` (probes), `/box/label` (with the
   training set). They are Settings by their looks only: their addresses stay
   outside `/settings` so a paired phone reaches them.
+- **A feed is the signal that the jars are in hand** (1.36.0, Scott,
+  2026-12-28: "expect jars moved after feeding, not prompting user with
+  obvious question"). `box.handled`: a feed under way at the station, or a
+  boxed jar fed within `HANDLED`. A photograph the app left out as moved,
+  busy or misplaced in that time is `box.expected`: still left out, but no
+  concern on `/box` and no question on `/box/setup`. Never the light off,
+  never what the baker left out.
 - **It is tested against drawn frames.** `tests/synth_jars.py` draws backlit
   jars with smeared walls, condensation, bubbles and the band, with the
   truth known. No real frame has been read yet: every threshold in

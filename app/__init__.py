@@ -1,3 +1,3 @@
 """zakvaska — a local baking lab notebook."""
 
-__version__ = "1.35.5"
+__version__ = "1.36.0"

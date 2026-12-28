@@ -18,12 +18,13 @@
   {%- if frame.unusual %}
   <div class="box-unusual" role="status">
     <p><strong>Left out:</strong> {{ reasons.get(frame.unusual, frame.unusual) }}, so no levels are read from this photo.
-      {%- if frame.unusual == "moved" %} If the boxes below are not on the jars, draw them again.
+      {%- if expected %} The jars were just fed, so that is expected: it reads again by itself once they are back.
+      {%- elif frame.unusual == "moved" %} If the boxes below are not on the jars, draw them again.
       {%- elif frame.unusual == "misplaced" %} {% for seen, place in misplaced %}{{ seen }} is where {{ place }}'s box is{% if not loop.last %}, and {% endif %}{% endfor %}, going by their colours.
       Put the jars back in their own places, or draw their boxes again.
       {%- elif frame.unusual == "busy" %} If it is staying, say so.{% endif %}</p>
     <div class="row-actions">
-      {%- if frame.unusual in ("moved", "busy") %}
+      {%- if frame.unusual in ("moved", "busy") and not expected %}
       <form method="post" action="/box/as-drawn"><button class="btn" type="submit">The box is like this now</button></form>
       {%- endif %}
       {%- if frame.unusual != "dark" %}
