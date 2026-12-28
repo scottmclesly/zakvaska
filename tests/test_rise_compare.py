@@ -124,6 +124,16 @@ class TestOnTheJarsPage:
         assert 'class="rc-real-peak"' in page and 'id="home-compare"' in page
         assert "height not predicted yet" in page and "changes no prediction" in page
 
+    def test_the_words_never_run_past_the_row(self, client, session, clock, jar):  # noqa: F811
+        self.a_rise(client, session, clock, jar)
+        for drawn in rise_compare.compare(session, [jar], now=clock.now, tz=UTC).sizes:
+            for row in drawn.rows:
+                assert len(row.words) * rise_compare.WORD_W <= drawn.plot.w or " · " not in row.words
+        long = [feed(T0 + timedelta(hours=13)), feed()]
+        assert rise_compare._row_words(long, None, T0, NY, room=1000).count(" · ") == 2
+        assert rise_compare._row_words(long, None, T0, NY, room=400).count(" · ") == 1
+        assert rise_compare._row_words(long, None, T0, NY, room=100).count(" · ") == 0
+
     def test_a_gap_in_the_photographs_is_left_as_a_gap(self, client, session, clock, jar):  # noqa: F811
         self.a_rise(client, session, clock, jar)
         [row] = rise_compare.compare(session, [jar], now=clock.now, tz=UTC).rows
@@ -144,7 +154,7 @@ class TestOnTheJarsPage:
         clock.tick(minutes=5)
         post_frame(client, [Drawn(0.32)], seed=2)
         [row] = rise_compare.compare(session, [jar], now=clock.now, tz=UTC).rows
-        assert row.feeds[-1].runs == () and row.words.endswith("settling")
+        assert row.feeds[-1].runs == () and row.words.startswith("projected ") and ", settling" in row.words
         assert "settling" in client.get("/").text
 
     def test_no_box_no_graph(self, client, session, clock, jar):  # noqa: F811

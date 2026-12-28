@@ -255,20 +255,28 @@ def _points(found: Sequence[tuple[float, float]]) -> str:
     return " ".join(f"{x:.1f},{y:.1f}" for x, y in found)
 
 
-def _row_words(jar_feeds: Sequence[Feed], usual: float | None, now: datetime, tz: tzinfo, wide: bool) -> str:
+#: About how wide one character of the words runs, in chart units.
+WORD_W = 5.9
+
+
+def _row_words(jar_feeds: Sequence[Feed], usual: float | None, now: datetime, tz: tzinfo, room: float) -> str:
+    """The latest feed's difference, then as much more as the row has room
+    for: a line that ran past the card's edge was cut off mid-word."""
     if not jar_feeds:
         return "never fed"
     latest = jar_feeds[-1]
-    said = words(latest, now, tz)
+    said = [words(latest, now, tz)]
     # Just fed, there is nothing to compare yet: say how the last one went.
-    if wide and latest.peak is None and len(jar_feeds) > 1 and jar_feeds[-2].late is not None:
+    if latest.peak is None and len(jar_feeds) > 1 and jar_feeds[-2].late is not None:
         late = jar_feeds[-2].late
-        said += " · last feed peaked " + (
+        said.append("last feed peaked " + (
             "on time" if abs(late) <= ON_TIME else f"{span_words(late)} {'later' if late > timedelta(0) else 'earlier'}"
-        )
-    if wide and usual is None:
-        said += " · height not predicted yet"
-    return said
+        ))
+    if usual is None:
+        said.append("height not predicted yet")
+    while len(said) > 1 and len(" · ".join(said)) * WORD_W > room:
+        said.pop()
+    return " · ".join(said)
 
 
 def _at(
@@ -334,7 +342,7 @@ def _at(
             jar=jar, top=top, bottom=bottom, label_y=top - ROW_LABEL_H + 14, words_y=top - ROW_LABEL_H + 29,
             feeds=tuple(drawn),
             scale=tuple((y_for(v), f"{round(v)}%") for v in marks),
-            words=_row_words(jar_feeds, usual, now, tz, wide=width >= 560),
+            words=_row_words(jar_feeds, usual, now, tz, room=plot.w),
             usual=usual, seen_peaks=seen,
         ))
     axis_y = plot.bottom

@@ -7,6 +7,13 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.37.1] - 2026-12-28
+
+### Fixed
+- **The words beside a jar on "Projected and real" stay inside the card.** A
+  long line ran past its edge; it now says only as much as the row has room
+  for, the latest feed first.
+
 ## [1.37.0] - 2026-12-28
 
 ### Added
