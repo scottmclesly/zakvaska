@@ -28,6 +28,8 @@ from app.services import box_live, tube_vision, tubes
 #: The part of the picture the sharpness is taken over, as fractions: the
 #: shelf the jars stand on, not the lit ceiling or the rack below.
 MIDDLE = (0.05, 0.15, 0.95, 0.72)
+#: Aiming with no photograph for this long is worth a word.
+QUIET_S = 40
 
 _lock = threading.Lock()
 _seen: dict[str, Any] = {"seq": -1, "sharp": None, "tubes": [], "best": 0.0}
@@ -95,11 +97,22 @@ def state(session: Session, now: datetime) -> dict[str, Any]:
             except Exception:  # noqa: BLE001 - a photograph Pillow cannot open says nothing
                 _seen["sharp"], _seen["tubes"] = None, []
             _seen["seq"] = seq
+        age = int((now - at).total_seconds()) if at is not None else None
+        on = box_live.aim.on(now)
+        # Aiming, and nothing has come for a while: say so, and why if known.
+        quiet = on and box_live.aim.waited(now) >= QUIET_S and (age is None or age >= QUIET_S)
         return {
-            "on": box_live.aim.on(now),
+            "trouble": (
+                None if not quiet
+                else "The node says its camera is not answering. Unplug the box's power, plug it back in, and press Start again."
+                if box_live.aim.camera is False
+                else "No photograph has come for a while. If none comes in the next minute, unplug the box's power, "
+                     "plug it back in, and press Start again."
+            ),
+            "on": on,
             "left_s": box_live.aim.left(now),
             "seq": seq if data is not None else 0,
-            "age_s": int((now - at).total_seconds()) if at is not None else None,
+            "age_s": age,
             "sharp": _seen["sharp"] if data is not None else None,
             "best": _seen["best"],
             "tubes": _seen["tubes"] if data is not None else [],

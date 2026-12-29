@@ -454,7 +454,13 @@ def _take_box(session: Session, node: Node, obj: dict[str, Any]) -> None:
     from app.services import box_node
 
     if obj.get("type") == "status" and isinstance(obj.get("state"), str):
-        registry.said(node.mac, obj["state"][:32], obj)
+        state = obj["state"][:32]
+        registry.said(node.mac, state, obj)
+        # The box node says little, and all of it is worth a line: its camera
+        # coming and going, a photograph it could not send, its sensors.
+        _log.info("box node %s: %s", node.mac, state)
+        if state in ("camera_ok", "camera_absent"):
+            box_live.aim.camera_said(state == "camera_ok")
     else:
         box_node.take(session, node.mac, node.kind, obj, utcnow())
 

@@ -20,6 +20,9 @@
     text("aim-status", state.on ? "Aiming, " + clock(state.left_s) + " left. " + age
       : (age ? "Not aiming: " + age + "." : "Not aiming."));
     document.getElementById("aim-stop").hidden = !state.on;
+    var trouble = document.getElementById("aim-trouble");
+    trouble.hidden = !state.trouble;
+    trouble.textContent = state.trouble || "";
     var list = document.getElementById("aim-tubes");
     list.textContent = "";
     state.tubes.forEach(function (tube) {

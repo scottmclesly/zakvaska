@@ -18,7 +18,7 @@ copies it onto the GitHub Release.
   sample, not in its place), and the boxes drawn for the jars and tubes.
   These photographs are shown and not kept: no levels are read from them
   and nothing is concluded from a hand in the box. Needs box node firmware
-  0.3.3, which is in this release (Settings, Connections, Update).
+  0.3.4, which is in this release (Settings, Connections, Update).
 
 ### Changed
 - The Jars in view page says at what time its photograph was taken, and

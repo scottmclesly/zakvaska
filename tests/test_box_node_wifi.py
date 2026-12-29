@@ -258,3 +258,12 @@ class TestAiming:
         page = client.get("/box/aim")
         assert page.status_code == 200 and "No photograph yet" in page.text
         assert client.get("/box/aim/photo.jpg").status_code == 404
+
+    def test_aiming_with_nothing_coming_says_so(self, client, box, monkeypatch):
+        client.post("/box/aim")
+        assert client.get("/box/aim/state").json()["trouble"] is None
+
+        box.post(client, '{"type":"status","state":"camera_absent","ts":9}')
+        monkeypatch.setattr(box_aim, "QUIET_S", 0)
+
+        assert "camera is not answering" in client.get("/box/aim/state").json()["trouble"]

@@ -18,6 +18,7 @@
     <form method="post" action="/box/aim/stop" id="aim-stop"{% if not aim.on %} hidden{% endif %}><button class="btn btn-secondary" type="submit">Stop</button></form>
     <span class="muted" id="aim-status" aria-live="polite"></span>
   </div>
+  <p class="errors" id="aim-trouble"{% if not aim.trouble %} hidden{% endif %}>{{ aim.trouble or "" }}</p>
   <div class="aim-figures">
     <div><span class="aim-figure" id="aim-sharp">{{ aim.sharp if aim.sharp is not none else "—" }}</span><span class="muted small">sharpness now</span></div>
     <div><span class="aim-figure" id="aim-best">{{ aim.best or "—" }}</span><span class="muted small">best since Start</span></div>

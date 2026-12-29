@@ -117,16 +117,30 @@ class Aim:
             self._until: datetime | None = None
             self._said: datetime | None = None
             self._stop = False
+            self._since: datetime | None = None
+            #: What the node last said of its camera: True, False, or None
+            #: when it has said nothing since the app started.
+            self.camera: bool | None = None
 
     def start(self, now: datetime) -> None:
         with self._lock:
             self._until, self._said, self._stop = now + AIM_FOR, None, False
+            self._since = self._since or now
+
+    def camera_said(self, ok: bool) -> None:
+        with self._lock:
+            self.camera = ok
+
+    def waited(self, now: datetime) -> int:
+        """Seconds since aiming was started."""
+        with self._lock:
+            return int((now - self._since).total_seconds()) if self._since and self._until else 0
 
     def stop(self) -> None:
         with self._lock:
             if self._until is not None:
                 self._stop = True
-            self._until = self._said = None
+            self._until = self._said = self._since = None
 
     def on(self, now: datetime) -> bool:
         with self._lock:
@@ -144,7 +158,7 @@ class Aim:
                 self._stop = False
                 return ["aim 0"]
             if self._until is None or now >= self._until:
-                self._until = None
+                self._until = self._since = None
                 return []
             if self._said is not None and now - self._said < AIM_RESEND:
                 return []

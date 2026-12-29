@@ -458,7 +458,7 @@ Things to hold to:
 
 - **Aiming** (1.41.0, `/box/aim`, Scott, 2026-12-29: "I'll grow old
   waiting 5 min for each adjustment try"). `box_live.aim` puts `aim <s>`
-  in the answer to the box node's post; the node (fw 0.3.3,
+  in the answer to the box node's post; the node (fw 0.3.4,
   `lib/boxnode/src/aim.*`) then photographs every 5 s, 900 s at most, and
   runs out by itself. While aiming, `box.take_photo` only shows a
   photograph (`box_live.view`) and keeps none: no frame, no reading, no

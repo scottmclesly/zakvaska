@@ -9,9 +9,9 @@
 #endif
 
 #if ZK_BAD_IMAGE
-#define FW_VERSION "0.3.3-bad"
+#define FW_VERSION "0.3.4-bad"
 #else
-#define FW_VERSION "0.3.3"
+#define FW_VERSION "0.3.4"
 #endif
 #define NODE_NAME "box-node"
 
@@ -100,6 +100,10 @@
 // Frames taken and thrown away before the one that is kept: the sensor sets
 // its exposure and white balance from the frames it has just made.
 #define CAMERA_WARMUP_FRAMES 2
+// A photograph that did not come is asked for again this soon, this many
+// times, before the camera is called absent.
+#define CAPTURE_RETRY_MS 3000
+#define CAPTURE_TRIES 3
 #define CAMERA_RETRY_MS 180000     // a camera that did not start is tried again
 
 // ---- transport

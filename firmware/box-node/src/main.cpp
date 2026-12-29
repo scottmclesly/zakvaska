@@ -41,6 +41,8 @@ bool boot_fired = false;
 
 uint32_t next_capture_ms = FIRST_CAPTURE_MS;
 uint32_t next_camera_try_ms = CAMERA_RETRY_MS;
+int capture_fails = 0;
+bool camera_gone = false;
 bool aiming = false;
 uint32_t aim_until_ms = 0;
 bool air_said = false;
@@ -73,7 +75,10 @@ void photograph(uint32_t now) {
         // minutes, quietly: it was said once when it went.
         if (!due(now, next_camera_try_ms)) return;
         next_camera_try_ms = now + CAMERA_RETRY_MS;
-        if (camera::begin()) transport::say(boxline::status_line("camera_ok", now));
+        if (camera::begin() && camera_gone) {
+            camera_gone = false;
+            transport::say(boxline::status_line("camera_ok", now));
+        }
         return;
     }
     if (aiming && due(now, aim_until_ms)) aiming = false;  // it always runs out by itself
@@ -81,10 +86,18 @@ void photograph(uint32_t now) {
     next_capture_ms = now + (aiming ? AIM_EVERY_MS : CAPTURE_EVERY_MS);
     camera::Frame frame;
     if (!camera::capture(frame)) {
-        next_camera_try_ms = now + CAMERA_RETRY_MS;
-        transport::say(boxline::status_line("camera_absent", now));
+        // One frame lost on the way from the camera is not a camera gone: it
+        // is started again and asked again in a moment. Three running is.
+        const bool gone = ++capture_fails >= CAPTURE_TRIES;
+        next_camera_try_ms = now + (gone ? CAMERA_RETRY_MS : CAPTURE_RETRY_MS);
+        next_capture_ms = next_camera_try_ms;
+        if (gone && !camera_gone) {
+            camera_gone = true;
+            transport::say(boxline::status_line("camera_absent", now));
+        }
         return;
     }
+    capture_fails = 0;
     transport::send_image(frame, now);
 }
 
@@ -195,6 +208,7 @@ void setup() {
 
     sensors::begin();
     const bool camera_ok = camera::begin();
+    camera_gone = !camera_ok;
     air_said = sensors::air_present();
     bus_said = sensors::i2c_bus_ok();
     probes_said = sensors::probe_count();
