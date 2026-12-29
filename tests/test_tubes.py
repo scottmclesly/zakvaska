@@ -1,13 +1,16 @@
 """Sample tubes: the reader against drawn tubes, a sample going in and
 coming out, whose dough it is, and the alert that comes from the rise and
-not from the clock. Frames are drawn (tests/synth_tubes.py)."""
+not from the clock. Frames are drawn (tests/synth_tubes.py), but for the
+first photograph of real tubes."""
 
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from PIL import Image, ImageDraw
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -34,6 +37,51 @@ def _fresh_box():
 
 def marks() -> tube_vision.Marks:
     return tube_vision.read(drawn.frame(None), drawn.ROI).marks
+
+
+# --- the first real tubes ---------------------------------------------------------
+
+#: The first photograph of real tubes (2026-12-29): two, empty, standing
+#: between the jars, their rings drawn with a marker pen and so thin and
+#: half clear. Each box is the lit part of a tube, a dozen pixels wide.
+REAL = Path(__file__).parent / "fixtures" / "box-tubes-empty.jpg"
+REAL_TUBES = {
+    "left": ((149 / 640, 120 / 480, 14 / 640, 188 / 480), (140, 164)),
+    "right": ((370 / 640, 147 / 480, 16 / 640, 159 / 480), (366, 388)),
+}
+
+
+@pytest.mark.parametrize("which", ["left", "right"])
+class TestRealTubes:
+    def test_marker_rings_are_seen_on_an_empty_tube(self, which):
+        roi, _ = REAL_TUBES[which]
+        seen = tube_vision.read(Image.open(REAL), roi)
+        assert seen.state == tube_vision.EMPTY
+        assert 0.35 < seen.marks.zero - seen.marks.full < 0.55
+
+    @pytest.mark.parametrize("px", [-8, -4, 4, 8])
+    def test_a_box_a_few_pixels_off_still_finds_them(self, which, px):
+        roi, _ = REAL_TUBES[which]
+        seen = tube_vision.find(Image.open(REAL), (roi[0] + px / 640, *roi[1:]))
+        assert seen.state == tube_vision.EMPTY and seen.marks is not None
+
+    @pytest.mark.parametrize("level", [-0.3, 0.0, 0.5, 0.9, 1.3])
+    def test_dough_painted_in_reads_where_it_stands(self, which, level):
+        roi, (left, right) = REAL_TUBES[which]
+        image = Image.open(REAL).convert("RGB")
+        marks = tube_vision.read(image, roi).marks
+        top, height = roi[1] * 480, roi[3] * 480
+        zero, full = top + marks.zero * height, top + marks.full * height
+        ImageDraw.Draw(image).rectangle((left, zero - level * (zero - full), right, 312), fill=(90, 85, 70))
+        seen = tube_vision.find(image, roi, marks)
+        assert seen.state == tube_vision.SAMPLE
+        assert seen.level == pytest.approx(level, abs=0.05)
+
+    def test_dough_does_not_teach_the_marks(self, which):
+        roi, (left, right) = REAL_TUBES[which]
+        image = Image.open(REAL).convert("RGB")
+        ImageDraw.Draw(image).rectangle((left, 268, right, 312), fill=(90, 85, 70))
+        assert tube_vision.read(image, roi).state == tube_vision.UNMARKED
 
 
 # --- the reader -----------------------------------------------------------------

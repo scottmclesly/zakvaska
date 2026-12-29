@@ -28,8 +28,14 @@ What the camera can and cannot tell:
   far edge. So the two edges that matter are the ones facing the gap.
 
 Pillow only, like the jar reader, and for the same reason. Drawn tubes first
-(`tests/synth_tubes.py`); no real banded tube has been read yet, so every
-number here is a first setting.
+(`tests/synth_tubes.py`), then the first real ones (1.40.1,
+`tests/fixtures/box-tubes-empty.jpg`): rings drawn with a marker pen. Those
+taught two things. A drawn ring is thin and lets light through, so a band is
+looked for as a *dip* in the light (`FAINT`) and not as something as dark as
+dough. And a tube's lit strip is a dozen pixels wide, less than the camera's
+shift is known to, so a reading that finds no band is tried a few pixels to
+each side (`find`). No dough has been read in a real tube yet: `DARK` is
+still a first setting.
 """
 
 from __future__ import annotations
@@ -46,8 +52,15 @@ STRIP_W, STRIP_H = 12, 240
 #: The middle of the tube's box is read; its walls and what stands beside it
 #: are not.
 SIDE_INSET = 0.2
-#: A row is dark when its middle grey is under this share of the light's.
-DARK = 0.6
+#: A row is dough when its middle grey is under this share of the light's.
+DARK = 0.75
+#: A row is a band when it is under this share: a ring drawn with a marker
+#: read at 0.5 to 0.76 of the light on the first real tubes.
+FAINT = 0.88
+#: A strip with little light left in it is held to this share of the pad's.
+PAD_SHARE = 0.97
+#: How far to each side a tube is looked for, in pixels of the photograph.
+SIDE_STEPS = (-3, 3, -6, 6)
 #: The light behind the tube must be at least this bright to say anything.
 MIN_LIGHT = 140
 #: Rows of light inside a dark run that do not end it: a bubble, a glint.
@@ -106,6 +119,12 @@ def _rows(image: Image.Image, roi: Roi) -> list[int]:
     return [sorted(flat[r * STRIP_W:(r + 1) * STRIP_W])[STRIP_W // 2] for r in range(STRIP_H)]
 
 
+def _pad(image: Image.Image) -> int:
+    """How bright the light pad is in this photograph."""
+    small = image.convert("L").resize((64, 48), Image.Resampling.BOX)
+    return sorted(small.tobytes())[int(64 * 48 * 0.97)]
+
+
 def _runs(dark: list[bool]) -> list[tuple[int, int]]:
     """Dark runs as (first row, last row), a few light rows inside bridged."""
     runs: list[tuple[int, int]] = []
@@ -126,6 +145,30 @@ def _thin(run: tuple[int, int], n: int) -> bool:
     return n * BAND_MIN <= run[1] - run[0] + 1 <= n * BAND_MAX
 
 
+def _same(seen: Marks, marks: Marks) -> bool:
+    """These two stripes are the tube's own bands: as far apart, and about
+    where they stood."""
+    return (
+        abs((seen.zero - seen.full) - (marks.zero - marks.full)) <= 0.2 * (marks.zero - marks.full)
+        and abs(seen.full - marks.full) <= BAND_REACH
+    )
+
+
+def find(image: Image.Image, roi: Roi, marks: Marks | None = None) -> Seen | None:
+    """`read`, and when that finds no band, the same a few pixels to each
+    side: the lit part of a tube is narrower than the camera's shift is
+    known to. The first place a band is found is the tube."""
+    seen = read(image, roi, marks)
+    if seen is not None and seen.confidence >= 0.8:
+        return seen
+    x, y, w, h = roi
+    for step in SIDE_STEPS:
+        beside = read(image, (x + step / image.size[0], y, w, h), marks)
+        if beside is not None and beside.confidence >= 0.8:
+            return beside
+    return seen
+
+
 def read(image: Image.Image, roi: Roi, marks: Marks | None = None) -> Seen | None:
     """What the tube in `roi` shows. `marks` are the tube's own, learnt when
     it stood empty; without them only an empty tube can be made sense of.
@@ -135,14 +178,17 @@ def read(image: Image.Image, roi: Roi, marks: Marks | None = None) -> Seen | Non
     if not rows or not frame_is_lit(image):
         return None
     n = len(rows)
-    light = sorted(rows)[int(n * 0.9)]
+    # The light is the strip's own, or the pad's when dough has climbed so
+    # far that little of the strip is still lit.
+    light = max(sorted(rows)[int(n * 0.9)], round(_pad(image) * PAD_SHARE))
     if light < MIN_LIGHT:
         # Nothing bright anywhere up the tube: dough to the top, or no light
         # behind this place. Only a tube known to be there can be the first.
         return Seen(SAMPLE, 1.5, 0.1) if marks is not None and max(rows) < MIN_LIGHT * 0.6 else None
     runs = _runs([v < light * DARK for v in rows])
     floor = runs[-1] if runs and runs[-1][1] >= n - 3 else None
-    bands = [run for run in runs if run is not floor and _thin(run, n)]
+    # A band is a dip in the light that is not the dough or the tube's foot.
+    bands = [run for run in _runs([v < light * FAINT for v in rows]) if run[1] < n - 3 and _thin(run, n)]
 
     # Both bands in sight: the lowest thin stripe and the next one well above.
     lower = bands[-1] if bands else None
@@ -155,10 +201,15 @@ def read(image: Image.Image, roi: Roi, marks: Marks | None = None) -> Seen | Non
             thick=round((upper[1] - upper[0] + 1) / n, 4),
         )
         span = lower[0] - (upper[1] + 1)
-        if floor is not None and floor[0] <= lower[1] + (n - lower[1]) * (1 - SAMPLE_FROM):
-            # Filled short: the dough's top is under the lower band.
-            return Seen(SAMPLE, round((lower[0] - floor[0]) / span, 4), 0.8, seen)
-        return Seen(EMPTY, None, 0.9, seen)
+        short = floor is not None and floor[0] <= lower[1] + (n - lower[1]) * (1 - SAMPLE_FROM)
+        if not short:
+            return Seen(EMPTY, None, 0.9, seen)
+        if marks is not None and _same(seen, marks):
+            # Filled short: the dough's top is under the lower band. The marks
+            # are not learnt from it: a smear over dough can pass for a band.
+            return Seen(SAMPLE, round((lower[0] - floor[0]) / span, 4), 0.8)
+        if marks is None:
+            return Seen(UNMARKED)
 
     if marks is None:
         return Seen(UNMARKED)

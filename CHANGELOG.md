@@ -7,6 +7,23 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.40.1] - 2026-12-29
+
+### Fixed
+- **Rings drawn on a sample tube with a marker pen are seen.** They are thin
+  and let light through, and the reader was looking for bands as dark as
+  dough: both real tubes read "no bands seen yet". A band is now any thin
+  dip in the light behind the tube.
+- A tube's place a few pixels off still finds the tube. The lit part of a
+  tube between two jars is about a dozen pixels wide.
+- Dough that has climbed well past the upper band is still read, where
+  before so little light was left in the tube's box that nothing was.
+- A tube's bands are learnt only while it stands empty, never over dough.
+
+### Changed
+- The Jars in view page says when its photograph was taken. The box sends
+  one every five minutes, so something just moved is on the next one.
+
 ## [1.40.0] - 2026-12-29
 
 ### Added

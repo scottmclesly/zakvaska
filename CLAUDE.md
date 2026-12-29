@@ -485,8 +485,14 @@ box, so a rise is done by what the camera saw. Things to hold to:
   made once. While `tubes.watching`, the step's planned end is not a
   `STAGE_DUE` moment; a tube gone quiet gives it back to the clock.
 - The jar tracker leaves tube places out (`box_track.look(ignore=)`).
-- Tested against drawn tubes (`tests/synth_tubes.py`). No banded tube has
-  been photographed: every number in `tube_vision.py` is a first setting.
+- **A band is a dip in the light, dough is dark** (1.40.1, the first real
+  tubes: marker-pen rings read at 0.5 to 0.76 of the light). `FAINT` finds
+  bands, `DARK` the dough. A tube's lit strip is a dozen pixels, less than
+  the camera's shift is known to, so `tube_vision.find` tries a few pixels
+  each side when no band is found. Marks are never learnt over dough.
+- Tested against drawn tubes (`tests/synth_tubes.py`) and one real
+  photograph of two empty ones (`tests/fixtures/box-tubes-empty.jpg`). No
+  dough has been read in a real tube: `DARK` is a first setting.
 
 **Nodes on Wi-Fi** (`docs/node-protocol.md` is the contract; firmware and
 app are both written to it). The counter node is given Wi-Fi over USB, is

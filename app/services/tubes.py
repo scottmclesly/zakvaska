@@ -133,7 +133,7 @@ def read_frame(
     readings = []
     for tube in tubes(session):
         roi = (tube.x + shift[0], tube.y + shift[1], tube.w, tube.h)
-        seen = tube_vision.read(image, roi, _marks(tube))
+        seen = tube_vision.find(image, roi, _marks(tube))
         if seen is None:
             continue
         if seen.marks is not None:

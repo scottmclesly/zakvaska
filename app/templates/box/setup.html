@@ -66,6 +66,8 @@
   <p class="muted small">A sample tube: drag over the lit part of it, from its inside floor to above its upper band.
     It wants two black bands right round it: the top edge of the lower one is where you fill it to,
     the bottom edge of the upper one is double that.</p>
+  <p class="muted small">This photograph was taken {{ frame.taken_at | since(now) }}. The box sends one every five minutes:
+    what was moved since is on the next. <a href="/box/setup">Look again</a></p>
   <div class="box-frame" id="box-frame">
     <img src="/box/frame/{{ frame.id }}.jpg" alt="The newest photograph from the box" draggable="false">
     {%- for jar in jars if jar.id in boxes %}
