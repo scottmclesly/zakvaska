@@ -338,8 +338,9 @@ bag, because the fob moves to the next bag. Things to hold to:
 
 **The proofing box** (`/box`) is station 2: a second node
 (`firmware/box-node/`, a XIAO ESP32-S3 Sense) that photographs the jars
-against a light pad and reads the air and five probes. It is told nothing
-back; there are no commands for it. Things to hold to:
+against a light pad and reads the air and five probes. It is told one
+thing back and has no other command: `aim <seconds>` (see "Aiming" below).
+Things to hold to:
 - **Readings are live every thirty seconds and written down every five
   minutes.** `POST /api/sensors/box` always lands in `box_live.live` (memory,
   stale after two minutes, what the heater and the pages read) and becomes a
@@ -454,6 +455,16 @@ back; there are no commands for it. Things to hold to:
 - Over USB instead of Wi-Fi the node's lines go through the same bridge:
   `bridge.py --node box-node`. With two boards plugged in each bridge asks
   the boards their names (`find_port(node=...)`) and never guesses.
+
+- **Aiming** (1.41.0, `/box/aim`, Scott, 2026-12-29: "I'll grow old
+  waiting 5 min for each adjustment try"). `box_live.aim` puts `aim <s>`
+  in the answer to the box node's post; the node (fw 0.3.3,
+  `lib/boxnode/src/aim.*`) then photographs every 5 s, 900 s at most, and
+  runs out by itself. While aiming, `box.take_photo` only shows a
+  photograph (`box_live.view`) and keeps none: no frame, no reading, no
+  tube followed. `services/box_aim.py` says how sharp it is (no right
+  value, only higher is sharper) and what each tube's place shows. All in
+  memory.
 
 **Sample tubes** (1.40.0, Scott, 2026-12-29; `services/tubes.py`,
 `services/tube_vision.py`). A pinch of the dough in a banded tube in the

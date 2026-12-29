@@ -44,7 +44,7 @@ from sqlalchemy.orm import Session
 from app.models.base import utcnow
 from app.models.node import BOX_NODE, COUNTER_NODE, Node
 from app.services import ingredients as ingredient_service
-from app.services import jar_ident, scale_live, station
+from app.services import box_live, jar_ident, scale_live, station
 from app.services import scale as scale_service
 
 #: The most a node sends at once is 8 kB. Twice that is somebody else.
@@ -433,9 +433,12 @@ def handle(
         ago = (newest - stamp) / 1000.0 if newest is not None and stamp is not None else 0.0
         _take(session, node, obj, hub, ago)
 
-    # The waiting host lines are the counter node's: the box node is told
-    # nothing, and must not take them from it.
-    answer: dict[str, Any] = {"commands": [] if box_node else counter_commands(session, hub)}
+    # The waiting host lines are the counter node's, and the box node must
+    # not take them from it. It is told one thing: to photograph often for a
+    # while, when the camera is being aimed (`box_live.aim`).
+    answer: dict[str, Any] = {
+        "commands": box_live.aim.lines(utcnow()) if box_node else counter_commands(session, hub)
+    }
     live = registry.get(node.mac)
     offer = live.offer if live else None
     # Not while a feed is being weighed out: the node restarts into the new

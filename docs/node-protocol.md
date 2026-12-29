@@ -13,10 +13,17 @@ protocol with the same code, and says `"node":"box-node"` in its `hello`.
 Connect pairs whichever node is plugged in, if only one is. Its lines go to
 `app/services/box_node.py`: a `box` line is a reading, and `image`, `chunk`
 and `image_end` lines are a photograph, put back together across posts. The
-answer to its posts carries no `commands` (those are the counter node's),
-only an `ota` offer; its bundle is `app/firmware_bundle/box-node/<chip>/`,
+answer to its posts carries one `commands` line of its own (`aim`, below),
+and an `ota` offer; its bundle is `app/firmware_bundle/box-node/<chip>/`,
 and an update for it is not held back by a feed in progress. Both show up on USB as `303a:1001`
 (USB-Serial-JTAG), 115200 baud.
+
+The one host line the box node takes from an answer's `commands` is
+`aim <seconds>` (0 to 900; more is taken as 900): for that long it
+photographs every five seconds and not every five minutes, so the camera
+can be aimed by looking. `aim 0` stops it, and it always runs out by
+itself. It changes how often a photograph is taken and nothing else; every
+other line in `commands` is ignored by the box node.
 
 ## 1. USB: JSON lines
 

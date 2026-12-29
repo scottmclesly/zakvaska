@@ -89,3 +89,91 @@ class BoxLive:
 
 
 live = BoxLive()
+
+
+# --- aiming -------------------------------------------------------------------------
+
+#: How long one press of "Start" aims for. The node's own limit is 900 s.
+AIM_FOR = timedelta(minutes=10)
+#: The line is said again this often while aiming: a node that restarted, or
+#: an answer that was lost, picks it up at its next post.
+AIM_RESEND = timedelta(seconds=30)
+#: A photograph in the view older than this is not "live".
+VIEW_STALE = timedelta(seconds=30)
+
+
+class Aim:
+    """Whether the box's camera is being aimed: for a few minutes the node is
+    asked to photograph every few seconds (`aim <seconds>`, the one line the
+    box node takes), and what it sends is shown and not kept. In memory: an
+    app that restarts has stopped aiming, and the node runs out by itself."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.reset()
+
+    def reset(self) -> None:
+        with self._lock:
+            self._until: datetime | None = None
+            self._said: datetime | None = None
+            self._stop = False
+
+    def start(self, now: datetime) -> None:
+        with self._lock:
+            self._until, self._said, self._stop = now + AIM_FOR, None, False
+
+    def stop(self) -> None:
+        with self._lock:
+            if self._until is not None:
+                self._stop = True
+            self._until = self._said = None
+
+    def on(self, now: datetime) -> bool:
+        with self._lock:
+            return self._until is not None and now < self._until
+
+    def left(self, now: datetime) -> int:
+        """Seconds of aiming left."""
+        with self._lock:
+            return max(0, int((self._until - now).total_seconds())) if self._until else 0
+
+    def lines(self, now: datetime) -> list[str]:
+        """What to tell the box node in the answer to its post, if anything."""
+        with self._lock:
+            if self._stop:
+                self._stop = False
+                return ["aim 0"]
+            if self._until is None or now >= self._until:
+                self._until = None
+                return []
+            if self._said is not None and now - self._said < AIM_RESEND:
+                return []
+            self._said = now
+            return [f"aim {max(1, int((self._until - now).total_seconds()))}"]
+
+
+class View:
+    """The newest photograph, kept or not, for the aiming page."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.reset()
+
+    def reset(self) -> None:
+        with self._lock:
+            self._data: bytes | None = None
+            self._at: datetime | None = None
+            self._seq = 0
+
+    def put(self, data: bytes, at: datetime) -> None:
+        with self._lock:
+            self._data, self._at = data, at
+            self._seq += 1
+
+    def get(self) -> tuple[bytes | None, datetime | None, int]:
+        with self._lock:
+            return self._data, self._at, self._seq
+
+
+aim = Aim()
+view = View()

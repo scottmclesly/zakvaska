@@ -9,9 +9,9 @@
 #endif
 
 #if ZK_BAD_IMAGE
-#define FW_VERSION "0.3.2-bad"
+#define FW_VERSION "0.3.3-bad"
 #else
-#define FW_VERSION "0.3.2"
+#define FW_VERSION "0.3.3"
 #endif
 #define NODE_NAME "box-node"
 
@@ -80,6 +80,11 @@
 // ---- camera
 #ifndef CAPTURE_EVERY_MS
 #define CAPTURE_EVERY_MS 300000
+#endif
+// While Zakvaska has asked to aim (lib/boxnode/src/aim.h): a photograph this
+// often. One takes about two seconds to fetch and a few posts to send.
+#ifndef AIM_EVERY_MS
+#define AIM_EVERY_MS 5000
 #endif
 #define FIRST_CAPTURE_MS 15000     // the first photograph, this long after boot
 #define HOST_QUIET_MS 60000        // no photograph within this of a USB command

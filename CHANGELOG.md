@@ -7,6 +7,23 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.41.0] - 2026-12-29
+
+### Added
+- **Aim the camera** (Settings, Proofing box). For ten minutes the box
+  sends a photograph every few seconds and not every five minutes, so jars
+  and tubes can be placed, and the lens turned, while watching what the
+  camera sees. The page shows how sharp the picture is beside the best seen
+  since Start, what each tube's place shows (empty with both bands seen, a
+  sample, not in its place), and the boxes drawn for the jars and tubes.
+  These photographs are shown and not kept: no levels are read from them
+  and nothing is concluded from a hand in the box. Needs box node firmware
+  0.3.3, which is in this release (Settings, Connections, Update).
+
+### Changed
+- The Jars in view page says at what time its photograph was taken, and
+  that the box sends one every five minutes, in place of "moments ago".
+
 ## [1.40.1] - 2026-12-29
 
 ### Fixed

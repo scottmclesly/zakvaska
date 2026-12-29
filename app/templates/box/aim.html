@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{#- Aiming the box's camera (Settings, Proofing box): a photograph every few
+    seconds for ten minutes, how sharp it is, and what each tube's place
+    shows. Nothing from here is kept. static/js/box_aim.js redraws it from
+    /box/aim/state. -#}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='/css/station.css') }}?v={{ asset_version }}">
+<script src="{{ url_for('static', path='/js/box_aim.js') }}?v={{ asset_version }}" defer></script>
+{% endblock %}
+{% block content %}
+{% with tab = "aim" %}{% include "partials/settings_tabs.html" %}{% endwith %}
+<section class="card stack" id="aim" data-on="{{ 1 if aim.on else 0 }}">
+  <h2>Aim the camera</h2>
+  <p class="muted">For ten minutes the box sends a photograph every few seconds, so you can place the jars and
+    tubes and turn the lens while you watch. These photographs are not kept and no levels are read from them.</p>
+  <div class="row-actions">
+    <form method="post" action="/box/aim"><button class="btn" type="submit">{{ "Ten minutes more" if aim.on else "Start" }}</button></form>
+    <form method="post" action="/box/aim/stop" id="aim-stop"{% if not aim.on %} hidden{% endif %}><button class="btn btn-secondary" type="submit">Stop</button></form>
+    <span class="muted" id="aim-status" aria-live="polite"></span>
+  </div>
+  <div class="aim-figures">
+    <div><span class="aim-figure" id="aim-sharp">{{ aim.sharp if aim.sharp is not none else "—" }}</span><span class="muted small">sharpness now</span></div>
+    <div><span class="aim-figure" id="aim-best">{{ aim.best or "—" }}</span><span class="muted small">best since Start</span></div>
+  </div>
+  <p class="muted small">Sharpness has no right value: turn the lens a little at a time and keep the turn that makes it highest.
+    Moving a jar changes it too, so focus with everything standing still.</p>
+  <div class="box-frame aim-frame" id="aim-frame"{% if not aim.seq %} hidden{% endif %}>
+    <img id="aim-photo" src="{% if aim.seq %}/box/aim/photo.jpg?s={{ aim.seq }}{% endif %}" alt="What the box's camera sees now">
+    {%- for jar_id, roi in rois.items() if jar_id in jars %}
+    <div class="box-roi aim-roi" style="left: {{ roi.x * 100 }}%; top: {{ roi.y * 100 }}%; width: {{ roi.w * 100 }}%; height: {{ roi.h * 100 }}%;">
+      <span class="box-roi-name">{{ jars[jar_id] }}</span></div>
+    {%- endfor %}
+    {%- for t in tubes %}
+    <div class="box-roi box-roi-tube aim-roi" style="left: {{ t.x * 100 }}%; top: {{ t.y * 100 }}%; width: {{ t.w * 100 }}%; height: {{ t.h * 100 }}%;">
+      <span class="box-roi-name">{{ t.name }}</span></div>
+    {%- endfor %}
+  </div>
+  <p class="muted" id="aim-none"{% if aim.seq %} hidden{% endif %}>No photograph yet. Press Start: the first comes within about fifteen seconds.</p>
+  <ul class="plain" id="aim-tubes">
+    {%- for t in aim.tubes %}<li><strong>{{ t.name }}</strong>: {{ t.words }}</li>{% endfor %}
+  </ul>
+  <p class="muted small">The boxes are where each jar and tube was drawn. Put things back inside them, or move them and draw
+    the boxes again on <a href="/box/setup">Jars in view</a> once you stop.</p>
+</section>
+{% endblock %}

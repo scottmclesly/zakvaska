@@ -2,7 +2,7 @@
    "devices", "supplies", "equipment", one of `box_tabs` (the pages
    of the proofing box's tab, there once a box is), "assistant" or "backup". Each is its own address — a tab here is a link, not a
    script — so either can be bookmarked and the back button works. #}
-{%- set box_tabs = [("places", "/box/setup", "Jars in view"), ("heater", "/box/heater", "Heater"),
+{%- set box_tabs = [("places", "/box/setup", "Jars in view"), ("aim", "/box/aim", "Aim the camera"), ("heater", "/box/heater", "Heater"),
                     ("probes", "/box/calibrate", "Probes"), ("rise", "/box/label", "Mark the rise")] -%}
 {%- set in_box = tab in box_tabs | map(attribute=0) -%}
 {%- if on_phone(request) %}

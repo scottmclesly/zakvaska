@@ -195,6 +195,21 @@ def frame_file(frame: BoxFrame) -> Path:
     return path
 
 
+def take_photo(
+    session: Session, data: bytes, now: datetime, device: str | None = None
+) -> tuple[BoxFrame, list[RiseReading]] | None:
+    """A photograph from the box. It is kept and read (`store_frame`), unless
+    the camera is being aimed (`box_live.aim`): then one comes every few
+    seconds with hands in it, and it is only shown. None when not kept."""
+    from app.services import box_live
+
+    if data[:2] == b"\xff\xd8" and len(data) <= MAX_IMAGE_BYTES:
+        box_live.view.put(data, now)
+    if box_live.aim.on(now):
+        return None
+    return store_frame(session, data, now, device)
+
+
 def store_frame(
     session: Session, data: bytes, now: datetime, device: str | None = None
 ) -> tuple[BoxFrame, list[RiseReading]]:

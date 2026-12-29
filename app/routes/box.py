@@ -23,7 +23,7 @@ from starlette.background import BackgroundTask
 from app.models import BoxFrame, BoxTube, Probe
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
-from app.services import box, box_chart, box_live, box_track, box_view, heater, rise_dataset, tubes
+from app.services import box, box_aim, box_chart, box_live, box_track, box_view, heater, rise_dataset, tubes
 from app.services import jars as jar_service
 from app.templates_env import render
 
@@ -60,12 +60,15 @@ async def post_box_image(request: Request, ctx: Ctx) -> JSONResponse:
         raise HTTPException(status_code=413, detail="That image is too large.")
     data = await request.body()
     try:
-        frame, readings = box.store_frame(
+        kept = box.take_photo(
             ctx.session, data, ctx.now, request.headers.get("x-device", "")[:64] or None
         )
     except box.BoxError as exc:
         status = 413 if "too large" in str(exc) else 422
         raise HTTPException(status_code=status, detail=str(exc)) from exc
+    if kept is None:  # the camera is being aimed: shown, not kept
+        return JSONResponse({"ok": True, "frame": None, "jars": []})
+    frame, readings = kept
     return JSONResponse(
         {
             "ok": True,
@@ -214,6 +217,51 @@ def _followed(ctx, jars) -> dict | None:
     frame, swap = found
     names = {jar.id: jar.name for jar in jars}
     return {"at": frame.taken_at, "pairs": [(names.get(seen, "a jar"), names.get(place, "a jar")) for place, seen in swap.items()]}
+
+
+# --- aiming the camera ------------------------------------------------------------
+
+
+@router.get("/box/aim", response_class=HTMLResponse)
+def aim_page(request: Request, ctx: Ctx):
+    return render(
+        request=request,
+        ctx=ctx,
+        name="box/aim.html",
+        context={
+            "title": "Aim the box's camera",
+            "aim": box_aim.state(ctx.session, ctx.now),
+            "jars": {jar.id: jar.name for jar in jar_service.list_jars(ctx.session)},
+            "rois": box.rois(ctx.session),
+            "tubes": tubes.tubes(ctx.session),
+        },
+    )
+
+
+@router.post("/box/aim")
+def aim_start(ctx: Ctx):
+    box_live.aim.start(ctx.now)
+    box_aim.forget_best()
+    return RedirectResponse("/box/aim", status_code=303)
+
+
+@router.post("/box/aim/stop")
+def aim_stop(ctx: Ctx):
+    box_live.aim.stop()
+    return RedirectResponse("/box/aim", status_code=303)
+
+
+@router.get("/box/aim/state")
+def aim_state(ctx: Ctx) -> JSONResponse:
+    return JSONResponse(box_aim.state(ctx.session, ctx.now), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/box/aim/photo.jpg")
+def aim_photo() -> Response:
+    data, _, _ = box_live.view.get()
+    if data is None:
+        raise HTTPException(status_code=404, detail="No photograph yet")
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/box/frame/{frame_id}.jpg")

@@ -119,7 +119,7 @@ def take(session: Session, mac: str, device: str, obj: dict[str, Any], now: date
         elif kind in PHOTO_LINES:
             data = assembler.feed(mac, obj)
             if data is not None:
-                box.store_frame(session, data, now, device)
+                box.take_photo(session, data, now, device)
     except box.BoxError as exc:
         session.rollback()
         log.info("a line from the box node was dropped: %s", exc)

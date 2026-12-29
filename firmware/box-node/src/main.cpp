@@ -13,11 +13,13 @@
 //
 // On USB it answers the node protocol's commands (docs/node-protocol.md):
 // hello, scan, provision, forget and an update. Over Wi-Fi it takes an
-// update from Zakvaska when offered one, and nothing else: the lines the
-// server sends back are for the counter node and are ignored here. The heater
+// update from Zakvaska when offered one, and one line: `aim <seconds>`
+// (lib/boxnode/src/aim.h), which has it photograph every few seconds for a
+// while. Every other line the server sends back is ignored here. The heater
 // is not its business: that is a smart plug, driven by Zakvaska.
 #include <Arduino.h>
 
+#include "aim.h"
 #include "boxline.h"
 #include "camera.h"
 #include "config.h"
@@ -39,6 +41,8 @@ bool boot_fired = false;
 
 uint32_t next_capture_ms = FIRST_CAPTURE_MS;
 uint32_t next_camera_try_ms = CAMERA_RETRY_MS;
+bool aiming = false;
+uint32_t aim_until_ms = 0;
 bool air_said = false;
 bool bus_said = true;
 size_t probes_said = 0;
@@ -72,8 +76,9 @@ void photograph(uint32_t now) {
         if (camera::begin()) transport::say(boxline::status_line("camera_ok", now));
         return;
     }
+    if (aiming && due(now, aim_until_ms)) aiming = false;  // it always runs out by itself
     if (!due(now, next_capture_ms) || !transport::wants_image()) return;
-    next_capture_ms = now + CAPTURE_EVERY_MS;
+    next_capture_ms = now + (aiming ? AIM_EVERY_MS : CAPTURE_EVERY_MS);
     camera::Frame frame;
     if (!camera::capture(frame)) {
         next_camera_try_ms = now + CAMERA_RETRY_MS;
@@ -203,9 +208,15 @@ void setup() {
 void loop() {
     read_serial();
     std::string from_server;
-    while (net::next_host_line(from_server)) {
-    }  // the counter node's lines; nothing here for the box
     const uint32_t now = millis();
+    while (net::next_host_line(from_server)) {
+        // One line is ours; the rest are the counter node's.
+        const int32_t seconds = aim::parse(from_server);
+        if (seconds < 0) continue;
+        aiming = seconds > 0;
+        aim_until_ms = now + static_cast<uint32_t>(seconds) * 1000UL;
+        if (aiming) next_capture_ms = now;
+    }
     watch_boot_button(now);
     ota::tick(now);
     transport::loop(now);

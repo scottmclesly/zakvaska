@@ -14,6 +14,7 @@
 #include "encode.h"
 #include "probes.h"
 #include "airsensor.h"
+#include "aim.h"
 #include "sscma.h"
 
 void setUp() {}
@@ -589,6 +590,21 @@ void test_replies_are_taken_whole_and_the_rest_kept() {
     TEST_ASSERT_EQUAL_STRING("\r", junk.c_str());
 }
 
+// ------------------------------------------------------------------ aiming
+void test_an_aim_line_is_seconds_and_nothing_else_is() {
+    TEST_ASSERT_EQUAL(600, aim::parse("aim 600"));
+    TEST_ASSERT_EQUAL(0, aim::parse("aim 0"));
+    TEST_ASSERT_EQUAL(900, aim::parse("aim 86400"));  // never longer than MAX_SECONDS
+    TEST_ASSERT_EQUAL(-1, aim::parse("aim"));
+    TEST_ASSERT_EQUAL(-1, aim::parse("aim "));
+    TEST_ASSERT_EQUAL(-1, aim::parse("aim -5"));
+    TEST_ASSERT_EQUAL(-1, aim::parse("aim 60 now"));
+    TEST_ASSERT_EQUAL(-1, aim::parse("aim 9999999"));
+    TEST_ASSERT_EQUAL(-1, aim::parse("led 1 2 3"));      // the counter node's lines
+    TEST_ASSERT_EQUAL(-1, aim::parse("send 4440 00 00"));
+    TEST_ASSERT_EQUAL(-1, aim::parse(""));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_the_json_checker_refuses_what_it_should);
@@ -624,5 +640,6 @@ int main(int, char**) {
     RUN_TEST(test_base64_decodes_what_it_encodes);
     RUN_TEST(test_an_sscma_frame_is_header_payload_and_two_zeros);
     RUN_TEST(test_replies_are_taken_whole_and_the_rest_kept);
+    RUN_TEST(test_an_aim_line_is_seconds_and_nothing_else_is);
     return UNITY_END();
 }

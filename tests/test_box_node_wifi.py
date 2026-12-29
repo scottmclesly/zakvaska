@@ -18,7 +18,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.models import BoxFrame, BoxReading, Probe
-from app.services import box_live, box_node, node_lines, nodes
+from app.services import box_aim, box_live, box_node, node_lines, nodes
 from app.services.node_lines import registry
 from tests import fake_node
 from tests.fake_node import FakeNode
@@ -32,10 +32,16 @@ CHUNK = 3072  # the node's IMAGE_CHUNK_BYTES
 @pytest.fixture(autouse=True)
 def _fresh():
     box_live.live.reset()
+    box_live.aim.reset()
+    box_live.view.reset()
+    box_aim.reset()
     box_node.assembler.reset()
     shutil.rmtree(get_settings().box_dir, ignore_errors=True)
     yield
     box_live.live.reset()
+    box_live.aim.reset()
+    box_live.view.reset()
+    box_aim.reset()
     box_node.assembler.reset()
     shutil.rmtree(get_settings().box_dir, ignore_errors=True)
 
@@ -192,3 +198,63 @@ def _now():
     from app.models.base import utcnow
 
     return utcnow()
+
+
+class TestAiming:
+    """Placing jars and turning a lens by a photograph every five minutes is
+    no way to look: for ten minutes the node is asked for one every few
+    seconds, and those are shown and never kept."""
+
+    def test_start_tells_the_node_once_and_again_only_after_a_while(self, client, box):
+        assert client.post("/box/aim", follow_redirects=False).status_code == 303
+
+        (line,) = box.post(client).json()["commands"]
+        assert line.startswith("aim ") and 590 <= int(line[4:]) <= 600
+        assert box.post(client).json() == {"commands": []}
+
+    def test_stop_tells_it_to_stop(self, client, box):
+        client.post("/box/aim")
+        box.post(client)
+        client.post("/box/aim/stop")
+
+        assert box.post(client).json() == {"commands": ["aim 0"]}
+        assert box.post(client).json() == {"commands": []}
+
+    def test_nothing_is_said_when_nobody_is_aiming(self, client, box):
+        assert box.post(client).json() == {"commands": []}
+
+    def test_a_photograph_while_aiming_is_shown_and_not_kept(self, client, session, box):
+        client.post("/box/aim")
+        data, _ = jpeg([Drawn(level=0.5)], size=(640, 480))
+
+        for lines in by_post(photo_lines(data)):
+            box.post(client, *lines)
+
+        assert session.scalars(select(BoxFrame)).first() is None
+        assert client.get("/box/aim/photo.jpg").content == data
+        state = client.get("/box/aim/state").json()
+        assert state["on"] and state["seq"] == 1 and state["sharp"] > 0
+        page = client.get("/box/aim")
+        assert page.status_code == 200 and "/box/aim/photo.jpg" in page.text
+
+    def test_one_that_comes_when_not_aiming_is_kept_and_shown(self, client, session, box):
+        data, _ = jpeg([Drawn(level=0.5)], size=(640, 480))
+        for lines in by_post(photo_lines(data)):
+            box.post(client, *lines)
+
+        assert session.scalars(select(BoxFrame)).one()
+        assert client.get("/box/aim/photo.jpg").content == data
+
+    def test_a_sharp_picture_scores_over_the_same_one_blurred(self):
+        import io
+
+        from PIL import Image, ImageFilter
+
+        data, _ = jpeg([Drawn(level=0.5)], size=(640, 480))
+        sharp = Image.open(io.BytesIO(data))
+        assert box_aim.sharpness(sharp) > 2 * box_aim.sharpness(sharp.filter(ImageFilter.GaussianBlur(2)))
+
+    def test_the_page_before_any_photograph(self, client):
+        page = client.get("/box/aim")
+        assert page.status_code == 200 and "No photograph yet" in page.text
+        assert client.get("/box/aim/photo.jpg").status_code == 404
