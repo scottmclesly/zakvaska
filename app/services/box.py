@@ -234,6 +234,7 @@ def store_frame(
     if swap:
         _follow(session, frame, seen.boxes, now)
     readings = [] if frame.unusual else _read_jars(session, frame, image, seen.boxes)
+    _read_tubes(session, frame, image, seen)
     session.commit()
     prune_frames(session, now)
     return frame, readings
@@ -291,8 +292,23 @@ def _last_camera(session: Session, before: datetime) -> tuple[float, float]:
 
 
 def _look(session: Session, image: Image.Image, before: datetime) -> box_track.Look:
+    from app.services import tubes  # it reads this module's frames
+
     drawn, on = drawn_boxes(session)
-    return box_track.look(image, drawn, _reference(session, on), _last_camera(session, before), _colours(session, drawn))
+    return box_track.look(
+        image, drawn, _reference(session, on), _last_camera(session, before), _colours(session, drawn),
+        ignore=tubes.places(session),
+    )
+
+
+def _read_tubes(session: Session, frame: BoxFrame, image: Image.Image, seen: box_track.Look) -> None:
+    """The sample tubes, off a photograph the jars were read from. One that
+    is not normal says nothing about them either: a hand in the box is not
+    a tube taken out."""
+    from app.services import tubes
+
+    if not frame.unusual:
+        tubes.read_frame(session, frame, image, seen.camera)
 
 
 def _colours(session: Session, drawn: dict) -> dict[int, str | None]:
@@ -418,6 +434,9 @@ def recheck(session: Session, since: datetime | None = None) -> dict[str, int]:
     drawn, on = drawn_boxes(session)
     reference = _reference(session, on)
     colours = _colours(session, drawn)
+    from app.services import tubes
+
+    tube_places = tubes.places(session)
     start = since
     if start is None and on is not None:
         ref_frame = session.get(BoxFrame, on)
@@ -433,7 +452,7 @@ def recheck(session: Session, since: datetime | None = None) -> dict[str, int]:
         try:
             with Image.open(frame_file(frame)) as picture:
                 picture.load()
-                seen = box_track.look(picture, drawn, reference, camera, colours)
+                seen = box_track.look(picture, drawn, reference, camera, colours, ignore=tube_places)
                 if seen.unusual != box_track.DARK and seen.score is not None and seen.score <= box_track.CAMERA_OK:
                     camera = seen.camera
                 if frame.id not in labelled:

@@ -17,6 +17,7 @@ from app.models.enums import (
     BakeStatus,
     PhotoOwner,
 )
+from app.models import TubeSample
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
 from app.services import alerts as alert_service
@@ -33,6 +34,7 @@ from app.services import retard
 from app.services import ribbon as ribbon_service
 from app.services import scaling
 from app.services import supplies
+from app.services import tubes
 from app.services.units import temp_to_celsius
 from app.templates_env import render, templates
 
@@ -387,6 +389,7 @@ def bake_detail(request: Request, ctx: Ctx, bake_id: int) -> HTMLResponse:
                 else None
             ),
             "sticker": _sticker_context(ctx.session, bake),
+            "tube_view": tubes.for_bake(ctx.session, bake, ctx.now, ctx.tz),
             **_follow_context(ctx, bake),
         },
     )
@@ -476,6 +479,20 @@ def stage_end(ctx: Ctx, bake_id: int, log_id: int):
     alert_service.acknowledge_for_stage(ctx.session, log.id, ctx.now)
     ctx.session.commit()
     return _see_other(f"/bakes/{bake.id}")
+
+
+@router.post("/{bake_id}/stages/{log_id}/sample")
+def stage_sample(ctx: Ctx, bake_id: int, log_id: int, sample_id: Annotated[int, Form()]):
+    """The baker says a sample standing in the box is this step's dough."""
+    bake = _load(ctx, bake_id)
+    log = _load_stage(ctx, bake, log_id)
+    sample = ctx.session.get(TubeSample, sample_id)
+    if sample is None or not sample.is_open or sample.stage_log_id is not None:
+        raise HTTPException(status_code=404, detail="That sample is not waiting to be claimed")
+    tubes.claim(ctx.session, sample, log)
+    alert_service.reconcile(ctx.session, ctx.now)
+    ctx.session.commit()
+    return _see_other(f"/bakes/{bake.id}#sample")
 
 
 @router.post("/{bake_id}/replan")

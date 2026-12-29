@@ -147,6 +147,9 @@ class AlertKind(enum.StrEnum):
     FOLD_DUE = "fold_due"
     #: The lid comes off the pot, part-way through the bake.
     LID_OFF_DUE = "lid_off_due"
+    #: The sample tube says a rise is done: by what the camera saw, not by
+    #: the clock (`services/tubes.py`).
+    RISE_READY = "rise_ready"
     #: A supply is running low. About an ingredient, not a jar or a step.
     REORDER = "reorder"
     #: A timer the baker set has run out. About nothing else in the notebook.
@@ -164,6 +167,7 @@ class AlertKind(enum.StrEnum):
             AlertKind.PREHEAT_DUE: "Preheat due",
             AlertKind.FOLD_DUE: "Fold due",
             AlertKind.LID_OFF_DUE: "Lid off",
+            AlertKind.RISE_READY: "Risen",
             AlertKind.REORDER: "Running low",
             AlertKind.TIMER_DUE: "Timer",
             AlertKind.BREW_DUE: "Kvas step due",

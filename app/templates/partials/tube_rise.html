@@ -1,0 +1,88 @@
+{#- A bake's sample tubes: how far the pinch of dough in the proofing box has
+    risen, read by the camera (services/tubes.py). Expects `tube_view`
+    (tubes.for_bake) and `bake`; draws nothing without one.
+
+    The drawn tube is the indicator: dough up to where it stands now, the
+    two bands where the real ones are (fill line and double), and a mark
+    where this step is done. The chart beside it is the same rise over time.
+    Inline SVG, coloured by the stylesheet's `.tr-*` classes. -#}
+{% if tube_view %}
+<section class="card tube-rise" id="sample">
+  <h2 class="section-title">Sample tube</h2>
+
+  {% if tube_view.ask %}
+  {%- set ask = tube_view.ask %}
+  <div class="tr-ask">
+    <p>
+      <strong>Take a sample of {{ ask.name | lower }}.</strong>
+      Fill {{ tube_view.free[0].name if tube_view.free else "a tube" }} to the top edge of its lower band
+      and stand it in its place in the box. The camera finds it with its next photograph;
+      this step is done when it has risen <strong>{{ ask.rise_pct }}%</strong>.
+    </p>
+    {% for sample, tube in tube_view.loose %}
+    <form method="post" action="/bakes/{{ bake.id }}/stages/{{ ask.id }}/sample">
+      <input type="hidden" name="sample_id" value="{{ sample.id }}">
+      <button class="btn btn-secondary" type="submit">
+        {{ tube.name if tube else "The tube" }} (in since {{ sample.placed_at | local_time }}) is this dough
+      </button>
+    </form>
+    {% endfor %}
+    {% with hint_list = hints.at(["sample"]) %}{% include "partials/hints.html" %}{% endwith %}
+  </div>
+  {% endif %}
+
+  {% for card in tube_view.cards %}
+  {%- set rise = card.rise %}
+  <div class="tr-card is-{{ card.state }}">
+    <svg class="tr-tube" viewBox="0 0 44 132" role="img"
+         aria-label="{% if rise.now_pct is not none %}The sample has risen {{ rise.now_pct | round | int }} percent{% else %}The sample has not been read{% endif %}">
+      <rect class="tr-glass" x="9" y="4" width="26" height="124" rx="9"/>
+      <rect class="tr-dough" x="11" y="{{ 126 - 120 * card.fill }}" width="22" height="{{ 120 * card.fill }}" rx="7"/>
+      {#- the two bands: the fill line and double -#}
+      <rect class="tr-band" x="7" y="{{ 126 - 120 * card.zero }}" width="30" height="3"/>
+      <rect class="tr-band" x="7" y="{{ 126 - 120 * card.double - 3 }}" width="30" height="3"/>
+      {%- if card.mark %}
+      <path class="tr-mark" d="M1 {{ 126 - 120 * card.mark }} h42"/>
+      {%- endif %}
+    </svg>
+    <div class="tr-words">
+      <p class="tr-now">
+        {% if rise.now_pct is not none %}<strong class="tr-pct">{{ rise.now_pct | round | int }}%</strong>{% endif %}
+        <span>{{ rise.tube.name if rise.tube else "Tube" }}{% if card.log %} · {{ card.log.name }}{% endif %}</span>
+      </p>
+      <p class="tr-said">{{ card.words }}</p>
+      <p class="muted small">
+        In since {{ rise.sample.placed_at | local_time }}
+        {%- if rise.last_at %} · read {{ rise.last_at | since(now) }}{% endif %}
+        {%- if rise.high_pct is not none and rise.now_pct is not none and rise.high_pct > rise.now_pct + 5 %} · highest {{ rise.high_pct | round | int }}%{% endif %}
+        {%- if rise.eta and card.state == "rising" %} · about {{ rise.eta | local_time }} at this pace{% endif %}
+      </p>
+    </div>
+    {% if card.chart %}
+    {%- set c = card.chart %}
+    <svg class="tr-chart" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img"
+         aria-label="The sample's rise since it went into the box">
+      <rect class="bc-plot" x="{{ c.plot[0] }}" y="{{ c.plot[1] }}" width="{{ c.plot[2] - c.plot[0] }}" height="{{ c.plot[3] - c.plot[1] }}"/>
+      {%- for y, label in c.rise_ticks %}
+      <line class="bc-grid" x1="{{ c.plot[0] }}" x2="{{ c.plot[2] }}" y1="{{ y }}" y2="{{ y }}"/>
+      <text class="bc-tick" x="{{ c.plot[0] - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ label }}</text>
+      {%- endfor %}
+      {%- for x, label in c.time_ticks %}
+      <text class="bc-tick" x="{{ x }}" y="{{ c.height - 8 }}" text-anchor="middle">{{ label }}</text>
+      {%- endfor %}
+      {%- for x, name in c.steps %}
+      <line class="tr-step" x1="{{ x }}" x2="{{ x }}" y1="{{ c.plot[1] }}" y2="{{ c.plot[3] }}"><title>{{ name }} began</title></line>
+      {%- endfor %}
+      {%- if c.target_y is not none %}
+      <line class="tr-target" x1="{{ c.plot[0] }}" x2="{{ c.plot[2] }}" y1="{{ c.target_y }}" y2="{{ c.target_y }}"/>
+      {%- endif %}
+      <polyline class="bc-rise" points="{{ c.line }}"/>
+      {%- if c.ready_x is not none and c.target_y is not none %}
+      <circle class="tr-ready" cx="{{ c.ready_x }}" cy="{{ c.target_y }}" r="5"/>
+      {%- endif %}
+    </svg>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}

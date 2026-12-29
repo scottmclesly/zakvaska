@@ -101,7 +101,7 @@
   <h2 class="section-title">Stages</h2>
   <div class="card repeat" data-repeat>
     <div class="repeat-head repeat-row stage-row">
-      <span>Stage</span><span>Minutes</span><span>Temp °{{ temp_unit }}</span><span>Notes</span>
+      <span>Stage</span><span>Minutes</span><span>Temp °{{ temp_unit }}</span><span title="How far a sample of the dough, in a tube in the proofing box, rises for this stage to be done">Sample rise %</span><span>Notes</span>
     </div>
     <div data-repeat-rows>
       {% for row in stages %}
@@ -114,6 +114,9 @@
         <label><span class="sr-only">Temperature</span>
           <input name="stage_temp" type="number" step="1" inputmode="decimal"
                  value="{{ row.temp_c | temp_value(temp_unit) }}"></label>
+        <label><span class="sr-only">Sample rise in percent that ends this stage</span>
+          <input name="stage_rise" type="number" step="5" min="0" max="400" inputmode="numeric"
+                 value="{{ row.rise_pct if row.rise_pct else '' }}"></label>
         <label><span class="sr-only">Notes</span>
           <input name="stage_notes" value="{{ row.notes or '' }}"></label>
       </div>

@@ -122,11 +122,11 @@ def _search(template, mask, current, box, around, reach) -> tuple[float, int, in
     return best
 
 
-def _camera(ref: Image.Image, cur: Image.Image, rois: list[Roi], last: tuple[float, float]):
+def _camera(ref: Image.Image, cur: Image.Image, rois: list[Roi], last: tuple[float, float], ignore: list[Roi] = ()):
     box = (round(W * 0.15), round(H * 0.12), round(W * 0.85), round(H * 0.75))
     mask = Image.new("L", (box[2] - box[0], box[3] - box[1]), 255)
     draw = ImageDraw.Draw(mask)
-    for roi in rois:  # the starter inside a jar moves on its own
+    for roi in [*rois, *(_wide(r) for r in ignore)]:  # the starter inside a jar moves on its own
         p = _px(roi)
         draw.rectangle([p[0] - box[0], p[1] - box[1], p[2] - box[0], p[3] - box[1]], fill=0)
     found = _search(
@@ -154,11 +154,21 @@ def _jar(ref: Image.Image, cur: Image.Image, roi: Roi, around: tuple[float, floa
     return (best[1] / W, best[2] / H)
 
 
-def _busy(ref: Image.Image, cur: Image.Image, rois: list[Roi], shift: tuple[float, float]) -> float:
-    """The share of the cells round the jars that look different."""
+def _wide(roi: Roi) -> Roi:
+    """A sample tube's place with the whole tube in it: the box is drawn
+    over its lit middle, and the tube has walls, a foot and a cap."""
+    x, y, w, h = roi
+    return (x - w * 0.75, y - h * 0.12, w * 2.5, h * 1.3)
+
+
+def _busy(
+    ref: Image.Image, cur: Image.Image, rois: list[Roi], shift: tuple[float, float], ignore: list[Roi] = (),
+) -> float:
+    """The share of the cells round the jars that look different. Where a
+    sample tube stands is not counted: tubes come and go, and are meant to."""
     dx, dy = round(shift[0] * W), round(shift[1] * H)
     a, b = _even(ref), _even(cur)
-    jars = [_ring_box(r) for r in rois]
+    jars = [_ring_box(r) for r in rois] + [_clip(_px(_wide(r))) for r in ignore]
     changed = total = 0
     for y in range(0, H - CELL + 1, CELL):
         for x in range(0, W - CELL + 1, CELL):
@@ -313,6 +323,7 @@ def look(
     reference: Image.Image | None,
     last_camera: tuple[float, float] = (0.0, 0.0),
     colours: dict[int, str | None] | None = None,
+    ignore: list[Roi] = (),
 ) -> Look:
     """Find the jars in `image`, whose boxes `drawn` were drawn on `reference`
     (both already through `small`, `image` not). With no reference the boxes
@@ -324,7 +335,7 @@ def look(
     if reference is not None and drawn:
         cur = small(image)
         rois = list(drawn.values())
-        cam = _camera(reference, cur, rois, last_camera)
+        cam = _camera(reference, cur, rois, last_camera, ignore)
         if cam is None:
             found.unusual = MOVED
         else:
@@ -338,7 +349,7 @@ def look(
             if score > CAMERA_OK:
                 found.unusual = MOVED
             else:
-                found.busy = _busy(reference, cur, rois, shift)
+                found.busy = _busy(reference, cur, rois, shift, ignore)
                 if found.busy > BUSY:
                     found.unusual = BUSY_REASON
     found.bands = bands(image, found.boxes, colours or {})

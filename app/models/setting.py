@@ -34,6 +34,10 @@ from app.models.base import Base
 #                           the bulk began.
 #   lid_off_after_min       how long the lid stays on a pot bake before the
 #                           reminder to take it off. 0 turns it off.
+#   sample_bulk_pct         how far a sample tube in the proofing box rises
+#                           for a bulk ferment to be done (services/tubes.py).
+#                           0 turns it off. Used only once a tube has a place.
+#   sample_levain_pct       the same for a levain's rise.
 #
 # Phone notifications (services/push.py), off until switched on:
 #   push_enabled            "1" when alerts are also sent to the phone.
@@ -71,6 +75,8 @@ DEFAULT_SETTINGS = {
     "fold_sets": "4",
     "fold_every_min": "30",
     "lid_off_after_min": "20",
+    "sample_bulk_pct": "50",
+    "sample_levain_pct": "100",
     "push_enabled": "0",
     "push_server": "https://ntfy.sh",
     "push_topic": "",
@@ -108,6 +114,11 @@ FOLD_SETS_CHOICES = (0, 1, 2, 3, 4, 5, 6)
 FOLD_EVERY_CHOICES = (20, 30, 45, 60)
 #: Minutes the lid stays on a pot bake. 0 is "do not remind me".
 LID_OFF_CHOICES = (0, 15, 20, 25, 30)
+#: How far a sample in a tube has risen when a bulk ferment is done, as a
+#: percentage. 0 is "do not watch the bulk".
+SAMPLE_BULK_CHOICES = (0, 25, 30, 40, 50, 60, 75, 100)
+#: The same for a levain's rise. 0 is "do not watch the levain".
+SAMPLE_LEVAIN_CHOICES = (0, 75, 100, 125, 150)
 
 
 class Setting(Base):

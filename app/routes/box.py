@@ -20,10 +20,10 @@ from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.background import BackgroundTask
 
-from app.models import BoxFrame, Probe
+from app.models import BoxFrame, BoxTube, Probe
 from app.routes import forms as f
 from app.routes.deps import ViewContext, get_view_context
-from app.services import box, box_chart, box_live, box_track, box_view, heater, rise_dataset
+from app.services import box, box_chart, box_live, box_track, box_view, heater, rise_dataset, tubes
 from app.services import jars as jar_service
 from app.templates_env import render
 
@@ -188,6 +188,7 @@ def setup_page(request: Request, ctx: Ctx, error: str = ""):
             "expected": box.expected(ctx.session, frame, ctx.now),
             "misplaced": _misplaced(frame, jars),
             "followed": _followed(ctx, jars),
+            "tubes": tubes.standing(ctx.session),
             "error": error,
         },
     )
@@ -245,6 +246,38 @@ def set_roi(
     except box.BoxError as exc:
         return _see_other(f"/box/setup?error={str(exc)[:160]}")
     return _see_other("/box/setup")
+
+
+@router.post("/box/tube")
+def set_tube(
+    ctx: Ctx,
+    tube_id: Annotated[str, Form()],
+    x: Annotated[float, Form()],
+    y: Annotated[float, Form()],
+    w: Annotated[float, Form()],
+    h: Annotated[float, Form()],
+):
+    """Where a sample tube stands in the frame; "new" for one more."""
+    tube = None if tube_id == "new" else _load_tube(ctx, tube_id)
+    try:
+        tubes.set_place(ctx.session, tube, x, y, w, h, ctx.now, box.latest_frame(ctx.session))
+    except tubes.TubeError as exc:
+        return _see_other(f"/box/setup?error={str(exc)[:160]}")
+    return _see_other("/box/setup")
+
+
+@router.post("/box/tube/clear")
+def clear_tube(ctx: Ctx, tube_id: Annotated[str, Form()]):
+    if tube_id != "new":
+        tubes.remove(ctx.session, _load_tube(ctx, tube_id), ctx.now)
+    return _see_other("/box/setup")
+
+
+def _load_tube(ctx, tube_id: str) -> BoxTube:
+    tube = ctx.session.get(BoxTube, int(tube_id)) if tube_id.isdigit() else None
+    if tube is None or tube.archived:
+        raise HTTPException(status_code=404, detail="No such tube")
+    return tube
 
 
 @router.post("/box/roi/clear")

@@ -7,6 +7,47 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.40.0] - 2026-12-29
+
+### Added
+- **Sample tubes in the proofing box.** A pinch of the dough, or of the
+  levain, in a tube stood between the jars is read by the box's camera with
+  every photograph, and a rise is done when the sample says so and not when
+  the clock does.
+  - A tube wants **two black bands** right round it: the top edge of the
+    lower one is where it is filled to (0%), the bottom edge of the upper one
+    is double that (100%). The camera learns both the first time it sees the
+    tube standing empty, and reads the dough's top between them.
+  - A tube's place is drawn on the photograph like a jar's (Settings,
+    Proofing box, Jars in view, "A sample tube"). The page says what the
+    camera makes of each: empty, a sample, not in its place, or no bands
+    seen yet.
+  - **Going in and coming out is seen, not asked.** Dough in a tube that had
+    none starts a sample; the tube empty or gone on two photographs running
+    ends it. A sample that appears within 45 minutes of the start of a step
+    that was waiting for one is that step's. Any other is offered on the
+    bake's page ("Tube 1 is this dough") and never guessed.
+  - **Which steps wait for a sample.** A recipe's stage can say how far a
+    sample rises for it to be done ("Sample rise %" on the recipe form).
+    Without a figure of the recipe's, a bulk ferment waits for 50% and a
+    levain's rise for 100%, both set under Settings, Reminders, and only
+    once a tube has a place. The step in hand then says "Take a sample".
+  - **On the bake's page**: a drawn tube filled to where the sample stands,
+    with the mark where the step is done, the rise plotted since it went in,
+    and when it will get there at its present pace.
+  - **An alert from the rise.** The second photograph running at or over the
+    step's figure rings "the sample has risen 52%: Shape now", in the banner
+    and on the phone. A sample that stops short and turns down says that
+    instead. While a sample is being read, the step's clock does not ring at
+    its planned end; with no tube, or one not read for 20 minutes, it does.
+  - An assistant reads the sample's rise with the step (`get_bake`).
+- The jar tracker leaves the tubes' places out of what it matches, so a tube
+  going in or out does not make a photograph "busy" or "moved".
+
+No banded tube has been photographed yet: the reader was built against drawn
+tubes and against the box's own photographs with bands and dough painted in.
+Its thresholds are first settings.
+
 ## [1.39.0] - 2026-12-28
 
 ### Added

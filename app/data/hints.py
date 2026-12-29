@@ -82,6 +82,8 @@ PLACES = {
     "cheese_salt": "Salting and flavouring the curd.",
     "cheese_press": "The cheese in its press.",
     "cheese_chill": "Cheese or kefir in the fridge.",
+    # A bake's page, at a step that waits for a sample tube.
+    "sample": "On a bake's page, when a step wants a sample tube filled.",
     # Settings → AI assistant.
     "assistant": "The page for connecting an AI assistant.",
 }
@@ -868,6 +870,27 @@ HINTS: tuple[Hint, ...] = (
         text=(
             "Throw it out for mould, pink or yellow patches, slime, or a smell "
             "of yeast or ammonia. Garlic and herbs make it keep less long."
+        ),
+    ),
+    # --- A sample tube ------------------------------------------------
+    Hint(
+        id="sample-no-air",
+        place="sample",
+        text=(
+            "Press the dough down into the tube so no air is trapped under "
+            "it, and level its top with the band's upper edge."
+        ),
+        more=(
+            "A pocket of air reads as dough that has already risen. A wet "
+            "finger or the back of a spoon handle packs it flat."
+        ),
+    ),
+    Hint(
+        id="sample-same-warmth",
+        place="sample",
+        text=(
+            "The tube speaks for the dough only while both are as warm as "
+            "each other: keep the dough in the box too, or the tube beside it."
         ),
     ),
     # --- Settings → AI assistant --------------------------------------

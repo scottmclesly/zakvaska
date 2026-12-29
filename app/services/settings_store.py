@@ -12,6 +12,8 @@ from app.models.setting import (
     FOLD_EVERY_CHOICES,
     FOLD_SETS_CHOICES,
     LID_OFF_CHOICES,
+    SAMPLE_BULK_CHOICES,
+    SAMPLE_LEVAIN_CHOICES,
     PREHEAT_OVEN_CHOICES,
     PREHEAT_POT_CHOICES,
     RIBBON_SPAN_CHOICES,
@@ -121,6 +123,16 @@ def fold_every_min(session: Session) -> int:
 def lid_stays_on_min(session: Session) -> int:
     """The setting itself: minutes the lid stays on a pot. 0 is no reminder."""
     return _int_setting(session, "lid_off_after_min", LID_OFF_CHOICES)
+
+
+def sample_bulk_pct(session: Session) -> int:
+    """How far a sample rises for a bulk ferment to be done. 0 is not watched."""
+    return _int_setting(session, "sample_bulk_pct", SAMPLE_BULK_CHOICES)
+
+
+def sample_levain_pct(session: Session) -> int:
+    """The same for a levain's rise."""
+    return _int_setting(session, "sample_levain_pct", SAMPLE_LEVAIN_CHOICES)
 
 
 def lid_off_after_min(session: Session, method: BakeMethod) -> int | None:

@@ -49,7 +49,23 @@
       {%- else %} <span class="st-jar-todo">no box yet</span>{% endif %}
     </label>
     {%- endfor %}
+    {#- Sample tubes stand between the jars and are read by their two black
+        bands (services/tube_vision.py). Their box is the lit part of the
+        tube, from its inside floor to above the upper band. -#}
+    {%- for standing in tubes %}
+    <label class="box-jar-pick">
+      <input type="radio" name="pick" value="{{ standing.tube.id }}" data-tube="1">
+      {{ standing.tube.name }} <span class="muted small">{{ standing.words }}</span>
+    </label>
+    {%- endfor %}
+    <label class="box-jar-pick">
+      <input type="radio" name="pick" value="new" data-tube="1">
+      A sample tube <span class="st-jar-todo">draw its place</span>
+    </label>
   </div>
+  <p class="muted small">A sample tube: drag over the lit part of it, from its inside floor to above its upper band.
+    It wants two black bands right round it: the top edge of the lower one is where you fill it to,
+    the bottom edge of the upper one is double that.</p>
   <div class="box-frame" id="box-frame">
     <img src="/box/frame/{{ frame.id }}.jpg" alt="The newest photograph from the box" draggable="false">
     {%- for jar in jars if jar.id in boxes %}
@@ -62,17 +78,28 @@
       {%- endif %}
     </div>
     {%- endfor %}
+    {%- for standing in tubes %}
+    {%- set t = standing.tube %}
+    <div class="box-roi box-roi-tube" data-jar="{{ t.id }}" data-tube="1"
+         style="left: {{ t.x * 100 }}%; top: {{ t.y * 100 }}%; width: {{ t.w * 100 }}%; height: {{ t.h * 100 }}%;">
+      <span class="box-roi-name">{{ t.name }}</span>
+      {%- if t.zero is not none %}
+      <span class="box-roi-level" style="bottom: {{ (1 - t.zero) * 100 }}%;"></span>
+      <span class="box-roi-level" style="bottom: {{ (1 - t.full) * 100 }}%;"></span>
+      {%- endif %}
+    </div>
+    {%- endfor %}
     <div class="box-roi box-roi-draft" id="box-draft" hidden></div>
   </div>
   <div class="row-actions">
     <form method="post" action="/box/roi" id="box-roi-form">
-      <input type="hidden" name="jar_id"><input type="hidden" name="x"><input type="hidden" name="y">
+      <input type="hidden" name="jar_id"><input type="hidden" name="tube_id"><input type="hidden" name="x"><input type="hidden" name="y">
       <input type="hidden" name="w"><input type="hidden" name="h">
       <button class="btn" type="submit" id="box-roi-save" disabled>Save this box</button>
     </form>
     <form method="post" action="/box/roi/clear" id="box-roi-clear">
-      <input type="hidden" name="jar_id">
-      <button class="btn btn-secondary" type="submit">Remove this jar's box</button>
+      <input type="hidden" name="jar_id"><input type="hidden" name="tube_id">
+      <button class="btn btn-secondary" type="submit">Remove this box</button>
     </form>
     {%- if not frame.unusual %}
     <form method="post" action="/box/frame/{{ frame.id }}/unusual">

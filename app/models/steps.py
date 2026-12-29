@@ -36,6 +36,7 @@ class WrittenStep:
     fold_sets = None
     fold_every_min = None
     lid_off_after_min = None
+    rise_pct = None
 
     @property
     def is_running(self) -> bool:

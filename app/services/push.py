@@ -182,6 +182,7 @@ _TAGS = {
     AlertKind.PREHEAT_DUE: ("fire",),
     AlertKind.FOLD_DUE: ("raised_hands",),
     AlertKind.LID_OFF_DUE: ("hourglass_flowing_sand",),
+    AlertKind.RISE_READY: ("chart_with_upwards_trend",),
     AlertKind.REORDER: ("shopping_cart",),
     AlertKind.TIMER_DUE: ("alarm_clock",),
     AlertKind.BREW_DUE: ("beers",),

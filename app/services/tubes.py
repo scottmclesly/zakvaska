@@ -1,0 +1,576 @@
+"""Sample tubes: a pinch of the dough in a tube in the proofing box, watched.
+
+A rise is done when the dough says so, not when the clock does. The baker
+takes a sample as the rise begins, fills a banded tube to its lower band and
+stands it in the box; the camera reads it with every photograph
+(`services/tube_vision.py`) and this turns the readings into what a bake
+needs: whose sample it is, how far it has risen, and the moment it reached
+what the step was waiting for.
+
+- **A tube is a place** (`BoxTube`): a box drawn on the photograph, like a
+  jar's, with the two bands the camera learnt the last time the tube stood
+  empty there. Tubes come and go, so their places are left out of what the
+  jar tracker matches (`box_track.look`, `ignore`).
+- **Going in and coming out is seen, never asked.** Dough in a tube that had
+  none opens a `TubeSample`; the tube empty or gone on two photographs
+  running closes it.
+- **Whose it is.** A sample that appears while a step that wants one is
+  running, within `LINK_WINDOW` of that step's start, is that step's. One
+  nobody was waiting for stays unclaimed until the baker says (the bake's
+  page offers it). It is never guessed between two bakes.
+- **The rise is against the sample itself**: the lowest it stood in its
+  first `BASE_WINDOW`. Nothing is stored as a percentage.
+- **Done** (`ready_at`) is the second photograph running at or over the
+  step's `rise_pct`, or a sample that has clearly stopped and turned down.
+  That moment is what the alert is made from (`AlertKind.RISE_READY`), and
+  while a sample is being read the step's clock says nothing at its end
+  (`watching`): the timer is the fallback, for a tube that is not there.
+
+A tube stands for its dough only while both are kept as warm as each other.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, tzinfo
+
+from PIL import Image
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import Bake, BakeStageLog, BoxFrame, BoxTube, TubeReading, TubeSample
+from app.models.enums import BakeStatus
+from app.services import tube_vision
+from app.services.tube_vision import ABSENT, EMPTY, SAMPLE, UNMARKED
+
+Roi = tuple[float, float, float, float]
+
+#: A sample and the step it is for begin within this of each other.
+LINK_WINDOW = timedelta(minutes=45)
+#: The sample's own start: the lowest it stood this long after going in.
+BASE_WINDOW = timedelta(minutes=20)
+#: A reading older than this is not "now".
+FRESH = timedelta(minutes=20)
+#: This many photographs running at the target make it reached; this many
+#: without a sample make it gone.
+SEEN_TWICE = 2
+#: Stopped: it got at least this far, and now stands this much under its
+#: highest on two photographs running.
+PEAK_FROM, PEAK_DROP = 20.0, 8.0
+#: The pace is taken over this long.
+PACE_OVER = timedelta(minutes=45)
+#: The most a tube's box may cover, so a jar is never drawn as one.
+MAX_W = 0.2
+
+
+class TubeError(ValueError):
+    """Not a place a tube can stand."""
+
+
+# --- where the tubes are --------------------------------------------------------
+
+
+def tubes(session: Session) -> list[BoxTube]:
+    return list(session.scalars(select(BoxTube).where(BoxTube.archived.is_(False)).order_by(BoxTube.id)))
+
+
+def any_tubes(session: Session) -> bool:
+    return session.scalars(select(BoxTube.id).where(BoxTube.archived.is_(False)).limit(1)).first() is not None
+
+
+def places(session: Session) -> list[Roi]:
+    return [(t.x, t.y, t.w, t.h) for t in tubes(session)]
+
+
+def set_place(
+    session: Session, tube: BoxTube | None, x: float, y: float, w: float, h: float,
+    now: datetime, frame: BoxFrame | None = None,
+) -> BoxTube:
+    """Say where a tube stands: the lit part of it, from its inside floor to
+    above its upper band. With no `tube`, a new one."""
+    values = [x, y, w, h]
+    if any(not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
+        raise TubeError("A box is four numbers.")
+    if not (0 <= x < 1 and 0 <= y < 1 and 0.01 <= w <= MAX_W and h >= 0.1 and x + w <= 1.0001 and y + h <= 1.0001):
+        raise TubeError("Draw the box inside the picture, over the tube from its floor to above its upper band.")
+    if tube is None:
+        count = len(list(session.scalars(select(BoxTube.id))))
+        tube = BoxTube(name=f"Tube {count + 1}", x=x, y=y, w=w, h=h)
+        session.add(tube)
+    else:
+        tube.x, tube.y, tube.w, tube.h = x, y, w, h
+        # The bands were measured in the old box: they are learnt again.
+        tube.zero = tube.full = tube.thick = tube.marks_at = None
+    tube.frame_id = frame.id if frame is not None else None
+    session.commit()
+    reread_latest(session)
+    return tube
+
+
+def remove(session: Session, tube: BoxTube, now: datetime) -> None:
+    """Take a tube's place away. What it read is kept."""
+    tube.archived = True
+    for sample in session.scalars(select(TubeSample).where(TubeSample.tube_id == tube.id, TubeSample.removed_at.is_(None))):
+        sample.removed_at = now
+    session.commit()
+
+
+def _marks(tube: BoxTube) -> tube_vision.Marks | None:
+    if tube.zero is None or tube.full is None:
+        return None
+    return tube_vision.Marks(zero=tube.zero, full=tube.full, thick=tube.thick or 0.03)
+
+
+# --- reading a photograph ---------------------------------------------------------
+
+
+def read_frame(
+    session: Session, frame: BoxFrame, image: Image.Image, shift: tuple[float, float] = (0.0, 0.0),
+) -> list[TubeReading]:
+    """Read every tube off one photograph, and follow what went in or out.
+    `shift` is how far the camera stands from where the boxes were drawn."""
+    readings = []
+    for tube in tubes(session):
+        roi = (tube.x + shift[0], tube.y + shift[1], tube.w, tube.h)
+        seen = tube_vision.read(image, roi, _marks(tube))
+        if seen is None:
+            continue
+        if seen.marks is not None:
+            tube.zero, tube.full, tube.thick = seen.marks.zero, seen.marks.full, seen.marks.thick
+            tube.marks_at = frame.taken_at
+        if seen.state != SAMPLE and open_sample(session, tube.id) is None and _last_state(session, tube.id) == seen.state:
+            continue  # standing as it stood: nothing new to write down
+        reading = TubeReading(
+            tube_id=tube.id, frame_id=frame.id, taken_at=frame.taken_at,
+            state=seen.state, level=seen.level, confidence=seen.confidence,
+        )
+        session.add(reading)
+        session.flush()
+        readings.append(reading)
+        _follow(session, tube, reading)
+    link_waiting(session, frame.taken_at)
+    return readings
+
+
+def _last_state(session: Session, tube_id: int) -> str | None:
+    return session.scalars(
+        select(TubeReading.state).where(TubeReading.tube_id == tube_id)
+        .order_by(TubeReading.taken_at.desc(), TubeReading.id.desc()).limit(1)
+    ).first()
+
+
+def reread_latest(session: Session) -> None:
+    """A tube's box was just drawn: read the newest photograph again, so the
+    page says at once what the camera makes of it."""
+    from app.services import box  # it reads this module
+
+    frame = box.latest_frame(session)
+    if frame is None or frame.unusual:
+        return
+    try:
+        image = Image.open(box.frame_file(frame))
+        image.load()
+    except (OSError, box.BoxError):
+        return
+    for reading in session.scalars(select(TubeReading).where(TubeReading.frame_id == frame.id)):
+        session.delete(reading)
+    session.flush()
+    read_frame(session, frame, image)
+    session.commit()
+
+
+def open_sample(session: Session, tube_id: int) -> TubeSample | None:
+    return session.scalars(
+        select(TubeSample).where(TubeSample.tube_id == tube_id, TubeSample.removed_at.is_(None))
+        .order_by(TubeSample.placed_at.desc()).limit(1)
+    ).first()
+
+
+def _follow(session: Session, tube: BoxTube, reading: TubeReading) -> None:
+    sample = open_sample(session, tube.id)
+    if reading.state == SAMPLE:
+        if sample is None:
+            session.add(TubeSample(tube_id=tube.id, placed_at=reading.taken_at))
+            session.flush()
+        return
+    if sample is None or reading.state not in (EMPTY, ABSENT):
+        return
+    last = list(session.scalars(
+        select(TubeReading).where(TubeReading.tube_id == tube.id, TubeReading.taken_at <= reading.taken_at)
+        .order_by(TubeReading.taken_at.desc()).limit(SEEN_TWICE)
+    ))
+    if len(last) >= SEEN_TWICE and all(r.state in (EMPTY, ABSENT) for r in last):
+        sample.removed_at = last[-1].taken_at
+
+
+# --- whose sample it is -------------------------------------------------------------
+
+
+def _live_bakes(session: Session) -> list[Bake]:
+    return list(session.scalars(
+        select(Bake).where(Bake.status == BakeStatus.IN_PROGRESS, Bake.archived.is_(False))
+    ))
+
+
+def _own(session: Session, log_id: int) -> TubeSample | None:
+    return session.scalars(
+        select(TubeSample).where(TubeSample.stage_log_id == log_id).order_by(TubeSample.placed_at.desc()).limit(1)
+    ).first()
+
+
+def sample_for(session: Session, log) -> TubeSample | None:
+    """The sample that speaks for this step: its own, else one taken at an
+    earlier step of the same bake that is still in the box."""
+    if getattr(log, "bake_id", None) is None:
+        return None
+    own = _own(session, log.id)
+    if own is not None:
+        return own
+    return session.scalars(
+        select(TubeSample).where(TubeSample.bake_id == log.bake_id, TubeSample.removed_at.is_(None))
+        .order_by(TubeSample.placed_at.desc()).limit(1)
+    ).first()
+
+
+def waiting_steps(session: Session) -> list[BakeStageLog]:
+    """Running steps that want a sample and have none, newest first."""
+    found = [
+        log for bake in _live_bakes(session) for log in bake.stage_logs
+        if log.rise_pct and log.is_running and sample_for(session, log) is None
+    ]
+    return sorted(found, key=lambda log: log.actual_start, reverse=True)
+
+
+def unclaimed(session: Session) -> list[TubeSample]:
+    return list(session.scalars(
+        select(TubeSample).where(TubeSample.removed_at.is_(None), TubeSample.stage_log_id.is_(None))
+        .order_by(TubeSample.placed_at)
+    ))
+
+
+def link_waiting(session: Session, now: datetime) -> int:
+    """Give each unclaimed sample to the one step that was waiting for it.
+    Two samples and one step, or one sample and two steps: nobody is given
+    anything, and the bake's page asks."""
+    samples = [s for s in unclaimed(session) if now - s.placed_at <= LINK_WINDOW]
+    steps = waiting_steps(session)
+    linked = 0
+    for sample in samples:
+        near = [log for log in steps if abs(log.actual_start - sample.placed_at) <= LINK_WINDOW]
+        if len(near) != 1 or len(samples) != 1:
+            continue
+        claim(session, sample, near[0], by="auto")
+        steps.remove(near[0])
+        linked += 1
+    return linked
+
+
+def claim(session: Session, sample: TubeSample, log: BakeStageLog, by: str = "baker") -> None:
+    sample.stage_log_id, sample.bake_id, sample.linked_by = log.id, log.bake_id, by
+    session.flush()
+
+
+# --- how far it has risen -------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Point:
+    at: datetime
+    pct: float
+
+
+@dataclass
+class Rise:
+    sample: TubeSample
+    tube: BoxTube | None
+    points: list[Point] = field(default_factory=list)
+    target: int | None = None
+    #: The second photograph running at the target, or the one that showed
+    #: it had stopped.
+    ready_at: datetime | None = None
+    #: Why: "target" or "peak".
+    ready_by: str | None = None
+    fresh: bool = False
+    #: Percent an hour, lately; None when it cannot be said.
+    pace: float | None = None
+    #: When it reaches the target at that pace.
+    eta: datetime | None = None
+
+    @property
+    def now_pct(self) -> float | None:
+        return self.points[-1].pct if self.points else None
+
+    @property
+    def high_pct(self) -> float | None:
+        return max(p.pct for p in self.points) if self.points else None
+
+    @property
+    def last_at(self) -> datetime | None:
+        return self.points[-1].at if self.points else None
+
+
+def points(session: Session, sample: TubeSample) -> list[Point]:
+    stmt = select(TubeReading).where(
+        TubeReading.tube_id == sample.tube_id, TubeReading.taken_at >= sample.placed_at,
+        TubeReading.state == SAMPLE, TubeReading.level.is_not(None),
+    ).order_by(TubeReading.taken_at)
+    if sample.removed_at is not None:
+        stmt = stmt.where(TubeReading.taken_at < sample.removed_at)
+    readings = list(session.scalars(stmt))
+    if not readings:
+        return []
+    early = [r.level for r in readings if r.taken_at - sample.placed_at <= BASE_WINDOW]
+    base = min(early or [readings[0].level])
+    return [Point(r.taken_at, tube_vision.rise_percent(r.level, base)) for r in readings]
+
+
+def _ready(found: list[Point], target: int | None) -> tuple[datetime, str] | None:
+    high = None
+    for i, p in enumerate(found):
+        if target and i >= SEEN_TWICE - 1 and all(q.pct >= target for q in found[i - SEEN_TWICE + 1:i + 1]):
+            return p.at, "target"
+        if high is not None and high >= PEAK_FROM and i >= 1 and all(
+            q.pct <= high - PEAK_DROP for q in found[i - 1:i + 1]
+        ):
+            return p.at, "peak"
+        high = p.pct if high is None else max(high, p.pct)
+    return None
+
+
+def rise_of(session: Session, sample: TubeSample, target: int | None, now: datetime) -> Rise:
+    found = points(session, sample)
+    rise = Rise(sample=sample, tube=session.get(BoxTube, sample.tube_id), points=found, target=target)
+    ready = _ready(found, target)
+    if ready:
+        rise.ready_at, rise.ready_by = ready
+    if found:
+        rise.fresh = sample.is_open and now - found[-1].at <= FRESH
+        back = [p for p in found if found[-1].at - p.at <= PACE_OVER]
+        hours = (back[-1].at - back[0].at).total_seconds() / 3600
+        if len(back) >= 3 and hours >= 0.25:
+            rise.pace = round((back[-1].pct - back[0].pct) / hours, 1)
+            if target and not ready and rise.pace > 1 and rise.fresh:
+                rise.eta = found[-1].at + timedelta(hours=(target - found[-1].pct) / rise.pace)
+    return rise
+
+
+def ready_moments(session: Session, log: BakeStageLog) -> tuple[datetime, ...]:
+    """When this step's sample said the rise was done: at most one moment,
+    and none once the step is finished or before it has begun."""
+    if not log.rise_pct or not log.is_running:
+        return ()
+    sample = sample_for(session, log)
+    if sample is None:
+        return ()
+    ready = _ready(points(session, sample), log.rise_pct)
+    if ready is None or ready[0] < log.actual_start:
+        return ()
+    return (ready[0],)
+
+
+def watching(session: Session, log: BakeStageLog, now: datetime) -> bool:
+    """Whether a sample is being read for this running step: its clock then
+    says nothing at its end, because the dough is doing the saying."""
+    if not log.rise_pct or not log.is_running:
+        return False
+    sample = sample_for(session, log)
+    if sample is None or not sample.is_open:
+        return False
+    found = points(session, sample)
+    return bool(found) and now - found[-1].at <= FRESH
+
+
+def said(rise: Rise, log, following: str | None) -> str:
+    """The one line a risen sample puts in front of the baker."""
+    pct = rise.now_pct if rise.ready_by == "peak" else max(rise.now_pct or 0, rise.target or 0)
+    then = f": {following} now" if following else ""
+    if rise.ready_by == "peak":
+        return f"{log.name} — the sample has stopped rising, at {rise.high_pct:.0f}%{then}"
+    return f"{log.name} — the sample has risen {pct:.0f}%{then}"
+
+
+def following(log: BakeStageLog) -> str | None:
+    """The next step of the bake, by name, as the thing to do now."""
+    later = [one for one in log.bake.stage_logs if one.seq > log.seq and not one.is_done]
+    return later[0].name if later else None
+
+
+# --- what the bake's page draws -----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Chart:
+    width: int
+    height: int
+    plot: tuple[int, int, int, int]
+    line: str
+    target_y: float | None
+    ready_x: float | None
+    rise_ticks: list[tuple[float, str]]
+    time_ticks: list[tuple[float, str]]
+    steps: list[tuple[float, str]]      # x, name: where each step of the bake began
+
+
+@dataclass
+class Card:
+    rise: Rise
+    log: BakeStageLog | None
+    chart: Chart | None
+    #: 0..1 up the drawn tube: where the dough stands and where done is.
+    fill: float = 0.0
+    mark: float | None = None
+    #: The two bands on the same scale: the fill line and double.
+    zero: float = 0.5
+    double: float = 1.0
+    words: str = ""
+    state: str = "rising"     # rising, ready, stale, gone
+
+
+@dataclass
+class BakeTubes:
+    cards: list[Card] = field(default_factory=list)
+    #: The step that wants a sample and has none.
+    ask: BakeStageLog | None = None
+    #: A tube standing empty, to fill.
+    free: list[BoxTube] = field(default_factory=list)
+    #: Samples in the box nobody has claimed.
+    loose: list[tuple[TubeSample, BoxTube | None]] = field(default_factory=list)
+
+    @property
+    def any(self) -> bool:
+        return bool(self.cards or self.ask)
+
+
+WIDTH, HEIGHT = 640, 200
+LEFT, RIGHT, TOP, BOTTOM = 44, 14, 12, 26
+
+
+def _chart(rise: Rise, bake: Bake, now: datetime, tz: tzinfo) -> Chart | None:
+    if len(rise.points) < 2:
+        return None
+    start = rise.sample.placed_at
+    end = max(rise.sample.removed_at or now, rise.points[-1].at, start + timedelta(hours=1))
+    span = (end - start).total_seconds()
+    x0, x1, y0, y1 = LEFT, WIDTH - RIGHT, TOP, HEIGHT - BOTTOM
+    top = max([p.pct for p in rise.points] + [float(rise.target or 0) * 1.15, 50.0])
+    top = 25.0 * math.ceil(top / 25)
+    low = min([p.pct for p in rise.points] + [0.0])
+    low = -25.0 * math.ceil(-low / 25) if low < 0 else 0.0
+
+    def x(at: datetime) -> float:
+        return x0 + (x1 - x0) * (at - start).total_seconds() / span
+
+    def y(value: float) -> float:
+        return y1 - (y1 - y0) * (value - low) / (top - low)
+
+    step = 25.0 if top - low <= 150 else 50.0
+    hours = max(1, round(span / 3600 / 5))
+    ticks = []
+    mark = (start.astimezone(tz) + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+    while mark <= end.astimezone(tz):
+        if mark.hour % hours == 0:
+            ticks.append((x(mark), f"{mark:%H:%M}"))
+        mark += timedelta(hours=1)
+    return Chart(
+        width=WIDTH, height=HEIGHT, plot=(x0, y0, x1, y1),
+        line=" ".join(f"{x(p.at):.1f},{y(p.pct):.1f}" for p in rise.points),
+        target_y=y(rise.target) if rise.target else None,
+        ready_x=x(rise.ready_at) if rise.ready_at else None,
+        rise_ticks=[(y(v), f"{v:.0f}%") for v in (low + step * i for i in range(40)) if v <= top],
+        time_ticks=ticks,
+        steps=[
+            (x(log.actual_start), log.name) for log in bake.stage_logs
+            if log.actual_start is not None and start < log.actual_start < end
+        ],
+    )
+
+
+def _card(session: Session, sample: TubeSample, bake: Bake, now: datetime, tz: tzinfo) -> Card:
+    logs = {log.id: log for log in bake.stage_logs}
+    log = logs.get(sample.stage_log_id)
+    # The step it is judged by: the one running now if that wants a rise,
+    # else the one it was taken at.
+    running = next((one for one in bake.stage_logs if one.is_running and one.rise_pct), None)
+    judged = running if running is not None and sample.is_open else log
+    target = judged.rise_pct if judged is not None else None
+    rise = rise_of(session, sample, target, now)
+    top = max(float(target or 100) * 1.25, (rise.high_pct or 0) * 1.05, 125.0)
+    card = Card(rise=rise, log=judged, chart=_chart(rise, bake, now, tz))
+    card.zero, card.double = 100 / (100 + top), 200 / (100 + top)
+    card.fill = max(0.04, min(1.0, (100 + (rise.now_pct or 0)) / (100 + top)))
+    card.mark = (100 + target) / (100 + top) if target else None
+    name = rise.tube.name if rise.tube else "The tube"
+    if not sample.is_open:
+        card.state, card.words = "gone", f"{name} came out of the box."
+    elif rise.now_pct is None:
+        card.state, card.words = "stale", f"{name} is in the box; the camera has not read it yet."
+    elif rise.ready_at and judged is not None and judged.is_running:
+        card.state = "ready"
+        card.words = said(rise, judged, following(judged))
+    elif not rise.fresh:
+        card.state, card.words = "stale", f"{name} has not been read lately."
+    else:
+        card.words = f"Risen {rise.now_pct:.0f}%" + (f", done at {target}%" if target else "")
+    return card
+
+
+def for_bake(session: Session, bake: Bake, now: datetime, tz: tzinfo) -> BakeTubes | None:
+    """Everything the bake's page says about its samples; None when there
+    are no tubes and this bake never had one."""
+    samples = list(session.scalars(
+        select(TubeSample).where(TubeSample.bake_id == bake.id).order_by(TubeSample.placed_at)
+    ))
+    if not samples and not any_tubes(session):
+        return None
+    view = BakeTubes(cards=[_card(session, s, bake, now, tz) for s in samples])
+    if bake.status is BakeStatus.IN_PROGRESS:
+        view.ask = next(
+            (log for log in bake.stage_logs
+             if log.rise_pct and log.is_running and sample_for(session, log) is None), None,
+        )
+    if view.ask is not None:
+        by_id = {t.id: t for t in tubes(session)}
+        view.loose = [(s, by_id.get(s.tube_id)) for s in unclaimed(session)]
+        for tube in by_id.values():
+            last = session.scalars(
+                select(TubeReading).where(TubeReading.tube_id == tube.id)
+                .order_by(TubeReading.taken_at.desc()).limit(1)
+            ).first()
+            if open_sample(session, tube.id) is None and (last is None or last.state != SAMPLE):
+                view.free.append(tube)
+    return view if view.any else None
+
+
+# --- what the box's set-up page draws ------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Standing:
+    tube: BoxTube
+    state: str | None            # the newest reading's, None when never read
+    level: float | None
+    words: str
+
+
+_WORDS = {
+    EMPTY: "empty, both bands seen",
+    ABSENT: "not in its place",
+    UNMARKED: "no bands seen yet",
+    None: "not read yet",
+}
+
+
+def standing(session: Session) -> list[Standing]:
+    out = []
+    for tube in tubes(session):
+        last = session.scalars(
+            select(TubeReading).where(TubeReading.tube_id == tube.id).order_by(TubeReading.taken_at.desc()).limit(1)
+        ).first()
+        state = last.state if last is not None else None
+        if state == SAMPLE:
+            words = f"a sample, {last.level * 100:.0f}% of the way between the bands"
+        else:
+            words = _WORDS.get(state, state or "")
+        out.append(Standing(tube, state, last.level if last else None, words))
+    return out

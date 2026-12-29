@@ -25,6 +25,8 @@ from app.models.setting import (
     FOLD_EVERY_CHOICES,
     FOLD_SETS_CHOICES,
     LID_OFF_CHOICES,
+    SAMPLE_BULK_CHOICES,
+    SAMPLE_LEVAIN_CHOICES,
     PREHEAT_OVEN_CHOICES,
     PREHEAT_POT_CHOICES,
     RIBBON_SPAN_CHOICES,
@@ -74,6 +76,10 @@ def _page_context(ctx: ViewContext, errors: list[str] | None = None) -> dict:
         "fold_every_choices": FOLD_EVERY_CHOICES,
         "lid_off_after_min": settings_store.lid_stays_on_min(session),
         "lid_off_choices": LID_OFF_CHOICES,
+        "sample_bulk_pct": settings_store.sample_bulk_pct(session),
+        "sample_bulk_choices": SAMPLE_BULK_CHOICES,
+        "sample_levain_pct": settings_store.sample_levain_pct(session),
+        "sample_levain_choices": SAMPLE_LEVAIN_CHOICES,
         # Held in Celsius, typed in whichever unit is on display.
         "ferment_temp": temp_in(
             settings_store.default_ferment_temp_c(session), ctx.temp_unit
@@ -329,6 +335,8 @@ def save_reminders(
     fold_sets: Annotated[str, Form()] = "",
     fold_every_min: Annotated[str, Form()] = "",
     lid_off_after_min: Annotated[str, Form()] = "",
+    sample_bulk_pct: Annotated[str, Form()] = "",
+    sample_levain_pct: Annotated[str, Form()] = "",
 ):
     """Stretch-and-folds during the bulk, and the lid coming off the pot.
 
@@ -348,6 +356,14 @@ def save_reminders(
         (
             "lid_off_after_min", lid_off_after_min, LID_OFF_CHOICES,
             "The lid must come off after 15, 20, 25 or 30 minutes, or not at all.",
+        ),
+        (
+            "sample_bulk_pct", sample_bulk_pct, SAMPLE_BULK_CHOICES,
+            "Pick one of the rises listed for the bulk.",
+        ),
+        (
+            "sample_levain_pct", sample_levain_pct, SAMPLE_LEVAIN_CHOICES,
+            "Pick one of the rises listed for the levain.",
         ),
     ]
 

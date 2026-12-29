@@ -163,6 +163,9 @@ class RecipeStage(Base):
     duration_min: Mapped[int | None] = mapped_column(Integer)
     temp_c: Mapped[float | None] = mapped_column(Float)
     notes: Mapped[str | None] = mapped_column(Text)
+    #: For a rise: how far a sample in a tube should have risen when this
+    #: stage is done, as a percentage. Null: the recipe does not say.
+    rise_pct: Mapped[int | None] = mapped_column(Integer)
 
     version: Mapped[RecipeVersion] = relationship(back_populates="stages")
 

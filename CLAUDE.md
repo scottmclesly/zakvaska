@@ -455,6 +455,39 @@ back; there are no commands for it. Things to hold to:
   `bridge.py --node box-node`. With two boards plugged in each bridge asks
   the boards their names (`find_port(node=...)`) and never guesses.
 
+**Sample tubes** (1.40.0, Scott, 2026-12-29; `services/tubes.py`,
+`services/tube_vision.py`). A pinch of the dough in a banded tube in the
+box, so a rise is done by what the camera saw. Things to hold to:
+- **The bands are the scale.** Top edge of the lower band is the fill line
+  (0), bottom edge of the upper is double (1): a `TubeReading.level` is in
+  those band units, and the rise is `(1 + level) / (1 + base)`, the base
+  being the lowest the sample stood in its first 20 minutes. Never a
+  percentage stored. The opposite of a jar, where a band hides the level.
+- **A tube is a place** (`BoxTube`, drawn on `/box/setup`, saved by
+  `POST /box/tube`). Its bands (`zero`, `full`, `thick`) are learnt only
+  from a photograph of it standing empty; a tube with no bands seen is
+  `unmarked` and is read for nothing. The upper band, found again near
+  where it stood, is what lets a tube put back a little off read the same.
+- **In and out is seen, never asked** (`tubes._follow`): dough opens a
+  `TubeSample`, empty or absent twice running closes it. A photograph that
+  is not normal says nothing about the tubes.
+- **Whose it is**: the one running step that wants a sample and began
+  within `LINK_WINDOW` of it (`link_waiting`), else the baker's word
+  (`POST /bakes/{id}/stages/{log}/sample`). Two candidates: nobody's.
+- **Not a step**, for the reason a fold is not: `rise_pct` on the step
+  (`BakeStageLog`, from `RecipeStage.rise_pct`, else the settings
+  `sample_bulk_pct`/`sample_levain_pct` when a tube exists), written by
+  `followalong.midway_reminders`. A later step with a figure and no sample
+  of its own reads the bake's tube still in the box (`sample_for`).
+- **The alert is a moment read off the readings** (`ready_moments`,
+  `AlertKind.RISE_READY`): the second photograph running at the figure, or
+  a sample clearly turned down. Reconciled like every stage alert, so it is
+  made once. While `tubes.watching`, the step's planned end is not a
+  `STAGE_DUE` moment; a tube gone quiet gives it back to the clock.
+- The jar tracker leaves tube places out (`box_track.look(ignore=)`).
+- Tested against drawn tubes (`tests/synth_tubes.py`). No banded tube has
+  been photographed: every number in `tube_vision.py` is a first setting.
+
 **Nodes on Wi-Fi** (`docs/node-protocol.md` is the contract; firmware and
 app are both written to it). The counter node is given Wi-Fi over USB, is
 paired with a token, and then posts its own lines without a bridge. Things

@@ -188,13 +188,20 @@ def _reconcile_stages(
     """
     grace = now - timedelta(hours=followalong.STAGE_GRACE_H)
 
+    from app.services import tubes
+
     for bake in followalong.live_bakes(session):
         for log in bake.stage_logs:
+            due = followalong.stage_due_moments(log)
+            if tubes.watching(session, log, now):
+                # A sample of this dough is being read: the rise is done
+                # when it says so, and the clock's end says nothing.
+                due = tuple(at for at in due if at != log.planned_end)
             _reconcile_moments(
                 session,
                 log,
                 AlertKind.STAGE_DUE,
-                followalong.stage_due_moments(log),
+                due,
                 now=now,
                 grace=grace,
                 result=result,
@@ -230,6 +237,17 @@ def _reconcile_stages(
                 log,
                 AlertKind.LID_OFF_DUE,
                 (lid_off,) if lid_off is not None else (),
+                now=now,
+                grace=grace,
+                result=result,
+            )
+            # What the sample tube saw: the one alert here that comes from
+            # the dough and not from the plan.
+            _reconcile_moments(
+                session,
+                log,
+                AlertKind.RISE_READY,
+                tubes.ready_moments(session, log),
                 now=now,
                 grace=grace,
                 result=result,
@@ -308,6 +326,20 @@ def headline(alert: Alert, temp_unit: str = "F") -> str:
                 f"of {len(sets)}"
             )
         return alert.subject
+
+    if alert.kind is AlertKind.RISE_READY:
+        from sqlalchemy.orm import object_session
+
+        from app.services import tubes
+
+        session = object_session(alert)
+        sample = tubes.sample_for(session, log) if session is not None else None
+        if sample is None:
+            return alert.subject
+        rise = tubes.rise_of(session, sample, log.rise_pct, alert.due_at)
+        if rise.ready_at is None:
+            return alert.subject
+        return tubes.said(rise, log, tubes.following(log))
 
     if alert.kind is AlertKind.LID_OFF_DUE:
         left = (log.planned_min or 0) - (log.lid_off_after_min or 0)

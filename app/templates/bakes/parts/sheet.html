@@ -83,6 +83,9 @@
       {{ log.fold_sets }} sets of folds, {{ log.fold_every_min }} min apart, once this is started
     </p>
     {% endif %}
+    {% if log.rise_pct and not log.is_done %}
+    <p class="stage-midway muted small">Done when its sample tube has risen {{ log.rise_pct }}%</p>
+    {% endif %}
     {% if lid_off %}
     <p class="stage-midway muted small">Lid off at {{ lid_off | local_time }}</p>
     {% elif log.lid_off_after_min and not log.is_done %}

@@ -65,6 +65,7 @@ def _parse_rows(
     durations: list[str],
     temps: list[str],
     stage_notes: list[str],
+    stage_rises: list[str] = (),
 ) -> tuple[list, list, float | None, list[str]]:
     """Turn the parallel form arrays into specs. Blank rows are dropped.
 
@@ -144,6 +145,12 @@ def _parse_rows(
                 temps[index] if index < len(temps) else "",
                 field=f"Temperature for {name}",
             )
+            rise = f.opt_int(
+                stage_rises[index] if index < len(stage_rises) else "",
+                field=f"Sample rise for {name}",
+            )
+            if rise is not None and not 0 <= rise <= 400:
+                raise ValueError(f"Sample rise for {name} is a percentage from 0 to 400.")
         except ValueError as exc:
             errors.append(str(exc))
             continue
@@ -155,6 +162,7 @@ def _parse_rows(
                 # Typed in the user's unit; stored in Celsius.
                 temp_c=temp_to_celsius(typed_temp, ctx.temp_unit),
                 notes=f.opt_str(stage_notes[index] if index < len(stage_notes) else ""),
+                rise_pct=rise or None,
             )
         )
 
@@ -253,11 +261,12 @@ def create_recipe(
     stage_duration: Annotated[list[str], Form()] = [],
     stage_temp: Annotated[list[str], Form()] = [],
     stage_notes: Annotated[list[str], Form()] = [],
+    stage_rise: Annotated[list[str], Form()] = [],
 ):
     ingredients, stages, batch_flour_g, errors = _parse_rows(
         ctx, ingredient_name, ingredient_role, ingredient_pct,
         ingredient_amount, ingredient_notes,
-        stage_name, stage_duration, stage_temp, stage_notes,
+        stage_name, stage_duration, stage_temp, stage_notes, stage_rise,
     )
     if not f.opt_str(name):
         errors.append("A recipe needs a name.")
@@ -407,12 +416,13 @@ def edit_recipe(
     stage_duration: Annotated[list[str], Form()] = [],
     stage_temp: Annotated[list[str], Form()] = [],
     stage_notes: Annotated[list[str], Form()] = [],
+    stage_rise: Annotated[list[str], Form()] = [],
 ):
     recipe = _load(ctx, recipe_id)
     ingredients, stages, batch_flour_g, errors = _parse_rows(
         ctx, ingredient_name, ingredient_role, ingredient_pct,
         ingredient_amount, ingredient_notes,
-        stage_name, stage_duration, stage_temp, stage_notes,
+        stage_name, stage_duration, stage_temp, stage_notes, stage_rise,
     )
     if not f.opt_str(name):
         errors.append("A recipe needs a name.")

@@ -181,6 +181,9 @@ class Alert(Base):
             return "Stretch and fold"
         if self.kind is AlertKind.LID_OFF_DUE:
             return "Take the lid off"
+        if self.kind is AlertKind.RISE_READY:
+            name = self.stage_log.name if self.stage_log is not None else "The dough"
+            return f"{name} — the sample has risen"
         if self.stage_log is not None:
             return self.stage_log.name
         if self.ingredient_id is not None:

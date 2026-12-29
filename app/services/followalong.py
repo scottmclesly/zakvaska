@@ -671,6 +671,7 @@ def midway_reminders(
     places = hints.places_for(key, name)
     found: dict[str, int | None] = {
         "fold_sets": None, "fold_every_min": None, "lid_off_after_min": None,
+        "rise_pct": _rise_target(session, places, name, version),
     }
     if "bulk" in places and hints.dough_of(version) != "rye":
         sets = settings_store.fold_sets(session)
@@ -682,6 +683,29 @@ def midway_reminders(
         if after and (not minutes or after < minutes):
             found["lid_off_after_min"] = after
     return found
+
+
+def _rise_target(session: Session, places: tuple[str, ...], name: str | None, version) -> int | None:
+    """How far a sample tube should rise for this step to be done.
+
+    The recipe's own figure for the stage of this name, where it gives one.
+    Otherwise the settings', for a bulk ferment and a levain's rise, and
+    only in a kitchen that has a tube in its proofing box: with no tube to
+    look at there is nothing to wait for. Every other step is the clock's.
+    """
+    from app.services import tubes
+
+    wanted = (name or "").strip().lower()
+    for stage in getattr(version, "stages", None) or ():
+        if getattr(stage, "rise_pct", None) and stage.name.strip().lower() == wanted:
+            return stage.rise_pct
+    if not tubes.any_tubes(session):
+        return None
+    if "bulk" in places:
+        return settings_store.sample_bulk_pct(session) or None
+    if "levain_rise" in places:
+        return settings_store.sample_levain_pct(session) or None
+    return None
 
 
 def _began(log: BakeStageLog) -> datetime | None:

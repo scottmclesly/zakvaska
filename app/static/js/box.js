@@ -13,9 +13,15 @@
   var save = document.getElementById("box-roi-save");
   var start = null;
 
+  function radio() {
+    return document.querySelector('input[name="pick"]:checked');
+  }
   function picked() {
-    var radio = document.querySelector('input[name="pick"]:checked');
-    return radio ? radio.value : "";
+    return radio() ? radio().value : "";
+  }
+  // A sample tube is picked from the same list and saved to its own address.
+  function isTube() {
+    return !!(radio() && radio().dataset.tube);
   }
   function at(event) {
     var r = frame.getBoundingClientRect();
@@ -35,11 +41,17 @@
     return { x: x, y: y, w: w, h: h };
   }
   function highlight() {
-    var jar = picked();
-    form.elements.jar_id.value = jar;
-    clear.elements.jar_id.value = jar;
+    var jar = picked(), tube = isTube();
+    form.action = tube ? "/box/tube" : "/box/roi";
+    clear.action = tube ? "/box/tube/clear" : "/box/roi/clear";
+    form.elements.jar_id.value = tube ? "" : jar;
+    clear.elements.jar_id.value = tube ? "" : jar;
+    form.elements.tube_id.value = tube ? jar : "";
+    clear.elements.tube_id.value = tube ? jar : "";
+    form.elements.jar_id.disabled = clear.elements.jar_id.disabled = tube;
+    form.elements.tube_id.disabled = clear.elements.tube_id.disabled = !tube;
     frame.querySelectorAll(".box-roi[data-jar]").forEach(function (el) {
-      el.dataset.picked = el.dataset.jar === jar ? "1" : "0";
+      el.dataset.picked = el.dataset.jar === jar && !!el.dataset.tube === tube ? "1" : "0";
     });
   }
 
@@ -56,7 +68,7 @@
     if (!start) return;
     var box = draw(start, at(event));
     start = null;
-    var fits = box.w >= 0.02 && box.h >= 0.05;
+    var fits = isTube() ? box.w >= 0.01 && box.h >= 0.1 : box.w >= 0.02 && box.h >= 0.05;
     save.disabled = !fits;
     if (!fits) { draft.hidden = true; return; }
     ["x", "y", "w", "h"].forEach(function (k) { form.elements[k].value = box[k].toFixed(4); });

@@ -45,6 +45,8 @@ class StageSpec:
     duration_min: int | None = None
     temp_c: float | None = None
     notes: str | None = None
+    #: How far a sample tube rises for this stage to be done, in percent.
+    rise_pct: int | None = None
 
 
 def percentages_from_amounts(specs: Sequence[IngredientSpec]) -> float | None:
@@ -169,6 +171,7 @@ def _populate(
                 duration_min=spec.duration_min,
                 temp_c=spec.temp_c,
                 notes=spec.notes,
+                rise_pct=spec.rise_pct,
             )
         )
     session.flush()
@@ -266,6 +269,7 @@ def specs_from_version(
             duration_min=s.duration_min,
             temp_c=s.temp_c,
             notes=s.notes,
+            rise_pct=s.rise_pct,
         )
         for s in version.stages
     ]

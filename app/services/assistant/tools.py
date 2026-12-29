@@ -520,7 +520,28 @@ def _step_full(ctx: ViewContext, bake: Bake, log_row: BakeStageLog) -> dict:
         "folds_at": [_when(ctx, one) for one in folds] or None,
         "lid_off_at": _when(ctx, lid_off),
         "preheat_at": _when(ctx, followalong.preheat_moment(log_row)),
+        **_sample(ctx, log_row),
     }
+
+
+def _sample(ctx: ViewContext, log_row: BakeStageLog) -> dict:
+    """What the step's sample tube says, where the step waits for one."""
+    if not log_row.rise_pct:
+        return {}
+    from app.services import tubes
+
+    out: dict = {"done_at_sample_rise_pct": log_row.rise_pct}
+    sample = tubes.sample_for(ctx.session, log_row)
+    if sample is not None:
+        rise = tubes.rise_of(ctx.session, sample, log_row.rise_pct, ctx.now)
+        out["sample"] = {
+            "in_the_box": sample.is_open,
+            "risen_pct": rise.now_pct,
+            "highest_pct": rise.high_pct,
+            "read_at": _when(ctx, rise.last_at),
+            "reached_at": _when(ctx, rise.ready_at),
+        }
+    return out
 
 
 def _now_view(ctx: ViewContext, bake: Bake) -> followalong.NowView:

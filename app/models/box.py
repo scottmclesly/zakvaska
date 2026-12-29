@@ -20,6 +20,11 @@ of all that is written down.
   really was in one jar in one frame: the truth a reader is tuned and a
   model is trained against (`services/rise_dataset.py`).
 
+- `BoxTube` is a sample tube's place in the picture and the two bands the
+  camera learnt on it; `TubeReading` what one photograph showed there, and
+  `TubeSample` one stay of a sample in the tube, and whose dough it is
+  (`services/tubes.py`).
+
 Readings arrive every half minute and are kept every five (see
 `services/box.py`); the frames are thinned as they age. None of the ids here
 are database foreign keys to `jar`, for the reason in CLAUDE.md.
@@ -159,3 +164,65 @@ class RiseLabel(Base):
     # "baker" or "assistant".
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="baker")
     labelled_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+
+class BoxTube(Base):
+    """A sample tube, by where it stands in the box's photograph."""
+
+    __tablename__ = "box_tube"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(40), nullable=False)
+    # Fractions of the frame: the lit part of the tube, from its inside
+    # floor to above its upper band.
+    x: Mapped[float] = mapped_column(Float, nullable=False)
+    y: Mapped[float] = mapped_column(Float, nullable=False)
+    w: Mapped[float] = mapped_column(Float, nullable=False)
+    h: Mapped[float] = mapped_column(Float, nullable=False)
+    # The photograph the box was drawn on, as a jar's is.
+    frame_id: Mapped[int | None] = mapped_column(Integer)
+    # The two bands, learnt the last time the tube stood empty in view
+    # (`tube_vision.Marks`): shares of the box from its top. Null until then.
+    zero: Mapped[float | None] = mapped_column(Float)
+    full: Mapped[float | None] = mapped_column(Float)
+    thick: Mapped[float | None] = mapped_column(Float)
+    marks_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at = created_at_column()
+
+
+class TubeReading(Base):
+    __tablename__ = "tube_reading"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tube_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    frame_id: Mapped[int | None] = mapped_column(Integer)
+    taken_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, index=True)
+    # empty, sample, absent or unmarked (`services/tube_vision.py`).
+    state: Mapped[str] = mapped_column(String(12), nullable=False)
+    # For a sample, in band units: 0 the fill line, 1 double. As read: the
+    # rise is worked out against the sample's own first levels when asked.
+    level: Mapped[float | None] = mapped_column(Float)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+
+
+class TubeSample(Base):
+    """One stay of a sample in a tube: from the photograph that first showed
+    dough in it to the one that showed it gone."""
+
+    __tablename__ = "tube_sample"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tube_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    placed_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, index=True)
+    removed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # Whose dough it is: the step of a bake it was taken at. Plain integers.
+    # Null for a sample nobody has claimed.
+    bake_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    stage_log_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    # Who said whose it is: "auto" (the step that was waiting) or "baker".
+    linked_by: Mapped[str | None] = mapped_column(String(16))
+
+    @property
+    def is_open(self) -> bool:
+        return self.removed_at is None

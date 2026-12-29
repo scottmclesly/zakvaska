@@ -161,6 +161,14 @@ class BakeStageLog(Base):
     #: that already splits its bake into covered and uncovered stages.
     lid_off_after_min: Mapped[int | None] = mapped_column(Integer)
 
+    #: How far a sample of this dough, in a tube in the proofing box, should
+    #: rise for the step to be done, as a percentage (`services/tubes.py`).
+    #: From the recipe's stage where it says, else the settings, when the
+    #: bake is written down. Null: this step is not watched by a sample.
+    #: Not a step for the reason a fold is not: taking the sample is
+    #: something done as the rise begins.
+    rise_pct: Mapped[int | None] = mapped_column(Integer)
+
     #: The planned end that re-planning keeps, for a step that stretches
     #: or shrinks to meet it: a cold retard, whose end is the hour the
     #: baker chose to bake. Null for every other step, which keeps its

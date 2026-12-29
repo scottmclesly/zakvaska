@@ -1581,7 +1581,7 @@ table.data tfoot td { background: var(--paper); font-weight: 650; border-bottom:
 @media (min-width: 720px) {
   .repeat-head { display: grid; }
   .ingredient-row { grid-template-columns: 2fr 1.1fr 1fr 0.7fr 1.6fr; }
-  .stage-row { grid-template-columns: 2fr 0.8fr 0.8fr 2fr; }
+  .stage-row { grid-template-columns: 2fr 0.8fr 0.8fr 0.8fr 2fr; }
   .repeat-head.repeat-row { align-items: center; padding: 0 0 var(--s-1); }
 }
 
@@ -5377,3 +5377,31 @@ table.cheese-pair thead th { text-transform: none; vertical-align: bottom; lette
 .cheese-pair thead svg { display: block; width: 96px; height: auto; }
 .cheese-pair .is-changed td { font-weight: 650; background: color-mix(in srgb, var(--butter) 16%, transparent); }
 .cheese-curd { padding: var(--s-3) var(--card-pad); border-top: 1px solid var(--line); }
+
+/* A bake's sample tube (partials/tube_rise.html): the drawn tube is the
+   indicator, the chart the same rise over time. */
+.tube-rise { display: grid; gap: var(--s-3); margin-bottom: var(--s-4); }
+.tube-rise .section-title { margin: 0; }
+.tr-ask { display: grid; gap: var(--s-2); padding: var(--s-3); border: 1px dashed var(--accent); border-radius: var(--radius); }
+.tr-ask p { margin: 0; }
+.tr-card { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: var(--s-3) var(--s-4); align-items: center; }
+.tr-tube { width: 44px; height: auto; display: block; }
+.tr-glass { fill: var(--paper); stroke: var(--ink-soft); stroke-width: 1.5; }
+.tr-dough { fill: var(--band-rising); }
+.tr-card.is-ready .tr-dough { fill: var(--band-peak); }
+.tr-card.is-stale .tr-dough, .tr-card.is-gone .tr-dough { fill: var(--line); }
+.tr-band { fill: var(--ink); }
+.tr-mark { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 2; }
+.tr-words p { margin: 0; }
+.tr-now { display: flex; align-items: baseline; gap: var(--s-2); flex-wrap: wrap; }
+.tr-pct { font-size: var(--text-xl, 1.6rem); line-height: 1; }
+.tr-card.is-ready .tr-said { font-weight: 700; color: var(--accent); }
+.tr-chart { grid-column: 1 / -1; display: block; width: 100%; height: auto; }
+.tr-target { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.tr-step { stroke: var(--ink-soft); stroke-width: 1; stroke-dasharray: 2 3; }
+.tr-ready { fill: var(--accent); stroke: var(--paper); stroke-width: 2; }
+@media (min-width: 900px) {
+  .tr-card { grid-template-columns: 44px minmax(12rem, 18rem) minmax(0, 1fr); }
+  .tr-chart { grid-column: auto; }
+}
+.box-roi-tube { border-style: dashed; }

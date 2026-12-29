@@ -220,6 +220,31 @@
         <em class="muted small">Cast-iron pot bakes only.</em>
       </label>
     </div>
+    <div class="field-row">
+      <label>
+        <span>Bulk is done when its sample has risen</span>
+        <select name="sample_bulk_pct">
+          {% for choice in sample_bulk_choices %}
+          <option value="{{ choice }}" {% if choice == sample_bulk_pct %}selected{% endif %}>
+            {{ "Not watched" if choice == 0 else choice ~ "%" }}
+          </option>
+          {% endfor %}
+        </select>
+        <em class="muted small">A pinch of the dough in a banded tube in the proofing box. A recipe's own figure wins.</em>
+      </label>
+
+      <label>
+        <span>Levain is ready when its sample has risen</span>
+        <select name="sample_levain_pct">
+          {% for choice in sample_levain_choices %}
+          <option value="{{ choice }}" {% if choice == sample_levain_pct %}selected{% endif %}>
+            {{ "Not watched" if choice == 0 else choice ~ "%" }}
+          </option>
+          {% endfor %}
+        </select>
+        <em class="muted small">Or when it has stopped rising, whichever comes first.</em>
+      </label>
+    </div>
     <div class="row-actions">
       <button class="btn" type="submit">Save reminders</button>
     </div>
