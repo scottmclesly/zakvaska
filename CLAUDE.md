@@ -495,6 +495,10 @@ box, so a rise is done by what the camera saw. Things to hold to:
   a sample clearly turned down. Reconciled like every stage alert, so it is
   made once. While `tubes.watching`, the step's planned end is not a
   `STAGE_DUE` moment; a tube gone quiet gives it back to the clock.
+- **On `/box`** (Scott, 2026-12-29: "indicators for the tubes ... as we
+  have for the main jars"): `tubes.on_photo` gives each tube with bands its
+  two lines and the dough's top on the photograph, and a narrow tile in the
+  jars' row, in standing order. No words on the photograph; not draggable.
 - The jar tracker leaves tube places out (`box_track.look(ignore=)`).
 - **A band is a dip in the light, dough is dark** (1.40.1, the first real
   tubes: marker-pen rings read at 0.5 to 0.76 of the light). `FAINT` finds

@@ -502,6 +502,24 @@ class TestThePages:
         page = client.get("/box/setup")
         assert "Tube 1" in page.text and "empty, both bands seen" in page.text
 
+    def test_the_box_page_draws_an_empty_tube(self, client, session):
+        a_tube(session)
+        photograph(session, T0, None)
+        page = client.get("/box")
+        assert page.status_code == 200
+        assert "bx-tube-full" in page.text and "Tube 1" in page.text and ">empty<" in page.text
+
+    def test_and_a_sample_with_its_rise(self, client, session):
+        a_tube(session)
+        photograph(session, T0, None)
+        for i, level in enumerate((0.0, 0.2, 0.5)):
+            photograph(session, T0 + timedelta(minutes=5 * (i + 1)), level)
+        (mark,) = tubes.on_photo(session, box.latest_frame(session), T0 + timedelta(minutes=16))
+        assert mark.state == "sample" and mark.full_y < mark.level_y < mark.zero_y
+        assert mark.rise.now_pct == pytest.approx(50, abs=6)
+        page = client.get("/box")
+        assert "bx-tube-tile" in page.text and f"{round(mark.rise.now_pct)}%" in page.text
+
     def test_and_taken_away_without_losing_what_it_read(self, client, session):
         tube = a_tube(session)
         photograph(session, T0, None)

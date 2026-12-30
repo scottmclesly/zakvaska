@@ -72,6 +72,19 @@
         </g>
       </g>
       {%- endfor %}
+      {#- A sample tube: its two bands (the lower is 0%, dashed like a jar's
+          fed line; the upper is double), and the dough's top between them. -#}
+      {%- for t in tube_marks %}
+      <g class="bx-mark bx-tube">
+        <title>{{ t.tube.name }}{% if t.rise and t.rise.now_pct is not none %}: risen {{ t.rise.now_pct | round | int }}%{% endif %}. The dashed line is where it was filled to, the upper one is double.</title>
+        <path class="bx-mark-fed" d="M{{ (t.x - 5) | round(1) }} {{ t.zero_y }}h{{ (t.w + 10) | round(1) }}"/>
+        <path class="bx-tube-full" d="M{{ (t.x - 5) | round(1) }} {{ t.full_y }}h{{ (t.w + 10) | round(1) }}"/>
+        {%- if t.level_y is not none %}
+        <path class="bx-mark-case" d="M{{ (t.x - 3) | round(1) }} {{ t.level_y }}h{{ (t.w + 6) | round(1) }}"/>
+        <path class="bx-mark-line" d="M{{ (t.x - 3) | round(1) }} {{ t.level_y }}h{{ (t.w + 6) | round(1) }}"/>
+        {%- endif %}
+      </g>
+      {%- endfor %}
     </svg>
     {%- if marks %}
     <form class="bx-fix" id="bx-fix" method="post" action="/box/level" hidden>
@@ -94,9 +107,28 @@
     {%- endcall %}
     </div>
 
-  {%- if tiles %}
-  <ul class="bx-jars">
-    {%- for tile in tiles %}
+  {%- if row %}
+  <ul class="bx-jars"{% if tube_marks %} style="grid-template-columns:{% for kind, _ in row %} {{ '0.55fr' if kind == 'tube' else '1fr' }}{% endfor %}"{% endif %}>
+    {%- for kind, tile in row %}
+    {%- if kind == "tube" %}
+    {%- set t = tile %}
+    <li class="card">
+      <{{ "a" if t.bake else "div" }} class="bx-jar bx-tube-tile"{% if t.bake %} href="/bakes/{{ t.bake.id }}#sample"{% endif %}>
+        <span class="bx-jar-name">{{ t.tube.name }}</span>
+        {%- if t.rise and t.rise.now_pct is not none and t.state == "sample" %}
+        <strong class="bx-rise">{{ t.rise.now_pct | round | int }}%</strong>
+        <span class="bx-jar-facts">
+          {%- if t.rise.target %}<span title="The step is done at this rise">{{ icon("rise") }}{{ t.rise.target }}%</span>{% endif %}
+          {%- if t.bake %}<span>{{ t.bake.label }}</span>{% endif %}
+        </span>
+        {%- elif t.state == "empty" %}
+        <strong class="bx-rise is-none is-settling" title="Standing empty, both bands seen">empty</strong>
+        {%- else %}
+        <strong class="bx-rise is-none" title="Not in its place, or not read now">– –</strong>
+        {%- endif %}
+      </{{ "a" if t.bake else "div" }}>
+    </li>
+    {%- else %}
     {%- set jar, rise = tile.card.jar, tile.rise %}
     <li class="card">
       <a class="bx-jar" href="/jars/{{ jar.id }}"{% if jar.cap_color %} style="--cap: {{ jar.cap_color }}"{% endif %}>
@@ -115,6 +147,7 @@
         </span>
       </a>
     </li>
+    {%- endif %}
     {%- endfor %}
   </ul>
   {%- endif %}

@@ -20,6 +20,12 @@ copies it onto the GitHub Release.
   and nothing is concluded from a hand in the box. Needs box node firmware
   0.3.4, which is in this release (Settings, Connections, Update).
 
+- **Tubes on The box page.** Each tube whose bands are known is drawn on
+  the photograph: its fill line dashed, as a jar's fed line is, the double
+  line above it, and the dough's top between them. It has a small tile in
+  the row with the jars, in the order they stand: its rise, the rise its
+  step is done at and the bake it belongs to, or "empty".
+
 ### Fixed
 - A tube whose bands are known keeps them: printed graduations or a smear
   that look like a second pair of stripes no longer replace them. Drawing

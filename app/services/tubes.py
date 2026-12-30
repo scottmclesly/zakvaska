@@ -31,6 +31,7 @@ A tube stands for its dough only while both are kept as warm as each other.
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
@@ -580,3 +581,59 @@ def standing(session: Session) -> list[Standing]:
             words = _WORDS.get(state, state or "")
         out.append(Standing(tube, state, last.level if last else None, words))
     return out
+
+
+# --- on the box's own page ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class OnPhoto:
+    """A tube as The box page draws it: where its two bands are on the
+    photograph, where the dough's top is, and how far it has risen."""
+
+    tube: BoxTube
+    #: Pixels of the photograph.
+    x: float
+    w: float
+    zero_y: float
+    full_y: float
+    level_y: float | None
+    state: str | None
+    rise: Rise | None
+    bake: Bake | None
+
+    @property
+    def mid(self) -> float:
+        return self.x + self.w / 2
+
+
+def on_photo(session: Session, frame: BoxFrame, now: datetime) -> list[OnPhoto]:
+    """Every tube whose bands are known, left to right, on this photograph."""
+    try:
+        dx, dy = json.loads(frame.track_json or "{}").get("camera") or (0, 0)
+    except (ValueError, TypeError):
+        dx, dy = 0, 0
+    out = []
+    for tube in tubes(session):
+        if tube.zero is None or tube.full is None:
+            continue
+        last = session.scalars(
+            select(TubeReading).where(TubeReading.tube_id == tube.id, TubeReading.taken_at <= frame.taken_at)
+            .order_by(TubeReading.taken_at.desc(), TubeReading.id.desc()).limit(1)
+        ).first()
+        top, height = (tube.y + dy) * frame.height, tube.h * frame.height
+        zero_y, full_y = top + tube.zero * height, top + tube.full * height
+        sample = open_sample(session, tube.id)
+        rise = bake = None
+        if sample is not None:
+            log = session.get(BakeStageLog, sample.stage_log_id) if sample.stage_log_id else None
+            rise = rise_of(session, sample, log.rise_pct if log is not None else None, now)
+            bake = session.get(Bake, sample.bake_id) if sample.bake_id else None
+        level = last.level if last is not None and last.state == SAMPLE else None
+        out.append(OnPhoto(
+            tube=tube, x=(tube.x + dx) * frame.width, w=tube.w * frame.width,
+            zero_y=round(zero_y, 1), full_y=round(full_y, 1),
+            level_y=round(zero_y - level * (zero_y - full_y), 1) if level is not None else None,
+            state=last.state if last is not None else None, rise=rise, bake=bake,
+        ))
+    return sorted(out, key=lambda one: one.x)

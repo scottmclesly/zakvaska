@@ -4837,6 +4837,10 @@ form[data-sending] .btn:disabled { cursor: progress; }
 .bx-mark .bx-mark-fed { stroke: #fff; stroke-width: 1.5px; stroke-dasharray: 4 5; stroke-linecap: butt; filter: drop-shadow(0 0 1px #000); }
 .bx-mark .bx-mark-word { fill: #fff; font: 600 9px var(--body, system-ui, sans-serif); letter-spacing: 0.04em; paint-order: stroke; stroke: rgb(12 10 8 / 0.8); stroke-width: 2.5px; stroke-linejoin: round; pointer-events: none; }
 .bx-mark-level { cursor: ns-resize; outline: none; touch-action: none; }
+.bx-tube .bx-tube-full { stroke: #fff; stroke-width: 1.5px; filter: drop-shadow(0 0 1px #000); }
+.bx-tube .bx-mark-case { stroke-width: 4.5px; }
+.bx-tube .bx-mark-line { stroke: var(--now, #e8a33d); stroke-width: 2px; }
+.bx-tube-tile .bx-jar-name::before { border-radius: 2px; width: 5px; height: 11px; background: var(--ink-soft); }
 .bx-mark-level:hover .bx-mark-line, .bx-mark-level.is-held .bx-mark-line, .bx-mark-level:focus-visible .bx-mark-line { stroke-width: 4px; }
 .bx-mark-level:hover .bx-mark-grip:not(.is-rim), .bx-mark-level.is-held .bx-mark-grip:not(.is-rim), .bx-mark-level:focus-visible .bx-mark-grip:not(.is-rim) { stroke: #fff; }
 .bx-fix { position: absolute; z-index: 3; display: flex; gap: var(--s-1); margin: 0; }

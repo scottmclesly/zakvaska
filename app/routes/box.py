@@ -120,12 +120,23 @@ def box_page(request: Request, ctx: Ctx):
     tiles = box_view.tiles(ctx.session, cards, ctx.now)
     glance = box.glance(ctx.session, ctx.now)
     frame = glance.frame if glance else None
+    # Jars and tubes in one row, left to right as they stand in the box.
+    places = box.rois(ctx.session)
+    tube_marks = tubes.on_photo(ctx.session, frame, ctx.now) if frame else []
+    row = sorted(
+        [(places[t.card.jar.id].x * (frame.width if frame else 1) if t.card.jar.id in places else 1e9, "jar", t)
+         for t in tiles]
+        + [(m.mid, "tube", m) for m in tube_marks],
+        key=lambda one: one[0],
+    )
     return render(
         request=request,
         ctx=ctx,
         name="box/index.html",
         context={
             "title": "The box",
+            "tube_marks": tube_marks,
+            "row": [(kind, one) for _, kind, one in row],
             "box": glance,
             "view": box.wide_view(ctx.session, frame) if frame else None,
             "marks": box.level_marks(ctx.session, frame, [tile.card.jar for tile in tiles], ctx.now) if frame else [],
