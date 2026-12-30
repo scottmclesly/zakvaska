@@ -232,6 +232,15 @@ def _plain_message(
             click=click,
         )
 
+    if alert.is_about_a_tube:
+        return Message(
+            title=alert_service.headline(alert, temp_unit),
+            body=f"Seen in the proofing box at {when}.",
+            priority="high",
+            tags=tags,
+            click=click,
+        )
+
     if alert.kind.is_brew or alert.kind.is_cheese:
         step = alert.cheese_step
         what = "Kvas" if alert.kind.is_brew else step.cheese.kind_label if step else "Cheese"

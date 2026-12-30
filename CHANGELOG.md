@@ -7,6 +7,20 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.42.0] - 2026-12-29
+
+### Added
+- **A sample tube alerts by itself.** Dough in a tube that belongs to no
+  bake needs nothing set up: when the sample has doubled (two photographs
+  running), or has clearly stopped rising short of that, the tube says so in
+  the banner and on the phone, once. Taking the sample out ends the alert.
+  A sample that a bake's step is waiting for is still that step's.
+
+### Fixed
+- A tube nudged out of sight for a photograph or two and seen again with its
+  dough no lower is the same sample, measured from where it began, and not a
+  new one starting from nothing. A tube seen empty in between is a new one.
+
 ## [1.41.0] - 2026-12-29
 
 ### Added

@@ -170,6 +170,9 @@ def reconcile(session: Session, now: datetime) -> ReconcileResult:
 
     supplies.reconcile_alerts(session, now, result)
     timers.reconcile_alerts(session, now, result)
+    from app.services import tubes
+
+    tubes.reconcile_alerts(session, now, result)
     kvas.reconcile_alerts(session, now, result)
     cheese.reconcile_alerts(session, now, result)
 
@@ -312,6 +315,15 @@ def headline(alert: Alert, temp_unit: str = "F") -> str:
         return kvas.headline(alert)
     if alert.kind.is_cheese:
         return cheese.headline(alert)
+    if alert.tube_sample_id is not None:
+        from sqlalchemy.orm import object_session
+
+        from app.models import TubeSample
+        from app.services import tubes
+
+        session = object_session(alert)
+        sample = session.get(TubeSample, alert.tube_sample_id) if session is not None else None
+        return tubes.said_alone(session, sample, alert.due_at) if sample is not None else alert.subject
     log = alert.stage_log
     if log is None:
         return alert.subject

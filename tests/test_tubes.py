@@ -441,6 +441,124 @@ class TestDoneByTheRise:
         assert "Sample tube" in page.text and "tr-chart" in page.text
 
 
+class TestASampleThatIsNobodys:
+    """No bake, no step, nothing set up: dough in a tube is the asking."""
+
+    def standing(self, session, levels, *, every=5):
+        tube = a_tube(session)
+        photograph(session, T0, None)
+        at = T0
+        for level in levels:
+            at += timedelta(minutes=every)
+            photograph(session, at, level)
+        return tube, at
+
+    def test_it_alerts_when_it_has_doubled(self, session):
+        tube, at = self.standing(session, [0.0, 0.3, 0.7, 0.97, 1.0])
+        result = alert_service.reconcile(session, at + timedelta(minutes=1))
+        session.commit()
+        (alert,) = rise_alerts(session)
+        (sample,) = samples(session)
+        assert alert in result.fired and alert.tube_sample_id == sample.id and alert.stage_log_id is None
+        assert alert_service.headline(alert) == "Tube 1 — the sample has doubled"
+        assert alert.url == "/box"
+
+    def test_not_before(self, session):
+        _, at = self.standing(session, [0.0, 0.3, 0.7, 0.9])
+        alert_service.reconcile(session, at)
+        assert rise_alerts(session) == []
+
+    def test_once_however_long_it_stands(self, session):
+        _, at = self.standing(session, [0.0, 0.5, 1.0, 1.0, 1.0])
+        for minute in range(3):
+            alert_service.reconcile(session, at + timedelta(minutes=minute))
+        session.commit()
+        assert len(rise_alerts(session)) == 1
+
+    def test_one_that_stops_short_says_so(self, session):
+        _, at = self.standing(session, [0.0, 0.3, 0.6, 0.62, 0.45, 0.44])
+        alert_service.reconcile(session, at)
+        session.commit()
+        assert "stopped rising" in alert_service.headline(rise_alerts(session)[0])
+
+    def test_it_reaches_the_phone(self, session, monkeypatch):
+        from zoneinfo import ZoneInfo
+
+        from app.services import push
+
+        _, at = self.standing(session, [0.0, 0.5, 1.0, 1.0])
+        alert_service.reconcile(session, at)
+        session.commit()
+        message = push.message_for(rise_alerts(session)[0], temp_unit="F", tz=ZoneInfo("America/New_York"))
+        assert message.title == "Tube 1 — the sample has doubled" and message.priority == "high"
+
+    def test_the_banner_shows_it_and_takes_an_answer(self, client, session):
+        _, at = self.standing(session, [0.0, 0.5, 1.0, 1.0])
+        alert_service.reconcile(session, at)
+        session.commit()
+        page = client.get("/")
+        assert "the sample has doubled" in page.text and "/jars/None" not in page.text
+        (alert,) = rise_alerts(session)
+        assert client.post(f"/alerts/{alert.id}/ack", data={"next": "/"}, follow_redirects=False).status_code == 303
+
+    def test_taking_it_out_ends_the_alert(self, session):
+        _, at = self.standing(session, [0.0, 0.5, 1.0, 1.0])
+        alert_service.reconcile(session, at)
+        photograph(session, at + timedelta(minutes=5), None)
+        photograph(session, at + timedelta(minutes=10), None)
+        alert_service.reconcile(session, at + timedelta(minutes=11))
+        session.commit()
+        assert rise_alerts(session)[0].is_acknowledged
+
+    def test_a_bakes_sample_is_left_to_its_step(self, session):
+        a_tube(session)
+        bake = a_bake(session, stages=[("Mix", 10, None), ("Bulk ferment", 240, 50), ("Shape", 10, None)])
+        log = step(bake, name="Bulk ferment")
+        bakes.start_stage(session, bake, log, T0)
+        session.commit()
+        photograph(session, T0, None)
+        at = T0
+        for level in (0.0, 0.5, 1.0, 1.0):
+            at += timedelta(minutes=5)
+            photograph(session, at, level)
+        alert_service.reconcile(session, at)
+        session.commit()
+        assert [a.tube_sample_id for a in rise_alerts(session)] == [None]
+
+
+class TestANudgedTube:
+    def test_out_of_sight_and_back_is_the_same_sample(self, session):
+        a_tube(session)
+        photograph(session, T0, None)
+        for i, level in enumerate((0.0, 0.2, 0.4)):
+            photograph(session, T0 + timedelta(minutes=5 * (i + 1)), level)
+        photograph(session, T0 + timedelta(minutes=20), tube=False)
+        photograph(session, T0 + timedelta(minutes=25), tube=False)
+        assert not samples(session)[0].is_open
+        photograph(session, T0 + timedelta(minutes=30), 0.5)
+        (sample,) = samples(session)
+        assert sample.is_open and sample.placed_at == T0 + timedelta(minutes=5)
+        assert tubes.points(session, sample)[-1].pct == pytest.approx(50, abs=6)
+
+    def test_seen_empty_in_between_it_is_a_new_one(self, session):
+        a_tube(session)
+        photograph(session, T0, None)
+        photograph(session, T0 + timedelta(minutes=5), 0.4)
+        photograph(session, T0 + timedelta(minutes=10), None)
+        photograph(session, T0 + timedelta(minutes=15), None)
+        photograph(session, T0 + timedelta(minutes=20), 0.4)
+        assert len(samples(session)) == 2
+
+    def test_standing_lower_it_is_a_new_one(self, session):
+        a_tube(session)
+        photograph(session, T0, None)
+        photograph(session, T0 + timedelta(minutes=5), 0.6)
+        photograph(session, T0 + timedelta(minutes=10), tube=False)
+        photograph(session, T0 + timedelta(minutes=15), tube=False)
+        photograph(session, T0 + timedelta(minutes=20), 0.0)
+        assert len(samples(session)) == 2
+
+
 class TestTheClockStandsBack:
     def planned(self, session):
         a_tube(session)

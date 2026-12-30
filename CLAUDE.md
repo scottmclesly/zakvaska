@@ -495,6 +495,12 @@ box, so a rise is done by what the camera saw. Things to hold to:
   a sample clearly turned down. Reconciled like every stage alert, so it is
   made once. While `tubes.watching`, the step's planned end is not a
   `STAGE_DUE` moment; a tube gone quiet gives it back to the clock.
+- **A sample that is nobody's alerts by itself** (1.42.0, Scott,
+  2026-12-29: "Why should I be sitting and monitoring rise?"):
+  `tubes.reconcile_alerts`, at `ALONE_PCT` (doubled) or a clear peak, once,
+  as `Alert.tube_sample_id`. Nothing is set up or asked. A tube read absent
+  and seen again within `SAME_WITHIN`, no lower and never empty in between,
+  is the same sample (`_same_again`).
 - **On `/box`** (Scott, 2026-12-29: "indicators for the tubes ... as we
   have for the main jars"): `tubes.on_photo` gives each tube with bands its
   two lines and the dough's top on the photograph, and a narrow tile in the

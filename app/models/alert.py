@@ -7,8 +7,8 @@ than holding anything in memory.
 
 One table for both kinds, because the lifecycle is the same and so is the
 banner: fire, then acknowledge or snooze. Exactly one of `jar_id`,
-`stage_log_id`, `ingredient_id`, `timer_id`, `brew_step_id` and
-`cheese_step_id` is set, and
+`stage_log_id`, `ingredient_id`, `timer_id`, `tube_sample_id`,
+`brew_step_id` and `cheese_step_id` is set, and
 which one it is says what the alert is about. The third is a supply running
 low (`services/supplies.py`), the fourth a timer that ran out
 (`services/timers.py`), the last two a step of a kvas brew or of a cheese
@@ -70,6 +70,9 @@ class Alert(Base):
     brew_step_id: Mapped[int | None] = mapped_column(Integer, index=True)
     #: Set on a step of a cheese or a kefir. Likewise.
     cheese_step_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    #: Set on a sample tube's rise when the sample is nobody's: no bake's
+    #: step is waiting for it (`services/tubes.reconcile_alerts`). Likewise.
+    tube_sample_id: Mapped[int | None] = mapped_column(Integer, index=True)
     kind: Mapped[AlertKind] = mapped_column(
         Enum(AlertKind, native_enum=False, validate_strings=True, length=16),
         nullable=False,
@@ -156,6 +159,10 @@ class Alert(Base):
         return self.timer_id is not None
 
     @property
+    def is_about_a_tube(self) -> bool:
+        return self.tube_sample_id is not None
+
+    @property
     def is_about_a_brew(self) -> bool:
         return self.brew_step_id is not None
 
@@ -181,6 +188,8 @@ class Alert(Base):
             return "Stretch and fold"
         if self.kind is AlertKind.LID_OFF_DUE:
             return "Take the lid off"
+        if self.tube_sample_id is not None:
+            return "A sample tube — the sample has risen"
         if self.kind is AlertKind.RISE_READY:
             name = self.stage_log.name if self.stage_log is not None else "The dough"
             return f"{name} — the sample has risen"
@@ -206,6 +215,8 @@ class Alert(Base):
             return f"/supplies/{self.ingredient_id}"
         if self.timer_id is not None:
             return "/"
+        if self.tube_sample_id is not None:
+            return "/box"
         if self.brew_step_id is not None:
             return f"/kvas/{self.brew_step.brew_id}" if self.brew_step is not None else "/kvas"
         if self.cheese_step_id is not None:

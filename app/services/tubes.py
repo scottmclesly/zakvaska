@@ -63,6 +63,13 @@ PEAK_FROM, PEAK_DROP = 20.0, 8.0
 PACE_OVER = timedelta(minutes=45)
 #: The most a tube's box may cover, so a jar is never drawn as one.
 MAX_W = 0.2
+#: A sample that belongs to no bake is done when it has doubled: nobody gave
+#: it a figure, and doubled is what the upper band is there to show.
+ALONE_PCT = 100
+#: A tube that read as absent and shows dough again this soon, standing no
+#: lower than it did, is the same sample: the tube was nudged, not refilled.
+SAME_WITHIN = timedelta(minutes=60)
+SAME_DROP = 0.15
 
 
 class TubeError(ValueError):
@@ -198,7 +205,11 @@ def _follow(session: Session, tube: BoxTube, reading: TubeReading) -> None:
     sample = open_sample(session, tube.id)
     if reading.state == SAMPLE:
         if sample is None:
-            session.add(TubeSample(tube_id=tube.id, placed_at=reading.taken_at))
+            back = _same_again(session, tube, reading)
+            if back is not None:
+                back.removed_at = None
+            else:
+                session.add(TubeSample(tube_id=tube.id, placed_at=reading.taken_at))
             session.flush()
         return
     if sample is None or reading.state not in (EMPTY, ABSENT):
@@ -209,6 +220,34 @@ def _follow(session: Session, tube: BoxTube, reading: TubeReading) -> None:
     ))
     if len(last) >= SEEN_TWICE and all(r.state in (EMPTY, ABSENT) for r in last):
         sample.removed_at = last[-1].taken_at
+
+
+def _same_again(session: Session, tube: BoxTube, reading: TubeReading) -> TubeSample | None:
+    """The sample this tube held a little while ago, if this is it again: it
+    was never seen empty in between, and the dough stands no lower."""
+    last = session.scalars(
+        select(TubeSample).where(TubeSample.tube_id == tube.id, TubeSample.removed_at.is_not(None))
+        .order_by(TubeSample.placed_at.desc()).limit(1)
+    ).first()
+    if last is None or reading.level is None or reading.taken_at - last.removed_at > SAME_WITHIN:
+        return None
+    since = list(session.scalars(
+        select(TubeReading).where(
+            TubeReading.tube_id == tube.id, TubeReading.taken_at >= last.removed_at,
+            TubeReading.taken_at < reading.taken_at,
+        )
+    ))
+    if any(r.state == EMPTY for r in since):
+        return None
+    before = session.scalars(
+        select(TubeReading.level).where(
+            TubeReading.tube_id == tube.id, TubeReading.state == SAMPLE,
+            TubeReading.taken_at >= last.placed_at, TubeReading.taken_at < last.removed_at,
+        ).order_by(TubeReading.taken_at.desc()).limit(1)
+    ).first()
+    if before is None or reading.level < before - SAME_DROP:
+        return None
+    return last
 
 
 # --- whose sample it is -------------------------------------------------------------
@@ -395,6 +434,53 @@ def said(rise: Rise, log, following: str | None) -> str:
     if rise.ready_by == "peak":
         return f"{log.name} — the sample has stopped rising, at {rise.high_pct:.0f}%{then}"
     return f"{log.name} — the sample has risen {pct:.0f}%{then}"
+
+
+def target_of(session: Session, sample: TubeSample) -> int:
+    """The rise this sample is done at: its step's, or doubled when it is
+    nobody's."""
+    log = session.get(BakeStageLog, sample.stage_log_id) if sample.stage_log_id else None
+    return (log.rise_pct if log is not None else None) or ALONE_PCT
+
+
+def said_alone(session: Session, sample: TubeSample, at: datetime) -> str:
+    """The one line a sample that is nobody's puts in front of the baker."""
+    tube = session.get(BoxTube, sample.tube_id)
+    name = tube.name if tube is not None else "A sample tube"
+    rise = rise_of(session, sample, ALONE_PCT, at)
+    if rise.ready_by == "peak":
+        return f"{name} — the sample has stopped rising, at {rise.high_pct:.0f}%"
+    if ALONE_PCT == 100:
+        return f"{name} — the sample has doubled"
+    return f"{name} — the sample has risen {ALONE_PCT}%"
+
+
+def reconcile_alerts(session: Session, now: datetime, result) -> None:
+    """A sample that belongs to no bake alerts by itself: once, when it has
+    doubled or clearly stopped rising. Nobody sets it up; the tube having
+    dough in it is the asking. A sample taken out takes its alert with it."""
+    from app.models import Alert
+    from app.models.enums import AlertKind
+
+    for alert in session.scalars(select(Alert).where(
+        Alert.tube_sample_id.is_not(None), Alert.acknowledged_at.is_(None),
+    )):
+        sample = session.get(TubeSample, alert.tube_sample_id)
+        if sample is None or not sample.is_open:
+            alert.acknowledged_at = now
+    for sample in session.scalars(select(TubeSample).where(
+        TubeSample.removed_at.is_(None), TubeSample.stage_log_id.is_(None), TubeSample.bake_id.is_(None),
+    )):
+        ready = _ready(points(session, sample), ALONE_PCT)
+        if ready is None:
+            continue
+        if session.scalars(select(Alert.id).where(Alert.tube_sample_id == sample.id)).first() is not None:
+            continue
+        alert = Alert(tube_sample_id=sample.id, kind=AlertKind.RISE_READY, due_at=ready[0], fired_at=now)
+        session.add(alert)
+        session.flush()
+        result.created.append(alert)
+        result.fired.append(alert)
 
 
 def following(log: BakeStageLog) -> str | None:
@@ -627,7 +713,7 @@ def on_photo(session: Session, frame: BoxFrame, now: datetime) -> list[OnPhoto]:
         rise = bake = None
         if sample is not None:
             log = session.get(BakeStageLog, sample.stage_log_id) if sample.stage_log_id else None
-            rise = rise_of(session, sample, log.rise_pct if log is not None else None, now)
+            rise = rise_of(session, sample, (log.rise_pct if log is not None else None) or ALONE_PCT, now)
             bake = session.get(Bake, sample.bake_id) if sample.bake_id else None
         level = last.level if last is not None and last.state == SAMPLE else None
         out.append(OnPhoto(

@@ -12,7 +12,8 @@
 {%- set back_to = back | default(request.url.path) -%}
 {%- set low = alerts | selectattr("is_about_a_supply") | list -%}
 {%- set rung = alerts | selectattr("is_about_a_timer") | list -%}
-{%- set feeds = alerts | rejectattr("is_about_a_bake") | rejectattr("is_about_a_supply") | rejectattr("is_about_a_timer") | rejectattr("is_about_a_brew") | rejectattr("is_about_a_cheese") | list -%}
+{%- set risen = alerts | selectattr("is_about_a_tube") | list -%}
+{%- set feeds = alerts | rejectattr("is_about_a_bake") | rejectattr("is_about_a_supply") | rejectattr("is_about_a_timer") | rejectattr("is_about_a_tube") | rejectattr("is_about_a_brew") | rejectattr("is_about_a_cheese") | list -%}
 {%- set brews = alerts | selectattr("is_about_a_brew") | list -%}
 {%- set cheeses = alerts | selectattr("is_about_a_cheese") | list -%}
 {%- set steps = alerts | selectattr("is_about_a_bake") | list -%}
@@ -27,7 +28,9 @@
       kvas step{{ "" if brews | length == 1 else "s" }} due
       {%- elif cheeses | length == alerts | length %}
       cheese step{{ "" if cheeses | length == 1 else "s" }} due
-      {%- elif rung or brews or cheeses %}
+      {%- elif risen | length == alerts | length %}
+      sample{{ "" if risen | length == 1 else "s" }} risen
+      {%- elif rung or brews or cheeses or risen %}
       things need you
       {%- elif low and not steps and not feeds %}
       suppl{{ "y" if low | length == 1 else "ies" }} running low
@@ -77,6 +80,12 @@
           <a class="btn btn-small" href="{{ alert.url }}">Open it</a>
           {% elif alert.is_about_a_supply %}
           <a class="btn btn-small" href="{{ alert.url }}#purchase">Bought more</a>
+          {% elif alert.is_about_a_tube %}
+          <a class="btn btn-small" href="{{ alert.url }}">See it</a>
+          <form method="post" action="/alerts/{{ alert.id }}/ack">
+            <input type="hidden" name="next" value="{{ back_to }}">
+            <button class="btn btn-small btn-secondary" type="submit">Got it</button>
+          </form>
           {% elif alert.is_about_a_timer %}
           <form method="post" action="/alerts/{{ alert.id }}/ack">
             <input type="hidden" name="next" value="{{ back_to }}">
@@ -91,7 +100,7 @@
           <a class="btn btn-small" href="/jars/{{ alert.jar_id }}/feed">Fed it</a>
           {% endif %}
 
-          {% if not alert.is_about_a_timer %}
+          {% if not alert.is_about_a_timer and not alert.is_about_a_tube %}
           {% for minutes, label in snooze_choices %}
           <form method="post" action="/alerts/{{ alert.id }}/snooze">
             <input type="hidden" name="minutes" value="{{ minutes }}">
