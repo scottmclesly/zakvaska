@@ -63,6 +63,16 @@
       A sample tube <span class="st-jar-todo">draw its place</span>
     </label>
   </div>
+  {#- What is in a tube, while something is: the name is the sample's and
+      goes with it when it is taken out. -#}
+  {%- for standing in tubes if standing.sample %}
+  <form class="form-inline" method="post" action="/box/tube/sample">
+    <input type="hidden" name="tube_id" value="{{ standing.tube.id }}">
+    <label>In {{ standing.tube.name }} now
+      <input type="text" name="label" maxlength="60" value="{{ standing.sample.label or "" }}" placeholder="Wheat levain"></label>
+    <button class="btn btn-small btn-secondary" type="submit">Name it</button>
+  </form>
+  {%- endfor %}
   <p class="muted small">A sample tube: drag over the lit part of it, from its inside floor to above its upper band.
     It wants two black bands right round it: the top edge of the lower one is where you fill it to,
     the bottom edge of the upper one is double that.</p>

@@ -15,6 +15,9 @@ copies it onto the GitHub Release.
   running), or has clearly stopped rising short of that, the tube says so in
   the banner and on the phone, once. Taking the sample out ends the alert.
   A sample that a bake's step is waiting for is still that step's.
+- **A sample can be named.** "Wheat levain" in Tube 1: the name is on its
+  tile and in its alert, and goes when the sample is taken out. Settings,
+  Proofing box, under the tubes.
 
 ### Fixed
 - A tube nudged out of sight for a photograph or two and seen again with its

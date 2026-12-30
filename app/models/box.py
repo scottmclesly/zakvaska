@@ -222,6 +222,9 @@ class TubeSample(Base):
     stage_log_id: Mapped[int | None] = mapped_column(Integer, index=True)
     # Who said whose it is: "auto" (the step that was waiting) or "baker".
     linked_by: Mapped[str | None] = mapped_column(String(16))
+    # What the baker calls what is in it ("Wheat levain"). It is the
+    # sample's, not the tube's: it goes when the sample is taken out.
+    label: Mapped[str | None] = mapped_column(String(60))
 
     @property
     def is_open(self) -> bool:

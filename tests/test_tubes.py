@@ -463,6 +463,26 @@ class TestASampleThatIsNobodys:
         assert alert_service.headline(alert) == "Tube 1 — the sample has doubled"
         assert alert.url == "/box"
 
+    def test_a_named_sample_alerts_by_its_name_until_it_is_out(self, client, session):
+        tube, at = self.standing(session, [0.0, 0.5, 1.0, 1.0])
+        page = client.get("/box/setup")
+        assert "/box/tube/sample" in page.text
+        assert client.post(
+            "/box/tube/sample", data={"tube_id": str(tube.id), "label": "Wheat levain"}, follow_redirects=False,
+        ).status_code == 303
+        session.expire_all()
+        alert_service.reconcile(session, at)
+        session.commit()
+        assert alert_service.headline(rise_alerts(session)[0]) == "Wheat levain — the sample has doubled"
+        assert "Wheat levain" in client.get("/box").text
+        photograph(session, at + timedelta(minutes=5), None)
+        photograph(session, at + timedelta(minutes=10), None)
+        photograph(session, at + timedelta(minutes=15), 0.0)
+        assert [s.label for s in samples(session)] == ["Wheat levain", None]
+        alert_service.reconcile(session, at + timedelta(minutes=16))
+        session.commit()
+        assert "Wheat levain" not in client.get("/box").text
+
     def test_not_before(self, session):
         _, at = self.standing(session, [0.0, 0.3, 0.7, 0.9])
         alert_service.reconcile(session, at)

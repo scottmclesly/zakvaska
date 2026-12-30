@@ -76,7 +76,7 @@
           fed line; the upper is double), and the dough's top between them. -#}
       {%- for t in tube_marks %}
       <g class="bx-mark bx-tube">
-        <title>{{ t.tube.name }}{% if t.rise and t.rise.now_pct is not none %}: risen {{ t.rise.now_pct | round | int }}%{% endif %}. The dashed line is where it was filled to, the upper one is double.</title>
+        <title>{{ t.label or t.tube.name }}{% if t.rise and t.rise.now_pct is not none %}: risen {{ t.rise.now_pct | round | int }}%{% endif %}. The dashed line is where it was filled to, the upper one is double.</title>
         <path class="bx-mark-fed" d="M{{ (t.x - 5) | round(1) }} {{ t.zero_y }}h{{ (t.w + 10) | round(1) }}"/>
         <path class="bx-tube-full" d="M{{ (t.x - 5) | round(1) }} {{ t.full_y }}h{{ (t.w + 10) | round(1) }}"/>
         {%- if t.level_y is not none %}
@@ -114,7 +114,7 @@
     {%- set t = tile %}
     <li class="card">
       <{{ "a" if t.bake else "div" }} class="bx-jar bx-tube-tile"{% if t.bake %} href="/bakes/{{ t.bake.id }}#sample"{% endif %}>
-        <span class="bx-jar-name">{{ t.tube.name }}</span>
+        <span class="bx-jar-name" title="{{ t.tube.name }}">{{ t.label or t.tube.name }}</span>
         {%- if t.rise and t.rise.now_pct is not none and t.state == "sample" %}
         <strong class="bx-rise">{{ t.rise.now_pct | round | int }}%</strong>
         <span class="bx-jar-facts">

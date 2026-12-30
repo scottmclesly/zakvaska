@@ -325,6 +325,17 @@ def set_tube(
     return _see_other("/box/setup")
 
 
+@router.post("/box/tube/sample")
+def name_tube_sample(ctx: Ctx, tube_id: Annotated[str, Form()], label: Annotated[str, Form()] = ""):
+    """What is in a tube, until it is taken out."""
+    try:
+        tubes.name_sample(ctx.session, _load_tube(ctx, tube_id), label)
+        ctx.session.commit()
+    except tubes.TubeError as exc:
+        return _see_other(f"/box/setup?error={str(exc)[:160]}")
+    return _see_other("/box/setup")
+
+
 @router.post("/box/tube/clear")
 def clear_tube(ctx: Ctx, tube_id: Annotated[str, Form()]):
     if tube_id != "new":

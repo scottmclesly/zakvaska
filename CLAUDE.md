@@ -500,7 +500,9 @@ box, so a rise is done by what the camera saw. Things to hold to:
   `tubes.reconcile_alerts`, at `ALONE_PCT` (doubled) or a clear peak, once,
   as `Alert.tube_sample_id`. Nothing is set up or asked. A tube read absent
   and seen again within `SAME_WITHIN`, no lower and never empty in between,
-  is the same sample (`_same_again`).
+  is the same sample (`_same_again`). `TubeSample.label` is what the baker
+  calls it ("Wheat levain"): the sample's, never the tube's, so it goes
+  with the sample (`tubes.called`, `POST /box/tube/sample`).
 - **On `/box`** (Scott, 2026-12-29: "indicators for the tubes ... as we
   have for the main jars"): `tubes.on_photo` gives each tube with bands its
   two lines and the dough's top on the photograph, and a narrow tile in the

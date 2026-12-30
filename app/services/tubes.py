@@ -436,6 +436,24 @@ def said(rise: Rise, log, following: str | None) -> str:
     return f"{log.name} — the sample has risen {pct:.0f}%{then}"
 
 
+def name_sample(session: Session, tube: BoxTube, label: str) -> TubeSample:
+    """What is in the tube now, in the baker's words. Blank takes it back."""
+    sample = open_sample(session, tube.id)
+    if sample is None:
+        raise TubeError(f"{tube.name} has no sample in it to name.")
+    sample.label = " ".join(label.split())[:60] or None
+    session.flush()
+    return sample
+
+
+def called(session: Session, sample: TubeSample) -> str:
+    """The sample by its own name, else by its tube's."""
+    if sample.label:
+        return sample.label
+    tube = session.get(BoxTube, sample.tube_id)
+    return tube.name if tube is not None else "A sample tube"
+
+
 def target_of(session: Session, sample: TubeSample) -> int:
     """The rise this sample is done at: its step's, or doubled when it is
     nobody's."""
@@ -445,8 +463,7 @@ def target_of(session: Session, sample: TubeSample) -> int:
 
 def said_alone(session: Session, sample: TubeSample, at: datetime) -> str:
     """The one line a sample that is nobody's puts in front of the baker."""
-    tube = session.get(BoxTube, sample.tube_id)
-    name = tube.name if tube is not None else "A sample tube"
+    name = called(session, sample)
     rise = rise_of(session, sample, ALONE_PCT, at)
     if rise.ready_by == "peak":
         return f"{name} — the sample has stopped rising, at {rise.high_pct:.0f}%"
@@ -644,6 +661,8 @@ class Standing:
     state: str | None            # the newest reading's, None when never read
     level: float | None
     words: str
+    #: The sample in it now, if any: it can be named.
+    sample: TubeSample | None = None
 
 
 _WORDS = {
@@ -665,7 +684,7 @@ def standing(session: Session) -> list[Standing]:
             words = f"a sample, {last.level * 100:.0f}% of the way between the bands"
         else:
             words = _WORDS.get(state, state or "")
-        out.append(Standing(tube, state, last.level if last else None, words))
+        out.append(Standing(tube, state, last.level if last else None, words, open_sample(session, tube.id)))
     return out
 
 
@@ -687,6 +706,8 @@ class OnPhoto:
     state: str | None
     rise: Rise | None
     bake: Bake | None
+    #: What is in it, when the baker has said.
+    label: str | None = None
 
     @property
     def mid(self) -> float:
@@ -721,5 +742,6 @@ def on_photo(session: Session, frame: BoxFrame, now: datetime) -> list[OnPhoto]:
             zero_y=round(zero_y, 1), full_y=round(full_y, 1),
             level_y=round(zero_y - level * (zero_y - full_y), 1) if level is not None else None,
             state=last.state if last is not None else None, rise=rise, bake=bake,
+            label=sample.label if sample is not None else None,
         ))
     return sorted(out, key=lambda one: one.x)
