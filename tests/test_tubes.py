@@ -579,6 +579,118 @@ class TestANudgedTube:
         assert len(samples(session)) == 2
 
 
+class TestARefilledTube:
+    """Emptied and filled again between photographs: the camera never saw
+    it empty twice running, only dough that stands far lower than it did."""
+
+    def risen(self, session, levels=(0.0, 0.2, 0.44, 0.44)):
+        tube = a_tube(session)
+        photograph(session, T0, None)
+        at = T0
+        for level in levels:
+            at += timedelta(minutes=5)
+            photograph(session, at, level)
+        return tube, at
+
+    def test_one_photograph_without_it_then_far_lower_is_new_dough(self, session):
+        # 2026-12-30: out at 14:09, no photograph kept at 14:14, back at 14:19.
+        tube, at = self.risen(session)
+        tubes.name_sample(session, tube, "Wheat levain")
+        photograph(session, at + timedelta(minutes=5), tube=False)
+        assert samples(session)[0].is_open
+        photograph(session, at + timedelta(minutes=15), -0.04)
+        old, new = samples(session)
+        assert old.removed_at == at + timedelta(minutes=5) and old.label == "Wheat levain"
+        assert new.is_open and new.placed_at == at + timedelta(minutes=15) and new.label is None
+        assert tubes.points(session, new)[0].pct == pytest.approx(0, abs=1)
+        assert len(tubes.points(session, old)) == 4
+
+    def test_no_photograph_for_a_while_then_far_lower_is_new_dough(self, session):
+        _, at = self.risen(session)
+        photograph(session, at + timedelta(minutes=10), 0.0)
+        old, new = samples(session)
+        assert old.removed_at == new.placed_at == at + timedelta(minutes=10)
+
+    def test_dough_that_falls_from_one_photograph_to_the_next_is_the_same(self, session):
+        _, at = self.risen(session, (0.0, 0.5, 0.9, 0.9))
+        photograph(session, at + timedelta(minutes=5), 0.5)
+        (sample,) = samples(session)
+        assert sample.is_open
+
+    def test_a_little_lower_after_a_gap_is_the_same(self, session):
+        _, at = self.risen(session)
+        photograph(session, at + timedelta(minutes=5), tube=False)
+        photograph(session, at + timedelta(minutes=15), 0.34)
+        (sample,) = samples(session)
+        assert sample.is_open
+
+    def test_the_old_doughs_alert_does_not_follow_the_new(self, session):
+        tube, at = self.risen(session, (0.0, 0.5, 1.0, 1.0))
+        alert_service.reconcile(session, at)
+        session.commit()
+        photograph(session, at + timedelta(minutes=5), tube=False)
+        photograph(session, at + timedelta(minutes=15), 0.0)
+        photograph(session, at + timedelta(minutes=20), 0.0)
+        alert_service.reconcile(session, at + timedelta(minutes=21))
+        session.commit()
+        (alert,) = rise_alerts(session)
+        assert alert.is_acknowledged and alert.tube_sample_id == samples(session)[0].id
+        # The new dough has its own alert to give.
+        at += timedelta(minutes=20)
+        for level in (0.6, 1.0, 1.0):
+            at += timedelta(minutes=5)
+            photograph(session, at, level)
+        alert_service.reconcile(session, at)
+        session.commit()
+        assert [a.tube_sample_id for a in rise_alerts(session) if not a.is_acknowledged] == [samples(session)[1].id]
+
+
+class TestWhatItsNameAsks:
+    """Nobody's sample, named: a dough is done sooner than a levain."""
+
+    def named(self, session, label, levels):
+        tube = a_tube(session)
+        photograph(session, T0, None)
+        at = T0
+        for i, level in enumerate(levels):
+            at += timedelta(minutes=5)
+            photograph(session, at, level)
+            if i == 0 and label:
+                tubes.name_sample(session, tube, label)
+        alert_service.reconcile(session, at)
+        session.commit()
+        return rise_alerts(session)
+
+    def test_a_dough_alerts_at_half(self, session):
+        (alert,) = self.named(session, "Rye dough", [0.0, 0.3, 0.5, 0.52])
+        assert alert_service.headline(alert) == "Rye dough — the sample has risen 50%"
+
+    def test_a_dough_not_before_half(self, session):
+        assert self.named(session, "Rye dough", [0.0, 0.3, 0.4, 0.45]) == []
+
+    @pytest.mark.parametrize("label", ["Wheat levain", "Rye starter", "Kate's", None])
+    def test_a_levain_or_an_unnamed_one_waits_to_double(self, session, label):
+        assert self.named(session, label, [0.0, 0.3, 0.6, 0.7]) == []
+
+    def test_a_levain_alerts_doubled(self, session):
+        (alert,) = self.named(session, "Wheat levain", [0.0, 0.5, 1.0, 1.0])
+        assert alert_service.headline(alert) == "Wheat levain — the sample has doubled"
+
+    def test_the_figures_are_the_settings(self, session):
+        from app.services import settings_store
+
+        settings_store.set_setting(session, "sample_bulk_pct", "75")
+        session.commit()
+        assert self.named(session, "Wheat dough", [0.0, 0.3, 0.5, 0.6]) == []
+        sample = samples(session)[0]
+        assert tubes.target_of(session, sample) == 75
+
+    def test_the_box_page_counts_towards_it(self, client, session):
+        self.named(session, "Rye dough", [0.0, 0.2, 0.3])
+        (shown,) = tubes.on_photo(session, box.latest_frame(session), T0 + timedelta(minutes=15))
+        assert shown.rise.target == 50
+
+
 class TestTheClockStandsBack:
     def planned(self, session):
         a_tube(session)

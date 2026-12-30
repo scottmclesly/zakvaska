@@ -7,6 +7,26 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.43.0] - 2026-12-30
+
+### Changed
+- **A sample that belongs to no bake is done by what it is called.** One
+  with "dough" in its name alerts at the bulk ferment's rise (50% unless
+  changed in Settings), one called a levain, starter or sponge at the
+  levain's (100%). A sample with no name, or a name that says neither,
+  still alerts when it has doubled. The tile on The box page counts toward
+  the same figure.
+
+### Fixed
+- **A tube emptied and filled again between photographs is new dough.** The
+  old sample ended only when the tube was seen empty or gone twice running,
+  so a quick refill left last night's levain open under the new dough's
+  name, and its fall read as "stopped rising". Dough standing well lower
+  than it did, after a photograph that did not show it or a stretch with no
+  photograph, now ends the old sample where the gap began and starts a new
+  one from there. Dough that falls from one photograph to the next is still
+  the same sample.
+
 ## [1.42.0] - 2026-12-29
 
 ### Added

@@ -13,7 +13,8 @@ what the step was waiting for.
   jar tracker matches (`box_track.look`, `ignore`).
 - **Going in and coming out is seen, never asked.** Dough in a tube that had
   none opens a `TubeSample`; the tube empty or gone on two photographs
-  running closes it.
+  running closes it. So does dough standing well lower after a gap: the tube
+  was emptied and refilled between photographs (`_renewed`).
 - **Whose it is.** A sample that appears while a step that wants one is
   running, within `LINK_WINDOW` of that step's start, is that step's. One
   nobody was waiting for stays unclaimed until the baker says (the bake's
@@ -63,13 +64,23 @@ PEAK_FROM, PEAK_DROP = 20.0, 8.0
 PACE_OVER = timedelta(minutes=45)
 #: The most a tube's box may cover, so a jar is never drawn as one.
 MAX_W = 0.2
-#: A sample that belongs to no bake is done when it has doubled: nobody gave
-#: it a figure, and doubled is what the upper band is there to show.
+#: A sample that belongs to no bake, and whose name says neither dough nor
+#: levain, is done when it has doubled: nobody gave it a figure, and doubled
+#: is what the upper band is there to show.
 ALONE_PCT = 100
 #: A tube that read as absent and shows dough again this soon, standing no
 #: lower than it did, is the same sample: the tube was nudged, not refilled.
 SAME_WITHIN = timedelta(minutes=60)
 SAME_DROP = 0.15
+#: Dough in a tube that stands this much lower than it did, after a gap, is
+#: new dough: the tube was emptied and filled again while nobody was looking.
+#: A gap is a photograph that did not show it, or this long with none. Dough
+#: falling by itself is seen falling, photograph by photograph.
+RENEWED_DROP = 0.25
+GAP = timedelta(minutes=8)
+#: What a sample that is nobody's is, by the name the baker gave it.
+LEVAIN_WORDS = ("levain", "starter", "sponge", "preferment", "poolish")
+DOUGH_WORDS = ("dough",)
 
 
 class TubeError(ValueError):
@@ -204,6 +215,10 @@ def open_sample(session: Session, tube_id: int) -> TubeSample | None:
 def _follow(session: Session, tube: BoxTube, reading: TubeReading) -> None:
     sample = open_sample(session, tube.id)
     if reading.state == SAMPLE:
+        if sample is not None and _renewed(session, sample, reading):
+            session.add(TubeSample(tube_id=tube.id, placed_at=reading.taken_at))
+            session.flush()
+            return
         if sample is None:
             back = _same_again(session, tube, reading)
             if back is not None:
@@ -220,6 +235,33 @@ def _follow(session: Session, tube: BoxTube, reading: TubeReading) -> None:
     ))
     if len(last) >= SEEN_TWICE and all(r.state in (EMPTY, ABSENT) for r in last):
         sample.removed_at = last[-1].taken_at
+
+
+def _renewed(session: Session, sample: TubeSample, reading: TubeReading) -> bool:
+    """Whether this is new dough in a tube whose sample was never seen to
+    leave: it stands well under where the old one stood, and there was a gap
+    to refill it in. If so the old sample is closed, where the gap began."""
+    if reading.level is None:
+        return False
+    before = session.scalars(
+        select(TubeReading).where(
+            TubeReading.tube_id == sample.tube_id, TubeReading.state == SAMPLE, TubeReading.level.is_not(None),
+            TubeReading.taken_at >= sample.placed_at, TubeReading.taken_at < reading.taken_at,
+        ).order_by(TubeReading.taken_at.desc(), TubeReading.id.desc()).limit(1)
+    ).first()
+    if before is None or reading.level > before.level - RENEWED_DROP:
+        return False
+    unseen = session.scalars(
+        select(TubeReading.taken_at).where(
+            TubeReading.tube_id == sample.tube_id, TubeReading.state.in_((EMPTY, ABSENT)),
+            TubeReading.taken_at > before.taken_at, TubeReading.taken_at < reading.taken_at,
+        ).order_by(TubeReading.taken_at).limit(1)
+    ).first()
+    if unseen is None and reading.taken_at - before.taken_at <= GAP:
+        return False
+    sample.removed_at = unseen or reading.taken_at
+    session.flush()
+    return True
 
 
 def _same_again(session: Session, tube: BoxTube, reading: TubeReading) -> TubeSample | None:
@@ -454,27 +496,43 @@ def called(session: Session, sample: TubeSample) -> str:
     return tube.name if tube is not None else "A sample tube"
 
 
+def alone_pct(session: Session, sample: TubeSample) -> int:
+    """The rise a sample that is nobody's is done at, by what the baker
+    called it: a dough at the bulk ferment's figure, a levain at the
+    levain's (the same two settings a bake's steps take), and one with no
+    name, or a name that says neither, when it has doubled."""
+    from app.services import settings_store
+
+    words = (sample.label or "").lower()
+    if any(word in words for word in LEVAIN_WORDS):
+        return settings_store.sample_levain_pct(session) or ALONE_PCT
+    if any(word in words for word in DOUGH_WORDS):
+        return settings_store.sample_bulk_pct(session) or ALONE_PCT
+    return ALONE_PCT
+
+
 def target_of(session: Session, sample: TubeSample) -> int:
-    """The rise this sample is done at: its step's, or doubled when it is
+    """The rise this sample is done at: its step's, or its own when it is
     nobody's."""
     log = session.get(BakeStageLog, sample.stage_log_id) if sample.stage_log_id else None
-    return (log.rise_pct if log is not None else None) or ALONE_PCT
+    return (log.rise_pct if log is not None else None) or alone_pct(session, sample)
 
 
 def said_alone(session: Session, sample: TubeSample, at: datetime) -> str:
     """The one line a sample that is nobody's puts in front of the baker."""
     name = called(session, sample)
-    rise = rise_of(session, sample, ALONE_PCT, at)
+    target = alone_pct(session, sample)
+    rise = rise_of(session, sample, target, at)
     if rise.ready_by == "peak":
         return f"{name} — the sample has stopped rising, at {rise.high_pct:.0f}%"
-    if ALONE_PCT == 100:
+    if target == 100:
         return f"{name} — the sample has doubled"
-    return f"{name} — the sample has risen {ALONE_PCT}%"
+    return f"{name} — the sample has risen {target}%"
 
 
 def reconcile_alerts(session: Session, now: datetime, result) -> None:
     """A sample that belongs to no bake alerts by itself: once, when it has
-    doubled or clearly stopped rising. Nobody sets it up; the tube having
+    risen what its name asks (`alone_pct`) or clearly stopped rising. Nobody sets it up; the tube having
     dough in it is the asking. A sample taken out takes its alert with it."""
     from app.models import Alert
     from app.models.enums import AlertKind
@@ -488,7 +546,7 @@ def reconcile_alerts(session: Session, now: datetime, result) -> None:
     for sample in session.scalars(select(TubeSample).where(
         TubeSample.removed_at.is_(None), TubeSample.stage_log_id.is_(None), TubeSample.bake_id.is_(None),
     )):
-        ready = _ready(points(session, sample), ALONE_PCT)
+        ready = _ready(points(session, sample), alone_pct(session, sample))
         if ready is None:
             continue
         if session.scalars(select(Alert.id).where(Alert.tube_sample_id == sample.id)).first() is not None:
@@ -733,8 +791,7 @@ def on_photo(session: Session, frame: BoxFrame, now: datetime) -> list[OnPhoto]:
         sample = open_sample(session, tube.id)
         rise = bake = None
         if sample is not None:
-            log = session.get(BakeStageLog, sample.stage_log_id) if sample.stage_log_id else None
-            rise = rise_of(session, sample, (log.rise_pct if log is not None else None) or ALONE_PCT, now)
+            rise = rise_of(session, sample, target_of(session, sample), now)
             bake = session.get(Bake, sample.bake_id) if sample.bake_id else None
         level = last.level if last is not None and last.state == SAMPLE else None
         out.append(OnPhoto(

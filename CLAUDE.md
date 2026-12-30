@@ -480,7 +480,10 @@ box, so a rise is done by what the camera saw. Things to hold to:
   `unmarked` and is read for nothing. The upper band, found again near
   where it stood, is what lets a tube put back a little off read the same.
 - **In and out is seen, never asked** (`tubes._follow`): dough opens a
-  `TubeSample`, empty or absent twice running closes it. A photograph that
+  `TubeSample`, empty or absent twice running closes it. So does dough
+  standing `RENEWED_DROP` lower after a gap (1.43.0, `_renewed`: a
+  photograph that did not show it, or `GAP` with none): emptied and
+  refilled, the old sample ends where the gap began. A photograph that
   is not normal says nothing about the tubes.
 - **Whose it is**: the one running step that wants a sample and began
   within `LINK_WINDOW` of it (`link_waiting`), else the baker's word
@@ -497,8 +500,10 @@ box, so a rise is done by what the camera saw. Things to hold to:
   `STAGE_DUE` moment; a tube gone quiet gives it back to the clock.
 - **A sample that is nobody's alerts by itself** (1.42.0, Scott,
   2026-12-29: "Why should I be sitting and monitoring rise?"):
-  `tubes.reconcile_alerts`, at `ALONE_PCT` (doubled) or a clear peak, once,
-  as `Alert.tube_sample_id`. Nothing is set up or asked. A tube read absent
+  `tubes.reconcile_alerts`, at `tubes.alone_pct` or a clear peak, once,
+  as `Alert.tube_sample_id`. The figure is by its name (1.43.0, Scott,
+  2026-12-30): "dough" takes `sample_bulk_pct`, a levain, starter or sponge
+  `sample_levain_pct`, anything else `ALONE_PCT` (doubled). Nothing is set up or asked. A tube read absent
   and seen again within `SAME_WITHIN`, no lower and never empty in between,
   is the same sample (`_same_again`). `TubeSample.label` is what the baker
   calls it ("Wheat levain"): the sample's, never the tube's, so it goes
