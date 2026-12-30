@@ -4943,6 +4943,10 @@ form[data-sending] .btn:disabled { cursor: progress; }
   .bx-jars > .card:hover { background: rgb(14 11 9 / 0.65); }
   .bx-jar { grid-template-columns: 1fr auto; align-items: center; column-gap: var(--s-3); padding: var(--s-2) var(--s-3); }
   .bx-rise { grid-area: 1 / 2 / span 2; }
+  /* A tube's tile is narrow: its name over its figure. */
+  .bx-tube-tile { grid-template-columns: minmax(0, 1fr); padding: var(--s-2); }
+  .bx-tube-tile .bx-rise { grid-area: auto; font-size: var(--text-xl); }
+  .bx-tube-tile .bx-rise.is-settling { font-size: var(--text-base, 1rem); }
 }
 
 /* --- Supplies (Settings → Supplies; templates/supplies/) -----------------
