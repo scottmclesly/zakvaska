@@ -20,6 +20,13 @@ copies it onto the GitHub Release.
   and nothing is concluded from a hand in the box. Needs box node firmware
   0.3.4, which is in this release (Settings, Connections, Update).
 
+### Fixed
+- A tube whose bands are known keeps them: printed graduations or a smear
+  that look like a second pair of stripes no longer replace them. Drawing
+  the tube's box again is what forgets them.
+- Drawing a tube's box again takes back a "sample" the newest photograph
+  seemed to show through the old box.
+
 ### Changed
 - The Jars in view page says at what time its photograph was taken, and
   that the box sends one every five minutes, in place of "moments ago".

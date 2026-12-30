@@ -175,6 +175,12 @@ def reread_latest(session: Session) -> None:
         return
     for reading in session.scalars(select(TubeReading).where(TubeReading.frame_id == frame.id)):
         session.delete(reading)
+    # A sample this photograph opened was seen through the old box: it goes
+    # with the readings that made it, unless somebody has claimed it.
+    for sample in session.scalars(select(TubeSample).where(
+        TubeSample.placed_at == frame.taken_at, TubeSample.bake_id.is_(None), TubeSample.stage_log_id.is_(None),
+    )):
+        session.delete(sample)
     session.flush()
     read_frame(session, frame, image)
     session.commit()

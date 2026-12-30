@@ -203,7 +203,14 @@ def read(image: Image.Image, roi: Roi, marks: Marks | None = None) -> Seen | Non
         span = lower[0] - (upper[1] + 1)
         short = floor is not None and floor[0] <= lower[1] + (n - lower[1]) * (1 - SAMPLE_FROM)
         if not short:
-            return Seen(EMPTY, None, 0.9, seen)
+            # A tube whose bands are known keeps them unless these two stripes
+            # are its bands, a little off: printed graduations and a smear
+            # make stripes too. A box drawn again forgets the bands, and
+            # learns whatever pair it sees.
+            if marks is None or _same(seen, marks):
+                return Seen(EMPTY, None, 0.9, seen)
+            if floor is None:
+                return Seen(EMPTY, None, 0.5)
         if marks is not None and _same(seen, marks):
             # Filled short: the dough's top is under the lower band. The marks
             # are not learnt from it: a smear over dough can pass for a band.

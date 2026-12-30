@@ -77,6 +77,19 @@ class TestRealTubes:
         assert seen.state == tube_vision.SAMPLE
         assert seen.level == pytest.approx(level, abs=0.05)
 
+    def test_known_bands_are_not_unlearnt_for_other_stripes(self, which):
+        roi, (left, right) = REAL_TUBES[which]
+        image = Image.open(REAL).convert("RGB")
+        marks = tube_vision.read(image, roi).marks
+        top, height = roi[1] * 480, roi[3] * 480
+        zero, full = top + marks.zero * height, top + marks.full * height
+        # The upper band rubbed off, and a printed line half way up.
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((left, full - 12, right, full + 2), fill=(254, 254, 254))
+        draw.rectangle((left, (zero + full) / 2, right, (zero + full) / 2 + 3), fill=(60, 60, 60))
+        seen = tube_vision.read(image, roi, marks)
+        assert seen.marks is None
+
     def test_dough_does_not_teach_the_marks(self, which):
         roi, (left, right) = REAL_TUBES[which]
         image = Image.open(REAL).convert("RGB")
