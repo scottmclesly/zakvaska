@@ -7,6 +7,27 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.44.0] - 2026-12-30
+
+### Fixed
+- **A tube with dough in it is read even if it was never seen empty.** The
+  camera learnt a tube's two rings only from the empty tube, and drawing a
+  tube's box again threw them away: a box redrawn over a filled tube left
+  it unread until it was emptied, with no line and no card on The box page.
+  Now the rings go with the tube when its box is redrawn, and a tube first
+  seen with dough in it is read by the upper ring still in sight: the fill
+  line is the top of the dough when it stands at the lower ring, or the
+  ring spacing of another tube when it has already risen. Rings made out
+  that way are a working guess, and the tube's own take their place the
+  next time it stands empty.
+- **Drawing a tube's box again keeps its sample.** The sample, its name,
+  what it has read and its alert all stay.
+- **The box page shows the places that hold a tube, and only those.** An
+  empty place has no card and no lines. A tube that is there but cannot be
+  read has its card, saying "no bands".
+- A place with nothing in it reads as "not in its place" before its rings
+  are known too, not as "no bands seen yet".
+
 ## [1.43.0] - 2026-12-30
 
 ### Changed

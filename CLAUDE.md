@@ -475,10 +475,22 @@ box, so a rise is done by what the camera saw. Things to hold to:
   being the lowest the sample stood in its first 20 minutes. Never a
   percentage stored. The opposite of a jar, where a band hides the level.
 - **A tube is a place** (`BoxTube`, drawn on `/box/setup`, saved by
-  `POST /box/tube`). Its bands (`zero`, `full`, `thick`) are learnt only
-  from a photograph of it standing empty; a tube with no bands seen is
-  `unmarked` and is read for nothing. The upper band, found again near
-  where it stood, is what lets a tube put back a little off read the same.
+  `POST /box/tube`). Its bands (`zero`, `full`, `thick`) are its own once
+  learnt from a photograph of it standing empty (`marks_at` set). The upper
+  band, found again near where it stood, is what lets a tube put back a
+  little off read the same.
+- **A filled tube is read whether or not it was seen empty** (1.44.0,
+  Scott, 2026-12-30: "It should read new tubes no matter if it's in one or
+  2"). Bands with `marks_at` null are a working guess: carried into the new
+  box when it is redrawn (`tubes._carry_marks`), or made out over the dough
+  (`tube_vision._guess`: the upper band is the darkest stripe above the
+  dough; the fill line is the top of the dark, or another tube's spacing
+  below the upper band once the dough has left it). They are read by, and
+  the empty tube's real pair replaces them. `unmarked` now means something
+  is there that cannot be read; bare light is `absent` with or without
+  bands. **Redrawing a box never ends a sample, takes its name or deletes
+  its readings**; `tubes.reread_since` reads one tube again off the kept
+  photographs and leaves samples alone.
 - **In and out is seen, never asked** (`tubes._follow`): dough opens a
   `TubeSample`, empty or absent twice running closes it. So does dough
   standing `RENEWED_DROP` lower after a gap (1.43.0, `_renewed`: a
@@ -509,18 +521,22 @@ box, so a rise is done by what the camera saw. Things to hold to:
   calls it ("Wheat levain"): the sample's, never the tube's, so it goes
   with the sample (`tubes.called`, `POST /box/tube/sample`).
 - **On `/box`** (Scott, 2026-12-29: "indicators for the tubes ... as we
-  have for the main jars"): `tubes.on_photo` gives each tube with bands its
-  two lines and the dough's top on the photograph, and a narrow tile in the
-  jars' row, in standing order. No words on the photograph; not draggable.
+  have for the main jars"): `tubes.on_photo` gives each place that holds a
+  tube its two lines and the dough's top on the photograph, and a narrow
+  tile in the jars' row, in standing order. A place with no tube in it
+  (last read `absent`, no sample) gets neither; a tube that cannot be read
+  gets its tile, saying "no bands", and no lines. No words on the photograph; not draggable.
 - The jar tracker leaves tube places out (`box_track.look(ignore=)`).
 - **A band is a dip in the light, dough is dark** (1.40.1, the first real
   tubes: marker-pen rings read at 0.5 to 0.76 of the light). `FAINT` finds
   bands, `DARK` the dough. A tube's lit strip is a dozen pixels, less than
   the camera's shift is known to, so `tube_vision.find` tries a few pixels
   each side when no band is found. Marks are never learnt over dough.
-- Tested against drawn tubes (`tests/synth_tubes.py`) and one real
-  photograph of two empty ones (`tests/fixtures/box-tubes-empty.jpg`). No
-  dough has been read in a real tube: `DARK` is a first setting.
+- Tested against drawn tubes (`tests/synth_tubes.py`, `pair` for two
+  places) and three real photographs: two empty tubes
+  (`tests/fixtures/box-tubes-empty.jpg`), one filled tube in the second
+  place with the first bare, and both risen (`box-tube-filled-` and
+  `box-tubes-risen-2026-12-30.jpg`).
 
 **Nodes on Wi-Fi** (`docs/node-protocol.md` is the contract; firmware and
 app are both written to it). The counter node is given Wi-Fi over USB, is

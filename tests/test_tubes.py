@@ -91,10 +91,64 @@ class TestRealTubes:
         assert seen.marks is None
 
     def test_dough_does_not_teach_the_marks(self, which):
+        # It is read by the bands over it, and those are only a guess.
         roi, (left, right) = REAL_TUBES[which]
         image = Image.open(REAL).convert("RGB")
         ImageDraw.Draw(image).rectangle((left, 268, right, 312), fill=(90, 85, 70))
-        assert tube_vision.read(image, roi).state == tube_vision.UNMARKED
+        seen = tube_vision.read(image, roi)
+        # Rings this faint over dough may not be made out at all.
+        assert seen.state in (tube_vision.SAMPLE, tube_vision.UNMARKED)
+        assert seen.marks is None or seen.guessed
+
+
+# --- the first real dough ----------------------------------------------------------
+
+#: 2026-12-30, 19:39: one tube, in the right-hand place, levain to its lower
+#: ring; the left-hand place bare. Its box had just been drawn again, over
+#: the filled tube, so no rings were known. And 18:19 the same evening: both
+#: tubes in, their dough near the upper ring. Boxes and rings as the notebook
+#: had them; the camera stood 4 px (0.0083) above where they were drawn.
+FILLED = Path(__file__).parent / "fixtures" / "box-tube-filled-2026-12-30.jpg"
+RISEN = Path(__file__).parent / "fixtures" / "box-tubes-risen-2026-12-30.jpg"
+CAMERA = -0.0083
+PLACE_1 = (0.2844, 0.3333 + CAMERA, 0.01875, 0.3333)
+MARKS_1 = tube_vision.Marks(0.6458, 0.1583, 0.0667)
+PLACE_2_REDRAWN = (0.6218, 0.2954 + CAMERA, 0.0426, 0.4128)
+PLACE_2_BEFORE = (0.6266, 0.3042 + CAMERA, 0.0219, 0.375)
+MARKS_2_BEFORE = tube_vision.Marks(0.65, 0.25, 0.0667)
+#: Tube 1's rings, as a share of the frame: all that was known of spacing.
+SPACING = (MARKS_1.zero - MARKS_1.full) * PLACE_1[3]
+
+
+class TestRealDough:
+    def test_a_filled_tube_in_a_box_just_drawn_is_read(self):
+        seen = tube_vision.find(Image.open(FILLED), PLACE_2_REDRAWN)
+        assert seen.state == tube_vision.SAMPLE and seen.guessed
+        assert seen.level == pytest.approx(0.0, abs=0.05)
+        assert seen.marks.full < seen.marks.zero
+
+    def test_as_it_was_through_the_rings_learnt_empty(self):
+        image = Image.open(FILLED)
+        known = tube_vision.find(image, PLACE_2_BEFORE, MARKS_2_BEFORE)
+        guess = tube_vision.find(image, PLACE_2_REDRAWN, spacing=SPACING / PLACE_2_REDRAWN[3])
+        assert guess.level == pytest.approx(known.level, abs=0.05)
+
+    def test_the_place_with_no_tube_in_it_is_a_tube_gone(self):
+        assert tube_vision.find(Image.open(FILLED), PLACE_1, MARKS_1).state == tube_vision.ABSENT
+
+    def test_risen_dough_is_read_by_another_tubes_spacing(self):
+        image = Image.open(RISEN)
+        known = tube_vision.find(image, PLACE_2_BEFORE, MARKS_2_BEFORE)
+        guess = tube_vision.find(image, PLACE_2_REDRAWN, spacing=SPACING / PLACE_2_REDRAWN[3])
+        assert known.level > 0.8
+        assert guess.state == tube_vision.SAMPLE and guess.level == pytest.approx(known.level, abs=0.08)
+
+    def test_the_guessed_rings_read_the_next_photograph_the_same(self):
+        image = Image.open(FILLED)
+        guess = tube_vision.find(image, PLACE_2_REDRAWN)
+        again = tube_vision.find(image, PLACE_2_REDRAWN, guess.marks, sure=False)
+        assert again.state == tube_vision.SAMPLE and not again.guessed
+        assert again.level == pytest.approx(guess.level, abs=0.03)
 
 
 # --- the reader -----------------------------------------------------------------
@@ -136,7 +190,27 @@ class TestTheReader:
 
     def test_a_tube_with_no_bands_is_not_guessed_at(self):
         assert tube_vision.read(drawn.frame(0.5, bands=False), drawn.ROI).state == tube_vision.UNMARKED
-        assert tube_vision.read(drawn.frame(None, bands=False), drawn.ROI).state == tube_vision.UNMARKED
+        # Clear and unbanded, it is nothing the camera can see.
+        assert tube_vision.read(drawn.frame(None, bands=False), drawn.ROI).state == tube_vision.ABSENT
+
+    def test_dough_at_the_fill_line_gives_a_guess_at_the_bands(self):
+        seen = tube_vision.read(drawn.frame(0.0), drawn.ROI)
+        assert seen.state == tube_vision.SAMPLE and seen.guessed
+        assert seen.level == pytest.approx(0.0, abs=0.05)
+        assert seen.marks.zero == pytest.approx(marks().zero, abs=0.03)
+        assert seen.marks.full == pytest.approx(marks().full, abs=0.02)
+
+    @pytest.mark.parametrize("level", [-0.2, 0.3, 0.6])
+    def test_with_the_spacing_known_risen_dough_is_read_too(self, level):
+        spacing = marks().zero - marks().full
+        seen = tube_vision.read(drawn.frame(level), drawn.ROI, spacing=spacing)
+        assert seen.guessed and seen.level == pytest.approx(level, abs=0.07)
+
+    def test_a_guess_gives_way_to_the_empty_tubes_own_bands(self):
+        off = tube_vision.Marks(marks().zero + 0.12, marks().full, 0.03)
+        seen = tube_vision.read(drawn.frame(None), drawn.ROI, off, sure=False)
+        assert seen.state == tube_vision.EMPTY and seen.marks.zero == pytest.approx(marks().zero, abs=0.01)
+        assert tube_vision.read(drawn.frame(None), drawn.ROI, off).marks is None
 
     def test_the_light_off_says_nothing(self):
         assert tube_vision.read(drawn.frame(0.5, lit=False), drawn.ROI, marks()) is None
@@ -228,7 +302,7 @@ class TestInAndOut:
         assert found[0].pct == pytest.approx(0, abs=4)
         assert found[-1].pct == pytest.approx(107, abs=12)   # 1.45 volumes over 0.7
 
-    def test_moving_a_tubes_box_forgets_its_bands(self, session):
+    def test_moving_a_tubes_box_right_away_forgets_its_bands(self, session):
         tube = a_tube(session)
         photograph(session, T0, None)
         x, y, w, h = drawn.ROI
@@ -240,6 +314,174 @@ class TestInAndOut:
     def test_a_jar_is_not_drawn_as_a_tube(self, session):
         with pytest.raises(tubes.TubeError):
             tubes.set_place(session, None, 0.1, 0.1, 0.4, 0.5, T0)
+
+
+# --- a box drawn over a tube with dough in it ---------------------------------------
+
+
+def later(n: int) -> datetime:
+    return T0 + timedelta(minutes=5 * n)
+
+
+class TestABoxDrawnOverAFilledTube:
+    def redraw(self, session, tube, dy=-0.03, more=0.05):
+        x, y, w, h = drawn.ROI
+        return tubes.set_place(session, tube, x, y + dy, w, h + more, T0, box.latest_frame(session))
+
+    def test_a_new_box_reads_the_dough_at_once(self, session):
+        photograph(session, T0, 0.0)
+        tube = a_tube(session)
+        (sample,) = samples(session)
+        assert sample.is_open and tube.zero is not None and tube.marks_at is None
+        (reading,) = session.scalars(select(TubeReading)).all()
+        assert reading.state == tube_vision.SAMPLE and reading.level == pytest.approx(0.0, abs=0.05)
+
+    def test_and_goes_on_reading_it_as_it_rises(self, session):
+        photograph(session, T0, 0.0)
+        a_tube(session)
+        for n, level in enumerate((0.1, 0.4, 0.8), start=1):
+            photograph(session, later(n), level)
+        (sample,) = samples(session)
+        assert tubes.points(session, sample)[-1].pct == pytest.approx(80, abs=8)
+
+    def test_the_empty_tube_then_teaches_its_real_bands(self, session):
+        photograph(session, T0, 0.0)
+        tube = a_tube(session)
+        photograph(session, later(1), None)
+        assert tube.marks_at == later(1)
+        assert tube.zero == pytest.approx(marks().zero, abs=0.01)
+
+    def test_redrawing_keeps_the_sample_its_name_and_what_it_read(self, session):
+        tube = a_tube(session)
+        photograph(session, T0, None)
+        for n, level in enumerate((0.0, 0.2, 0.4), start=1):
+            photograph(session, later(n), level)
+        tubes.name_sample(session, tube, "Market levain")
+        before = tubes.points(session, samples(session)[0])
+        self.redraw(session, tube)
+        (sample,) = samples(session)
+        assert sample.is_open and sample.label == "Market levain" and sample.placed_at == later(1)
+        after = tubes.points(session, sample)
+        assert len(after) == len(before)
+        assert after[-1].pct == pytest.approx(before[-1].pct, abs=5)
+        assert tube.zero is not None and tube.marks_at is None
+
+    def test_and_it_still_alerts_when_it_has_doubled(self, session):
+        tube = a_tube(session)
+        photograph(session, T0, None)
+        photograph(session, later(1), 0.0)
+        photograph(session, later(2), 0.5)
+        tubes.name_sample(session, tube, "Market levain")
+        self.redraw(session, tube)
+        photograph(session, later(3), 1.1)
+        photograph(session, later(4), 1.15)
+        result = alert_service.reconcile(session, later(4))
+        (alert,) = [a for a in result.fired if a.tube_sample_id]
+        assert alert.due_at == later(4)
+        assert tubes.said_alone(session, samples(session)[0], alert.due_at) == "Market levain — the sample has doubled"
+
+    def test_a_sample_first_seen_on_the_photograph_redrawn_on_stays(self, session):
+        tube = a_tube(session)
+        photograph(session, T0, None)
+        photograph(session, later(1), 0.0)
+        self.redraw(session, tube)
+        (sample,) = samples(session)
+        assert sample.is_open and sample.placed_at == later(1)
+
+    def test_reading_again_since_a_time_leaves_the_sample_alone(self, session):
+        tube = a_tube(session)
+        photograph(session, T0, None)
+        for n, level in enumerate((0.0, 0.2, 0.4), start=1):
+            photograph(session, later(n), level)
+        tubes.name_sample(session, tube, "Market levain")
+        session.commit()
+        assert tubes.reread_since(session, tube, later(1)) == 3
+        (sample,) = samples(session)
+        assert sample.label == "Market levain" and sample.placed_at == later(1)
+        assert [round(p.pct, -1) for p in tubes.points(session, sample)] == [0, 20, 40]
+
+
+# --- one place, the other, and both --------------------------------------------------
+
+
+def two_places(session) -> tuple[BoxTube, BoxTube]:
+    return tuple(tubes.set_place(session, None, *roi, T0) for roi in drawn.ROIS)
+
+
+def both(session, at: datetime, *args, **kwargs):
+    return box.store_frame(session, drawn.pair_jpeg(*args, **kwargs), at)
+
+
+def drawn_on_the_page(session, at: datetime) -> list[tubes.OnPhoto]:
+    return tubes.on_photo(session, box.latest_frame(session), at)
+
+
+class TestWhichPlaceHoldsATube:
+    def learnt(self, session):
+        both(session, T0, "empty", "empty")
+        return two_places(session)
+
+    def test_both_empty_both_drawn(self, session):
+        first, second = self.learnt(session)
+        assert [m.tube.id for m in drawn_on_the_page(session, T0)] == [first.id, second.id]
+
+    def test_a_tube_in_the_first_place_only(self, session):
+        first, _ = self.learnt(session)
+        both(session, later(1), 0.3, None)
+        (mark,) = drawn_on_the_page(session, later(1))
+        assert mark.tube.id == first.id and mark.state == "sample"
+        assert [s.tube_id for s in samples(session)] == [first.id]
+
+    def test_a_tube_in_the_second_place_only(self, session):
+        _, second = self.learnt(session)
+        both(session, later(1), None, 0.3)
+        (mark,) = drawn_on_the_page(session, later(1))
+        assert mark.tube.id == second.id and mark.state == "sample"
+        assert mark.full_y < mark.level_y < mark.zero_y
+        assert [s.tube_id for s in samples(session)] == [second.id]
+
+    def test_a_tube_in_each(self, session):
+        first, second = self.learnt(session)
+        both(session, later(1), 0.1, 0.6)
+        one, two = drawn_on_the_page(session, later(1))
+        assert (one.tube.id, two.tube.id) == (first.id, second.id)
+        assert one.level_y > two.level_y   # the second has risen further up the photograph
+        assert len(samples(session)) == 2
+
+    def test_the_places_never_seen_empty_read_the_same(self, session):
+        # Boxes drawn with the dough already in: no bands learnt anywhere.
+        both(session, T0, None, 0.0)
+        first, second = two_places(session)
+        (mark,) = drawn_on_the_page(session, T0)
+        assert mark.tube.id == second.id and mark.state == "sample"
+        both(session, later(1), 0.0, 0.3)
+        one, two = drawn_on_the_page(session, later(1))
+        assert one.state == two.state == "sample"
+        assert tubes.points(session, tubes.open_sample(session, second.id))[-1].pct == pytest.approx(30, abs=6)
+
+    def test_tonights_case_one_tube_and_its_box_drawn_again(self, client, session):
+        first, second = self.learnt(session)
+        both(session, later(1), 0.0, 0.0)
+        both(session, later(2), None, 0.0)
+        both(session, later(3), None, 0.1)
+        tubes.name_sample(session, second, "Market levain")
+        x, y, w, h = drawn.ROIS[1]
+        tubes.set_place(session, second, x - 0.004, y - 0.02, w + 0.008, h + 0.03, T0, box.latest_frame(session))
+        both(session, later(4), None, 0.2)
+        (mark,) = drawn_on_the_page(session, later(4))
+        assert mark.tube.id == second.id and mark.label == "Market levain"
+        assert mark.rise.now_pct == pytest.approx(20, abs=5)
+        page = client.get("/box")
+        assert "Market levain" in page.text and "Tube 1" not in page.text
+
+    def test_a_tube_that_cannot_be_read_still_has_its_card(self, client, session):
+        both(session, T0, None, 0.4, bands=False)
+        _, second = two_places(session)
+        (mark,) = drawn_on_the_page(session, T0)
+        assert mark.tube.id == second.id and mark.state == "unmarked" and mark.zero_y is None
+        page = client.get("/box")
+        assert "no bands" in page.text and "Tube 2" in page.text and "Tube 1" not in page.text
+        assert "bx-tube-full" not in page.text
 
 
 # --- whose it is, and when it is done ------------------------------------------------

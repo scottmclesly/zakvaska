@@ -11,6 +11,13 @@ what the step was waiting for.
   jar's, with the two bands the camera learnt the last time the tube stood
   empty there. Tubes come and go, so their places are left out of what the
   jar tracker matches (`box_track.look`, `ignore`).
+- **A tube with dough in it is read whether or not it was ever seen empty**
+  (1.44.0). Bands with no `marks_at` are a working guess: carried over when
+  the box was drawn again (`set_place`: the bands are where they are on the
+  photograph, whatever box is round them), or made out over the dough
+  (`tube_vision._guess`). They are read by, and the first time the tube
+  stands empty its real bands take their place. Drawing a box again never
+  ends a sample or takes its name.
 - **Going in and coming out is seen, never asked.** Dough in a tube that had
   none opens a `TubeSample`; the tube empty or gone on two photographs
   running closes it. So does dough standing well lower after a gap: the tube
@@ -118,13 +125,30 @@ def set_place(
         tube = BoxTube(name=f"Tube {count + 1}", x=x, y=y, w=w, h=h)
         session.add(tube)
     else:
+        _carry_marks(tube, y, h)
         tube.x, tube.y, tube.w, tube.h = x, y, w, h
-        # The bands were measured in the old box: they are learnt again.
-        tube.zero = tube.full = tube.thick = tube.marks_at = None
     tube.frame_id = frame.id if frame is not None else None
     session.commit()
     reread_latest(session)
     return tube
+
+
+def _carry_marks(tube: BoxTube, y: float, h: float) -> None:
+    """The bands were measured in the old box, and they are where they are
+    on the photograph: say them in the new one. They are a working guess
+    from here (`marks_at` None), so the empty tube teaches them again, but a
+    tube with dough in it goes on being read. Bands the new box does not
+    hold are forgotten."""
+    if tube.zero is None or tube.full is None:
+        return
+    zero = (tube.y + tube.zero * tube.h - y) / h
+    full = (tube.y + tube.full * tube.h - y) / h
+    thick = (tube.thick or 0.03) * tube.h / h
+    tube.marks_at = None
+    if 0 <= full - thick and full < zero <= 1:
+        tube.zero, tube.full, tube.thick = round(zero, 4), round(full, 4), round(thick, 4)
+    else:
+        tube.zero = tube.full = tube.thick = None
 
 
 def remove(session: Session, tube: BoxTube, now: datetime) -> None:
@@ -141,6 +165,28 @@ def _marks(tube: BoxTube) -> tube_vision.Marks | None:
     return tube_vision.Marks(zero=tube.zero, full=tube.full, thick=tube.thick or 0.03)
 
 
+def _spacing(session: Session, tube: BoxTube) -> float | None:
+    """How far apart the bands stand on a tube whose own are properly known,
+    as a share of this tube's box: what a tube never seen empty is first
+    read by. The tubes are of a kind, and the baker bands them alike."""
+    spans = sorted(
+        (other.zero - other.full) * other.h for other in tubes(session)
+        if other.id != tube.id and other.marks_at is not None and other.zero is not None and other.full is not None
+    )
+    return spans[len(spans) // 2] / tube.h if spans else None
+
+
+def _see(session: Session, tube: BoxTube, image: Image.Image, shift: tuple[float, float]) -> tube_vision.Seen | None:
+    """One tube off one photograph, and its bands kept when it shows them."""
+    roi = (tube.x + shift[0], tube.y + shift[1], tube.w, tube.h)
+    marks = _marks(tube)
+    seen = tube_vision.find(
+        image, roi, marks, spacing=_spacing(session, tube) if marks is None else None,
+        sure=tube.marks_at is not None,
+    )
+    return seen
+
+
 # --- reading a photograph ---------------------------------------------------------
 
 
@@ -151,13 +197,13 @@ def read_frame(
     `shift` is how far the camera stands from where the boxes were drawn."""
     readings = []
     for tube in tubes(session):
-        roi = (tube.x + shift[0], tube.y + shift[1], tube.w, tube.h)
-        seen = tube_vision.find(image, roi, _marks(tube))
+        seen = _see(session, tube, image, shift)
         if seen is None:
             continue
         if seen.marks is not None:
             tube.zero, tube.full, tube.thick = seen.marks.zero, seen.marks.full, seen.marks.thick
-            tube.marks_at = frame.taken_at
+            # A guess over dough is read by, and is not yet the tube's own.
+            tube.marks_at = None if seen.guessed else frame.taken_at
         if seen.state != SAMPLE and open_sample(session, tube.id) is None and _last_state(session, tube.id) == seen.state:
             continue  # standing as it stood: nothing new to write down
         reading = TubeReading(
@@ -194,15 +240,65 @@ def reread_latest(session: Session) -> None:
         return
     for reading in session.scalars(select(TubeReading).where(TubeReading.frame_id == frame.id)):
         session.delete(reading)
-    # A sample this photograph opened was seen through the old box: it goes
-    # with the readings that made it, unless somebody has claimed it.
-    for sample in session.scalars(select(TubeSample).where(
-        TubeSample.placed_at == frame.taken_at, TubeSample.bake_id.is_(None), TubeSample.stage_log_id.is_(None),
-    )):
-        session.delete(sample)
     session.flush()
-    read_frame(session, frame, image)
+    read_frame(session, frame, image, _camera(frame))
+    # A sample this photograph opened through the old box, and which the new
+    # box does not show, goes with the reading that made it; one that is
+    # still there, or that somebody has named or claimed, stays as it is.
+    for sample in list(session.scalars(select(TubeSample).where(
+        TubeSample.placed_at == frame.taken_at, TubeSample.bake_id.is_(None),
+        TubeSample.stage_log_id.is_(None), TubeSample.label.is_(None),
+    ))):
+        if _last_state(session, sample.tube_id) != SAMPLE:
+            session.delete(sample)
     session.commit()
+
+
+def _camera(frame: BoxFrame) -> tuple[float, float]:
+    """How far the camera stood, on this photograph, from where the boxes
+    were drawn."""
+    try:
+        dx, dy = json.loads(frame.track_json or "{}").get("camera") or (0, 0)
+        return float(dx), float(dy)
+    except (ValueError, TypeError):
+        return 0.0, 0.0
+
+
+def reread_since(session: Session, tube: BoxTube, since: datetime) -> int:
+    """Read one tube again off every photograph kept since `since`, in place
+    of what was written down then: for a box that was drawn wrong, or bands
+    that could not be read at the time. The samples are left as they are:
+    who went in and when is not this function's to change. Returns how many
+    photographs were read."""
+    from app.services import box  # it reads this module
+
+    for reading in session.scalars(select(TubeReading).where(
+        TubeReading.tube_id == tube.id, TubeReading.taken_at >= since,
+    )):
+        session.delete(reading)
+    session.flush()
+    count = 0
+    for frame in session.scalars(
+        select(BoxFrame).where(BoxFrame.taken_at >= since, BoxFrame.unusual.is_(None)).order_by(BoxFrame.taken_at)
+    ):
+        try:
+            image = Image.open(box.frame_file(frame))
+            image.load()
+        except (OSError, box.BoxError):
+            continue
+        seen = _see(session, tube, image, _camera(frame))
+        if seen is None:
+            continue
+        if seen.marks is not None:
+            tube.zero, tube.full, tube.thick = seen.marks.zero, seen.marks.full, seen.marks.thick
+            tube.marks_at = None if seen.guessed else frame.taken_at
+        session.add(TubeReading(
+            tube_id=tube.id, frame_id=frame.id, taken_at=frame.taken_at,
+            state=seen.state, level=seen.level, confidence=seen.confidence,
+        ))
+        count += 1
+    session.flush()
+    return count
 
 
 def open_sample(session: Session, tube_id: int) -> TubeSample | None:
@@ -726,7 +822,7 @@ class Standing:
 _WORDS = {
     EMPTY: "empty, both bands seen",
     ABSENT: "not in its place",
-    UNMARKED: "no bands seen yet",
+    UNMARKED: "something is there, but its bands cannot be made out",
     None: "not read yet",
 }
 
@@ -740,6 +836,10 @@ def standing(session: Session) -> list[Standing]:
         state = last.state if last is not None else None
         if state == SAMPLE:
             words = f"a sample, {last.level * 100:.0f}% of the way between the bands"
+            if tube.marks_at is None:
+                words += " (bands worked out over the dough, until it stands empty)"
+        elif state == ABSENT and tube.zero is None:
+            words = "nothing seen in its place yet"
         else:
             words = _WORDS.get(state, state or "")
         out.append(Standing(tube, state, last.level if last else None, words, open_sample(session, tube.id)))
@@ -758,8 +858,9 @@ class OnPhoto:
     #: Pixels of the photograph.
     x: float
     w: float
-    zero_y: float
-    full_y: float
+    #: None for a tube whose bands cannot be made out yet.
+    zero_y: float | None
+    full_y: float | None
     level_y: float | None
     state: str | None
     rise: Rise | None
@@ -773,22 +874,23 @@ class OnPhoto:
 
 
 def on_photo(session: Session, frame: BoxFrame, now: datetime) -> list[OnPhoto]:
-    """Every tube whose bands are known, left to right, on this photograph."""
-    try:
-        dx, dy = json.loads(frame.track_json or "{}").get("camera") or (0, 0)
-    except (ValueError, TypeError):
-        dx, dy = 0, 0
+    """Every place that holds a tube, left to right, on this photograph. A
+    place with no tube in it is not drawn; one whose tube cannot be read yet
+    is, without its lines, so the page can say so."""
+    dx, dy = _camera(frame)
     out = []
     for tube in tubes(session):
-        if tube.zero is None or tube.full is None:
-            continue
         last = session.scalars(
             select(TubeReading).where(TubeReading.tube_id == tube.id, TubeReading.taken_at <= frame.taken_at)
             .order_by(TubeReading.taken_at.desc(), TubeReading.id.desc()).limit(1)
         ).first()
-        top, height = (tube.y + dy) * frame.height, tube.h * frame.height
-        zero_y, full_y = top + tube.zero * height, top + tube.full * height
         sample = open_sample(session, tube.id)
+        if sample is None and (last is None or last.state == ABSENT):
+            continue
+        marked = tube.zero is not None and tube.full is not None
+        top, height = (tube.y + dy) * frame.height, tube.h * frame.height
+        zero_y = top + tube.zero * height if marked else None
+        full_y = top + tube.full * height if marked else None
         rise = bake = None
         if sample is not None:
             rise = rise_of(session, sample, target_of(session, sample), now)
@@ -796,8 +898,8 @@ def on_photo(session: Session, frame: BoxFrame, now: datetime) -> list[OnPhoto]:
         level = last.level if last is not None and last.state == SAMPLE else None
         out.append(OnPhoto(
             tube=tube, x=(tube.x + dx) * frame.width, w=tube.w * frame.width,
-            zero_y=round(zero_y, 1), full_y=round(full_y, 1),
-            level_y=round(zero_y - level * (zero_y - full_y), 1) if level is not None else None,
+            zero_y=round(zero_y, 1) if marked else None, full_y=round(full_y, 1) if marked else None,
+            level_y=round(zero_y - level * (zero_y - full_y), 1) if marked and level is not None else None,
             state=last.state if last is not None else None, rise=rise, bake=bake,
             label=sample.label if sample is not None else None,
         ))

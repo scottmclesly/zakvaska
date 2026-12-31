@@ -50,3 +50,40 @@ def jpeg(*args, **kwargs) -> bytes:
     buffer = io.BytesIO()
     frame(*args, **kwargs).convert("RGB").save(buffer, "JPEG", quality=85)
     return buffer.getvalue()
+
+
+# --- two places -------------------------------------------------------------------
+
+#: Two gaps between three jars, a tube's place in each. What stands in a
+#: place is None (nothing), "empty" (a banded tube) or a level in band units.
+LEFTS = (210, 400)
+ROIS = tuple(((left + 3) / 640, 120 / 480, (RIGHT - LEFT - 6) / 640, (FLOOR - 120) / 480) for left in LEFTS)
+
+
+def pair(first=None, second=None, *, bands: bool = True, dough: int = 112) -> Image.Image:
+    """One photograph of both places."""
+    image = Image.new("L", SIZE, 240)
+    draw = ImageDraw.Draw(image)
+    for a, b in ((60, 196), (254, 386), (444, 580)):
+        draw.rectangle([a, 90, b, 340], fill=68)
+    draw.rectangle([0, 340, 640, 480], fill=48)
+    width = RIGHT - LEFT
+    for left, what in zip(LEFTS, (first, second)):
+        if what is None:
+            continue
+        right = left + width
+        draw.line([left, TOP, left, FLOOR], fill=150, width=2)
+        draw.line([right, TOP, right, FLOOR], fill=150, width=2)
+        draw.rectangle([left - 8, FLOOR, right + 8, FLOOR + 16], fill=96)
+        if what != "empty":
+            draw.rectangle([left + 1, ZERO - what * (ZERO - FULL), right - 1, FLOOR], fill=dough)
+        if bands:
+            draw.rectangle([left - 1, ZERO, right + 1, ZERO + BAND], fill=16)
+            draw.rectangle([left - 1, FULL - BAND, right + 1, FULL], fill=16)
+    return image
+
+
+def pair_jpeg(*args, **kwargs) -> bytes:
+    buffer = io.BytesIO()
+    pair(*args, **kwargs).convert("RGB").save(buffer, "JPEG", quality=85)
+    return buffer.getvalue()

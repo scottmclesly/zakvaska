@@ -34,8 +34,15 @@ taught two things. A drawn ring is thin and lets light through, so a band is
 looked for as a *dip* in the light (`FAINT`) and not as something as dark as
 dough. And a tube's lit strip is a dozen pixels wide, less than the camera's
 shift is known to, so a reading that finds no band is tried a few pixels to
-each side (`find`). No dough has been read in a real tube yet: `DARK` is
-still a first setting.
+each side (`find`).
+
+Then the first real dough (1.44.0), and a box drawn over a tube that already
+had dough in it. A tube need not be seen empty to be read: its upper band is
+still in sight over the dough, and the lower one is either the top of the
+dark (dough at the fill line or under it) or a known distance below the
+upper (`spacing`: this tube's own bands before its box was redrawn, else
+another tube's). Marks made that way are a guess (`Seen.guessed`): they are
+read by, and are learnt properly the next time the tube stands empty.
 """
 
 from __future__ import annotations
@@ -74,6 +81,16 @@ BAND_REACH = 0.1
 #: Dark on the floor is a sample once it comes this far up towards the fill
 #: line; less is the tube's own foot showing in the box.
 SAMPLE_FROM = 0.5
+#: Guessing the bands over dough (`_guess`). The upper band is the darkest
+#: stripe above the dough; another stripe counts beside it only when it is
+#: within this of as dark, as a share of the light.
+AS_DARK = 0.15
+#: The dark up from the floor is dough, and not the tube's foot, once it is
+#: this much of the box.
+DOUGH_FROM = 0.12
+#: The top of the dark is the lower band's own edge when it is this near
+#: where a known spacing puts it, as a share of the spacing.
+EDGE_NEAR = 0.2
 
 EMPTY, SAMPLE, ABSENT, UNMARKED = "empty", "sample", "absent", "unmarked"
 
@@ -96,8 +113,10 @@ class Seen:
     #: In band units, for a sample; None otherwise.
     level: float | None = None
     confidence: float = 0.0
-    #: Both bands were measured in this photograph.
+    #: Both bands were measured in this photograph, or, when `guessed`,
+    #: worked out from the upper band over dough.
     marks: Marks | None = None
+    guessed: bool = False
 
 
 def _rows(image: Image.Image, roi: Roi) -> list[int]:
@@ -154,26 +173,84 @@ def _same(seen: Marks, marks: Marks) -> bool:
     )
 
 
-def find(image: Image.Image, roi: Roi, marks: Marks | None = None) -> Seen | None:
+def find(
+    image: Image.Image, roi: Roi, marks: Marks | None = None, *,
+    spacing: float | None = None, sure: bool = True,
+) -> Seen | None:
     """`read`, and when that finds no band, the same a few pixels to each
     side: the lit part of a tube is narrower than the camera's shift is
     known to. The first place a band is found is the tube."""
-    seen = read(image, roi, marks)
+    seen = read(image, roi, marks, spacing=spacing, sure=sure)
     if seen is not None and seen.confidence >= 0.8:
         return seen
     x, y, w, h = roi
+    tried = [seen]
     for step in SIDE_STEPS:
-        beside = read(image, (x + step / image.size[0], y, w, h), marks)
+        beside = read(image, (x + step / image.size[0], y, w, h), marks, spacing=spacing, sure=sure)
         if beside is not None and beside.confidence >= 0.8:
             return beside
-    return seen
+        tried.append(beside)
+    # Nothing certain anywhere: a guess over dough, nearest the box first.
+    return next((one for one in tried if one is not None and one.guessed), seen)
 
 
-def read(image: Image.Image, roi: Roi, marks: Marks | None = None) -> Seen | None:
-    """What the tube in `roi` shows. `marks` are the tube's own, learnt when
-    it stood empty; without them only an empty tube can be made sense of.
-    None when the photograph cannot say: the light is off, or the box is off
-    the picture."""
+def _guess(
+    rows: list[int], light: int, floor: tuple[int, int] | None, bands: list[tuple[int, int]],
+    spacing: float | None,
+) -> Seen | None:
+    """A tube with dough in it whose bands were never learnt: the upper band
+    is in sight over the dough, and the fill line is the top of the dark, or
+    `spacing` (a share of the box) under the upper band when that is known
+    and the dough has left it. None when that cannot be made out."""
+    n = len(rows)
+    if floor is None or n - floor[0] < n * DOUGH_FROM:
+        return None
+    over = [b for b in bands if b[1] < floor[0]]
+    if not over:
+        return None
+    depth = {b: min(rows[b[0]:b[1] + 1]) / light for b in over}
+    darkest = min(depth.values())
+    if darkest >= DARK:
+        return None  # a smear or a bubble, not a band: a band has a dark heart
+    strong = [b for b in over if depth[b] <= darkest + AS_DARK]
+    if len(strong) > 2:
+        return None  # stripes all alike: graduations, not two bands
+    upper = strong[0]
+    full, thick = upper[1] + 1, upper[1] - upper[0] + 1
+    if len(strong) == 2:
+        # Both bands clear of the dough: it was filled short of the line.
+        zero = strong[1][0]
+    elif spacing:
+        zero = full + spacing * n
+        if abs(floor[0] - zero) <= EDGE_NEAR * spacing * n:
+            zero = floor[0]  # the lower band itself, seen: better than a borrowed distance
+    else:
+        zero = floor[0]
+    span = zero - full
+    if span < n * BANDS_APART / 2 or zero > n:
+        return None
+    level = (zero - floor[0]) / span
+    if level < -SAMPLE_FROM:
+        return None
+    return Seen(
+        SAMPLE, round(level, 4), 0.6,
+        Marks(zero=round(zero / n, 4), full=round(full / n, 4), thick=round(thick / n, 4)), guessed=True,
+    )
+
+
+def read(
+    image: Image.Image, roi: Roi, marks: Marks | None = None, *,
+    spacing: float | None = None, sure: bool = True,
+) -> Seen | None:
+    """What the tube in `roi` shows. `marks` are the tube's own; `sure` says
+    they were learnt off the empty tube, and not guessed or carried over from
+    a box since redrawn, which are read by but give way to the first pair of
+    bands the empty tube shows. Without marks an empty tube gives them, a
+    tube with dough in it has them guessed (`_guess`, `spacing` being how far
+    apart bands are known to stand, as a share of this box), bare light is a
+    tube gone, and anything else is `UNMARKED`: something is there that
+    cannot be read. None when the photograph cannot say: the light is off,
+    or the box is off the picture."""
     rows = _rows(image, roi)
     if not rows or not frame_is_lit(image):
         return None
@@ -207,7 +284,7 @@ def read(image: Image.Image, roi: Roi, marks: Marks | None = None) -> Seen | Non
             # are its bands, a little off: printed graduations and a smear
             # make stripes too. A box drawn again forgets the bands, and
             # learns whatever pair it sees.
-            if marks is None or _same(seen, marks):
+            if marks is None or not sure or _same(seen, marks):
                 return Seen(EMPTY, None, 0.9, seen)
             if floor is None:
                 return Seen(EMPTY, None, 0.5)
@@ -215,10 +292,12 @@ def read(image: Image.Image, roi: Roi, marks: Marks | None = None) -> Seen | Non
             # Filled short: the dough's top is under the lower band. The marks
             # are not learnt from it: a smear over dough can pass for a band.
             return Seen(SAMPLE, round((lower[0] - floor[0]) / span, 4), 0.8)
-        if marks is None:
-            return Seen(UNMARKED)
-
     if marks is None:
+        guess = _guess(rows, light, floor, bands, spacing)
+        if guess is not None:
+            return guess
+        if floor is None and not bands and not runs:
+            return Seen(ABSENT, None, 0.7)  # light from top to bottom: nothing stands here
         return Seen(UNMARKED)
     zero, full = marks.zero * n, marks.full * n
     span = zero - full

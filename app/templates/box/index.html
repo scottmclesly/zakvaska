@@ -75,6 +75,7 @@
       {#- A sample tube: its two bands (the lower is 0%, dashed like a jar's
           fed line; the upper is double), and the dough's top between them. -#}
       {%- for t in tube_marks %}
+      {%- if t.zero_y is not none %}
       <g class="bx-mark bx-tube">
         <title>{{ t.label or t.tube.name }}{% if t.rise and t.rise.now_pct is not none %}: risen {{ t.rise.now_pct | round | int }}%{% endif %}. The dashed line is where it was filled to, the upper one is double.</title>
         <path class="bx-mark-fed" d="M{{ (t.x - 5) | round(1) }} {{ t.zero_y }}h{{ (t.w + 10) | round(1) }}"/>
@@ -84,6 +85,7 @@
         <path class="bx-mark-line" d="M{{ (t.x - 3) | round(1) }} {{ t.level_y }}h{{ (t.w + 6) | round(1) }}"/>
         {%- endif %}
       </g>
+      {%- endif %}
       {%- endfor %}
     </svg>
     {%- if marks %}
@@ -123,8 +125,10 @@
         </span>
         {%- elif t.state == "empty" %}
         <strong class="bx-rise is-none is-settling" title="Standing empty, both bands seen">empty</strong>
+        {%- elif t.state == "unmarked" %}
+        <strong class="bx-rise is-none is-settling" title="A tube is here, but its bands cannot be made out. Check its box in Settings, Proofing box.">no bands</strong>
         {%- else %}
-        <strong class="bx-rise is-none" title="Not in its place, or not read now">– –</strong>
+        <strong class="bx-rise is-none" title="Not read now">– –</strong>
         {%- endif %}
       </{{ "a" if t.bake else "div" }}>
     </li>

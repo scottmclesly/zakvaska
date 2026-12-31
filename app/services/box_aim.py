@@ -71,7 +71,9 @@ def _tube_words(image: Image.Image, tube) -> str:
         tube_vision.Marks(tube.zero, tube.full, tube.thick or 0.03)
         if tube.zero is not None and tube.full is not None else None
     )
-    known = tube_vision.find(image, roi, marks) if marks else None
+    # With no bands learnt, a tube with dough in it is still read (a guess
+    # over the dough), and bare light is a tube gone.
+    known = tube_vision.find(image, roi, marks) if marks else fresh
     if known is not None and known.state == tube_vision.SAMPLE:
         return f"a sample, {known.level * 100:.0f}% of the way between the bands"
     if known is not None and known.state == tube_vision.ABSENT:
