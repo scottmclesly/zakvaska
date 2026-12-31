@@ -7,6 +7,24 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.45.0] - 2026-12-30
+
+### Changed
+- **After a feed the box lines itself up.** Jars go back a little off and
+  the tags hang somewhere else, so the view sometimes never matched the
+  photograph the jars' boxes were drawn on again: every photograph was
+  left out, no jar was read, and the boxes had to be drawn again by hand.
+  Now, once three photographs running after a feed show the same view
+  (about ten minutes with nothing touched), that view is taken as the
+  normal one and the jars and tubes are read from it. Nothing is asked.
+  It waits while a feed is under way at the station, and it does not
+  apply to a view that moves with no feed, to the light being off, or to
+  a photograph you left out yourself.
+- The boxes stay where they stood; a jar put back well off its place
+  still wants its box drawn again. Finding a moved jar by its outline or
+  its coloured band was tried on the last five feeds and was not reliable
+  enough to move a box by.
+
 ## [1.44.1] - 2026-12-30
 
 ### Fixed

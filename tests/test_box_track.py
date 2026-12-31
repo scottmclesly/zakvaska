@@ -392,3 +392,89 @@ class TestFollowingASwap:
         session.expire_all()
         boxes = {r.jar_id: (r.x, r.y) for r in session.scalars(select(JarRoi))}
         assert boxes[rye.id] == pytest.approx(rois[0][:2], abs=0.02)
+
+
+# --- after a feed the view is a new one ---------------------------------------------
+
+
+class TestTheViewSettlesAfterAFeed:
+    """31 Dec 2026: two jars fed, put back a little off, a fob hung somewhere
+    else. Every photograph after was "moved" (29.6 against 26), no jar was
+    read, and the boxes had to be drawn again by hand. Scott: "Make it
+    automatic"."""
+
+    AFTER = [Drawn(0.3), Drawn(0.5), Drawn(0.4)]
+
+    def fed(self, client, session, clock, jar):
+        from app.services import jars as jar_service
+
+        drawn_on(client, jar)
+        clock.tick(minutes=1)
+        jar_service.log_feeding(session, jar, fed_at=clock.now, starter_g=30.0, flour_g=100.0, water_g=100.0)
+        session.commit()
+
+    def photographs(self, client, session, clock, views):
+        out = []
+        for view in views:
+            clock.tick(minutes=5)
+            post(client, view)
+            out.append(latest(session))
+        return out
+
+    def test_three_photographs_of_the_same_view_make_it_the_normal_one(self, client, session, clock, jar):
+        self.fed(client, session, clock, jar)
+        first, second, third = self.photographs(client, session, clock, [shifted(self.AFTER)] * 3)
+        assert first.unusual and second.unusual
+        assert third.unusual is None and json.loads(third.track_json)["settled"] is True
+        assert session.scalars(select(RiseReading).where(RiseReading.frame_id == third.id)).all()
+        assert session.scalars(select(JarRoi)).one().frame_id == third.id
+
+    def test_and_the_ones_after_it_are_read_against_it(self, client, session, clock, jar):
+        self.fed(client, session, clock, jar)
+        *_, fourth = self.photographs(client, session, clock, [shifted(self.AFTER)] * 4)
+        track = json.loads(fourth.track_json)
+        assert fourth.unusual is None and "settled" not in track and track["score"] < 5
+
+    def test_two_are_a_jar_out_while_the_next_is_fed(self, client, session, clock, jar):
+        self.fed(client, session, clock, jar)
+        frames_ = self.photographs(client, session, clock, [shifted(self.AFTER)] * 2)
+        assert all(f.unusual for f in frames_)
+
+    def test_a_view_still_changing_is_waited_for(self, client, session, clock, jar):
+        self.fed(client, session, clock, jar)
+        other = shifted([Drawn(0.3), Drawn(0.5), Drawn(0.4)], basket=True)
+        frames_ = self.photographs(client, session, clock, [shifted(self.AFTER), other, shifted(self.AFTER)])
+        assert all(f.unusual for f in frames_)
+
+    def test_with_no_feed_a_moved_view_stays_a_question(self, client, session, clock, jar):
+        drawn_on(client, jar)
+        frames_ = self.photographs(client, session, clock, [shifted(self.AFTER)] * 4)
+        assert all(f.unusual for f in frames_)
+
+    def test_nor_a_view_that_moved_long_after_the_feed(self, client, session, clock, jar):
+        self.fed(client, session, clock, jar)
+        clock.tick(minutes=40)
+        post(client, shifted([Drawn(0.3)]))
+        assert latest(session).unusual is None   # normal, well after the feed
+        frames_ = self.photographs(client, session, clock, [shifted(self.AFTER)] * 4)
+        assert all(f.unusual for f in frames_)
+
+    def test_what_the_baker_left_out_is_not_taken_back(self, client, session, clock, jar):
+        self.fed(client, session, clock, jar)
+        first, second = self.photographs(client, session, clock, [shifted(self.AFTER)] * 2)
+        box.set_unusual(session, second, True)
+        (third,) = self.photographs(client, session, clock, [shifted(self.AFTER)])
+        assert third.unusual
+
+    def test_not_while_a_feed_is_under_way_at_the_station(self, client, session, clock, jar, monkeypatch):
+        from app.services import station
+
+        self.fed(client, session, clock, jar)
+        monkeypatch.setattr(station, "current", lambda: object())
+        frames_ = self.photographs(client, session, clock, [shifted(self.AFTER)] * 3)
+        assert all(f.unusual for f in frames_)
+
+    def test_the_light_off_is_not_a_view(self, client, session, clock, jar):
+        self.fed(client, session, clock, jar)
+        frames_ = self.photographs(client, session, clock, [shifted(self.AFTER, lit=False)] * 3)
+        assert all(f.unusual == box_track.DARK for f in frames_)

@@ -16,6 +16,12 @@ feed and go back a little off. This follows both, and says when it cannot:
   matches but has a lot of new things round the jars is "busy": a proofing
   basket, a hand, another jar. Photographs that are not normal are read for
   nothing and kept out of the training set; the baker can say otherwise.
+- **After a feed the view is a new one**, and that is not a fault to wait
+  out: the jars went back a little off, a fob hangs somewhere else. Once two
+  photographs running show the same view (`still`), `box._settled_after_feed`
+  takes it as the normal one from there. Finding a moved jar again by its
+  ring or by its band was tried on the feeds of 28 to 31 Dec 2026 and put
+  boxes a tenth of the frame off: the boxes stay where they stood.
 - **The right jar in each box** (`misplaced`). A jar given a colour (its
   silicone band, `Jar.cap_color`) is looked for at the foot of every box
   (`bands`), and the jar stands where its colour is clearly strongest. When
@@ -73,6 +79,11 @@ BASE_STRONG, BASE_HOME, BASE_SHARE, BASE_HUE = 0.2, 0.12, 0.6, 30.0
 #: A jar's own colour counts as a colour from this strength (grey does not).
 COLOUR_STRONG = 0.3
 
+#: Two photographs show the same view when they differ by no more than this
+#: (`still`). On the real box two running of a view nobody touched differ by
+#: 0.5 to 1.3, and by 25 and up when a jar went in or out between them.
+STILL = 4.0
+
 DARK, MOVED, BUSY_REASON, BAKER, MISPLACED = "dark", "moved", "busy", "baker", "misplaced"
 REASONS = {
     DARK: "the light was off",
@@ -85,6 +96,12 @@ REASONS = {
 
 def small(image: Image.Image) -> Image.Image:
     return image.convert("L").resize((W, H), Image.Resampling.BOX).filter(ImageFilter.GaussianBlur(1))
+
+
+def still(before: Image.Image, now: Image.Image) -> bool:
+    """Whether two photographs, both through `small`, show the same view:
+    nothing was put in, taken out or moved between them."""
+    return ImageStat.Stat(ImageChops.difference(_even(before), _even(now))).mean[0] <= STILL
 
 
 def _even(image: Image.Image) -> Image.Image:
@@ -207,6 +224,8 @@ class Look:
     bands: dict[int, int | None] = field(default_factory=dict)
     #: a swap the boxes followed: box's jar -> the jar that stands there now
     followed: dict[int, int] = field(default_factory=dict)
+    #: the view as it settled after a feed, taken as the normal one from here
+    settled: bool = False
 
     def track(self) -> dict:
         out = {"camera": [round(self.camera[0], 4), round(self.camera[1], 4)],
@@ -216,6 +235,8 @@ class Look:
             out["misplaced"] = {str(k): v for k, v in sorted(self.misplaced.items())}
         if self.followed:
             out["followed"] = {str(k): v for k, v in sorted(self.followed.items())}
+        if self.settled:
+            out["settled"] = True
         return out
 
 

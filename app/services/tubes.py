@@ -151,21 +151,27 @@ def _carry_marks(tube: BoxTube, y: float, h: float) -> None:
         tube.zero = tube.full = tube.thick = None
 
 
-def follow_reference(session: Session, frame: BoxFrame) -> None:
+def follow_reference(session: Session, frame: BoxFrame, camera: tuple[float, float] | None = None) -> None:
     """The jars' boxes are about to be drawn on `frame`, which makes it the
     photograph every later one is matched to. A tube's box is said where
     the camera stood for the old one, so it moves by as far as the camera
     stands from there on this photograph, and stays over its tube. Only
-    when the camera's place on it is known."""
+    when the camera's place on it is known: `camera`, else what the frame
+    was matched at."""
     from app.services import box_track
 
-    try:
-        track = json.loads(frame.track_json or "{}")
-        dx, dy = (float(v) for v in (track.get("camera") or (0, 0)))
-        score = track.get("score")
-    except (ValueError, TypeError):
-        return
-    if (not dx and not dy) or score is None or score > box_track.CAMERA_OK:
+    if camera is not None:
+        dx, dy = camera
+    else:
+        try:
+            track = json.loads(frame.track_json or "{}")
+            dx, dy = (float(v) for v in (track.get("camera") or (0, 0)))
+            score = track.get("score")
+        except (ValueError, TypeError):
+            return
+        if score is None or score > box_track.CAMERA_OK:
+            return
+    if not dx and not dy:
         return
     for tube in tubes(session):
         x, y = tube.x + dx, tube.y + dy

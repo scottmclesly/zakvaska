@@ -406,6 +406,18 @@ Things to hold to:
   busy or misplaced in that time is `box.expected`: still left out, but no
   concern on `/box` and no question on `/box/setup`. Never the light off,
   never what the baker left out.
+- **After a feed the view settles into a new normal** (1.45.0, Scott,
+  2026-12-30: "Make it automatic"). `box._settled_after_feed`: a
+  photograph left out as moved or busy becomes the reference when the view
+  was last normal no later than `HANDLED` after a feed, no feed is under
+  way at the station, and `SETTLE_SEEN` (3) photographs running since the
+  feed show the same view (`box_track.still`). Three, because two is a jar
+  out while the next is fed, and an empty place still "reads" a level. The
+  boxes stay where they stood on the last normal photograph and the tubes'
+  follow (`tubes.follow_reference`). **A moved jar is not re-found**: ring
+  matching and the coloured band were both tried on the feeds of 28 to 31
+  Dec and put boxes a tenth of the frame off (the red band reads as the
+  wooden shelf). Never the light off, a swap, or what the baker left out.
 - **It is tested against drawn frames.** `tests/synth_jars.py` draws backlit
   jars with smeared walls, condensation, bubbles and the band, with the
   truth known. No real frame has been read yet: every threshold in

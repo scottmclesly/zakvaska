@@ -240,13 +240,21 @@ def store_frame(
 
     seen = _look(session, image, before=now)
     swap = _swap_to_follow(session, seen)
+    settled = None if swap else _settled_after_feed(session, image, seen, now)
     if swap:
         seen = box_track.Look(boxes=_relabelled(seen.boxes, swap), score=0.0, busy=0.0, followed=swap)
+    elif settled is not None:
+        seen, camera = settled
     rise_dataset.stamp_frame(session, frame, seen.boxes)
     _mark(frame, seen)
     session.add(frame)
     session.flush()
     if swap:
+        _follow(session, frame, seen.boxes, now)
+    elif settled is not None:
+        from app.services import tubes  # it reads this module
+
+        tubes.follow_reference(session, frame, camera)
         _follow(session, frame, seen.boxes, now)
     readings = [] if frame.unusual else _read_jars(session, frame, image, seen.boxes)
     _read_tubes(session, frame, image, seen)
@@ -357,6 +365,95 @@ def _swap_to_follow(session: Session, seen: box_track.Look) -> dict[int, int] | 
         if earlier != seen.misplaced:
             return None
     return swap
+
+
+#: A view left out since a feed is taken as the new normal up to this long
+#: after the feed, and from this many photographs running that show it.
+SETTLE_WITHIN = timedelta(hours=12)
+SETTLE_GAP = timedelta(minutes=12)
+#: Three, because two is how long a jar is out while the next one is fed: on
+#: three of the five feeds of 28 to 31 Dec 2026 two photographs running
+#: showed the same view with a jar on the counter, and never three.
+SETTLE_SEEN = 3
+
+
+def _settled_after_feed(
+    session: Session, image: Image.Image, seen: box_track.Look, now: datetime,
+) -> tuple[box_track.Look, tuple[float, float]] | None:
+    """The view after a feed, once it has stopped changing: the new normal.
+
+    A feed puts the jars back a little off and moves what hangs round them,
+    so the view may never again match the photograph the boxes were drawn
+    on (31 Dec 2026: 29.6 against a limit of 26, every photograph left out
+    and no jar read until the boxes were drawn again by hand). Nobody is to
+    be asked that (Scott, 2026-12-30: "Make it automatic"). So a photograph
+    left out as moved or busy is taken as the normal one, and as the one
+    later photographs are matched to, when
+
+    - the view was last normal no later than `HANDLED` after a feed of a
+      jar in the box, and no feed is under way at the station;
+    - the photographs before it, `SETTLE_SEEN` with this one, were left out
+      too, were taken since that feed and show the same view
+      (`box_track.still`): nothing is still in hand;
+    - a jar stands in a box (one reads a level), and no jar's colour shows
+      under another jar's box.
+
+    The boxes stay where they stood on the last normal photograph. Returns
+    what this photograph is then, and how far the camera stood on that last
+    normal one, for the tubes' boxes to follow."""
+    from app.services import station  # the station knows nothing of the box
+
+    if seen.unusual not in (box_track.MOVED, box_track.BUSY_REASON) or station.current() is not None:
+        return None
+    drawn, _ = drawn_boxes(session)
+    if not drawn:
+        return None
+    fed = session.scalar(
+        select(Feeding.fed_at).where(Feeding.jar_id.in_(list(drawn)), Feeding.fed_at <= now)
+        .order_by(Feeding.fed_at.desc()).limit(1)
+    )
+    if fed is None or now - fed > SETTLE_WITHIN:
+        return None
+    normal = session.scalars(
+        select(BoxFrame).where(BoxFrame.taken_at < now, BoxFrame.unusual.is_(None))
+        .order_by(BoxFrame.taken_at.desc()).limit(1)
+    ).first()
+    if normal is None or normal.taken_at > fed + HANDLED:
+        return None  # it was normal well after the feed: this is something else
+    earlier = list(session.scalars(
+        select(BoxFrame).where(BoxFrame.taken_at < now).order_by(BoxFrame.taken_at.desc()).limit(SETTLE_SEEN - 1)
+    ))
+    if len(earlier) < SETTLE_SEEN - 1:
+        return None
+    this, after = box_track.small(image), now
+    for before in earlier:
+        if (
+            before.taken_at < fed or after - before.taken_at > SETTLE_GAP or before.unusual_by == "baker"
+            or before.unusual not in (box_track.MOVED, box_track.BUSY_REASON)
+        ):
+            return None
+        try:
+            with Image.open(frame_file(before)) as picture:
+                if not box_track.still(box_track.small(picture), this):
+                    return None
+        except (OSError, BoxError):
+            return None
+        after = before.taken_at
+    try:
+        camera = tuple(float(v) for v in json.loads(normal.track_json or "{}").get("camera") or (0.0, 0.0))
+    except (ValueError, TypeError):
+        camera = (0.0, 0.0)
+    boxes = {}
+    for jar_id, roi in drawn.items():
+        moved = box_track._moved(roi, camera)  # noqa: SLF001 - the tracker's own way of moving a box
+        boxes[jar_id] = moved if moved is not None else roi
+    standing = box_track.bands(image, boxes, _colours(session, drawn))
+    if box_track.misplaced(standing):
+        return None  # jars in each other's places: that is the swap's to follow
+    read = [rise_vision.read_level(image, roi) for roi in boxes.values()]
+    if not any(level is not None and level.confidence >= MIN_CONFIDENCE for level in read):
+        return None  # the jars are not back
+    return box_track.Look(boxes=boxes, score=0.0, busy=0.0, bands=standing, settled=True), camera
 
 
 def _relabelled(boxes: dict, swap: dict[int, int]) -> dict:
