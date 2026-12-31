@@ -7,6 +7,20 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.44.1] - 2026-12-30
+
+### Fixed
+- **Drawing a jar's box again reads the tubes too.** After a feed the jars
+  stand a little off and the photograph is left out; drawing a jar's box
+  on it made it the normal one and read the jars, but not the tubes, so a
+  sample missed that photograph. The same when a photograph left out is
+  said to be normal.
+- **A tube's box stays over its tube when the jars' boxes are redrawn.**
+  The jars' boxes moved to the new photograph and the tubes' stayed where
+  the camera used to stand.
+- A stripe cut off by the top of a tube's box is not taken for a ring, and
+  rings that are only a guess are not swapped for stripes seen over dough.
+
 ## [1.44.0] - 2026-12-30
 
 ### Fixed

@@ -265,7 +265,12 @@ def read(
     runs = _runs([v < light * DARK for v in rows])
     floor = runs[-1] if runs and runs[-1][1] >= n - 3 else None
     # A band is a dip in the light that is not the dough or the tube's foot.
-    bands = [run for run in _runs([v < light * FAINT for v in rows]) if run[1] < n - 3 and _thin(run, n)]
+    # Nor is a stripe the top of the box cuts through: the dark over the light
+    # pad, of which the box shows only an edge.
+    bands = [
+        run for run in _runs([v < light * FAINT for v in rows])
+        if run[0] > 2 and run[1] < n - 3 and _thin(run, n)
+    ]
 
     # Both bands in sight: the lowest thin stripe and the next one well above.
     lower = bands[-1] if bands else None
@@ -284,7 +289,11 @@ def read(
             # are its bands, a little off: printed graduations and a smear
             # make stripes too. A box drawn again forgets the bands, and
             # learns whatever pair it sees.
-            if marks is None or not sure or _same(seen, marks):
+            # Bands that are only a guess give way to the pair the empty
+            # tube shows, but not with dough standing in it: stripes over
+            # dough are not to be learnt from.
+            dough = floor is not None and n - floor[0] >= n * DOUGH_FROM
+            if marks is None or _same(seen, marks) or (not sure and not dough):
                 return Seen(EMPTY, None, 0.9, seen)
             if floor is None:
                 return Seen(EMPTY, None, 0.5)

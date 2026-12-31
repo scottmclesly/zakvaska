@@ -490,7 +490,10 @@ box, so a rise is done by what the camera saw. Things to hold to:
   is there that cannot be read; bare light is `absent` with or without
   bands. **Redrawing a box never ends a sample, takes its name or deletes
   its readings**; `tubes.reread_since` reads one tube again off the kept
-  photographs and leaves samples alone.
+  photographs and leaves samples alone. A jar's box drawn again
+  (`box.set_roi`) makes the newest photograph the reference: the tubes'
+  boxes move with the camera to it (`tubes.follow_reference`) and the
+  tubes are read off it with the jars (`box.reread_latest`, 1.44.1).
 - **In and out is seen, never asked** (`tubes._follow`): dough opens a
   `TubeSample`, empty or absent twice running closes it. So does dough
   standing `RENEWED_DROP` lower after a gap (1.43.0, `_renewed`: a

@@ -412,6 +412,10 @@ def set_unusual(session: Session, frame: BoxFrame, unusual: bool) -> None:
         except (OSError, BoxError):
             pass
     session.commit()
+    if not unusual and frame.id == getattr(latest_frame(session), "id", None):
+        from app.services import tubes
+
+        tubes.reread_latest(session)  # it was read for nothing while it was left out
 
 
 def take_as_drawn(session: Session, frame: BoxFrame, now: datetime) -> int:
@@ -550,6 +554,11 @@ def reread_latest(session: Session) -> list[RiseReading]:
     _mark(frame, seen)
     readings = [] if frame.unusual else _read_jars(session, frame, image, seen.boxes)
     session.commit()
+    # A photograph left out as it came, and normal now that the boxes are
+    # drawn on it, was never read for the tubes: they are read with the jars.
+    from app.services import tubes
+
+    tubes.reread_latest(session)
     return readings
 
 
@@ -601,6 +610,8 @@ def set_roi(session: Session, jar: Jar, x: float, y: float, w: float, h: float, 
     roi = rois(session).get(jar.id)
     latest = latest_frame(session)
     on = latest.id if latest is not None else None  # the page draws on the newest frame
+    # Whether this makes the newest frame the one later frames are matched to.
+    moved_on = latest is not None and any(other.frame_id != on for other in rois(session).values())
     if roi is None:
         roi = JarRoi(jar_id=jar.id, x=x, y=y, w=w, h=h, updated_at=now, frame_id=on)
         session.add(roi)
@@ -609,8 +620,10 @@ def set_roi(session: Session, jar: Jar, x: float, y: float, w: float, h: float, 
     if latest is not None:
         # Every jar's box is now as it stands on this frame: what it showed is
         # what later frames are matched to.
-        from app.services import rise_dataset  # it reads this module
+        from app.services import rise_dataset, tubes  # they read this module
 
+        if moved_on:
+            tubes.follow_reference(session, latest)
         boxes = rise_dataset.frame_rois(latest)
         for other in rois(session).values():
             if other.jar_id != jar.id and other.frame_id != on:

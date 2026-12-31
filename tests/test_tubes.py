@@ -143,6 +143,19 @@ class TestRealDough:
         assert known.level > 0.8
         assert guess.state == tube_vision.SAMPLE and guess.level == pytest.approx(known.level, abs=0.08)
 
+    @pytest.mark.parametrize("dy", [-0.0167, -0.0083, 0.0, 0.0083, 0.0167])
+    def test_no_rings_are_learnt_off_it_with_the_box_a_little_off(self, dy):
+        # The dark over the light pad, cut by the top of the box, once passed
+        # for an upper ring and the real upper ring for the lower.
+        image = Image.open(FILLED)
+        guess = tube_vision.find(image, PLACE_2_REDRAWN)
+        x, y, w, h = PLACE_2_REDRAWN
+        seen = tube_vision.find(image, (x, y + dy, w, h), guess.marks, sure=False)
+        assert seen.state == tube_vision.SAMPLE and seen.marks is None
+        assert seen.level == pytest.approx(0.0, abs=0.06)
+        fresh = tube_vision.find(image, (x, y + dy, w, h))
+        assert fresh.state == tube_vision.SAMPLE and fresh.guessed and fresh.level == pytest.approx(0.0, abs=0.06)
+
     def test_the_guessed_rings_read_the_next_photograph_the_same(self):
         image = Image.open(FILLED)
         guess = tube_vision.find(image, PLACE_2_REDRAWN)
@@ -399,6 +412,68 @@ class TestABoxDrawnOverAFilledTube:
         (sample,) = samples(session)
         assert sample.label == "Market levain" and sample.placed_at == later(1)
         assert [round(p.pct, -1) for p in tubes.points(session, sample)] == [0, 20, 40]
+
+
+class TestTheJarsBoxesDrawnAgain:
+    """After a feed the jars stand a little off, the photograph is left out,
+    and the baker draws a jar's box on it: it is the normal one from then."""
+
+    def a_jar(self, session):
+        from app.models import Jar
+        from app.models.enums import JarOrigin
+
+        jar = Jar(name="Rye", origin=JarOrigin.HOMEMADE)
+        session.add(jar)
+        session.commit()
+        return jar
+
+    def left_out(self, session):
+        tube = a_tube(session)
+        photograph(session, T0, None)
+        photograph(session, later(1), 0.0)
+        frame, _ = photograph(session, later(2), 0.2)
+        frame.unusual, frame.unusual_by = "moved", "auto"
+        for reading in session.scalars(select(TubeReading).where(TubeReading.frame_id == frame.id)):
+            session.delete(reading)
+        session.commit()
+        return tube, frame
+
+    def test_the_tubes_are_read_off_it_too(self, session):
+        tube, frame = self.left_out(session)
+        box.set_roi(session, self.a_jar(session), 0.2, 0.2, 0.2, 0.5, later(2))
+        assert frame.unusual is None
+        (reading,) = session.scalars(select(TubeReading).where(TubeReading.frame_id == frame.id)).all()
+        assert reading.state == tube_vision.SAMPLE and reading.level == pytest.approx(0.2, abs=0.06)
+        assert len(samples(session)) == 1
+
+    def test_and_when_the_baker_says_it_was_normal(self, session):
+        tube, frame = self.left_out(session)
+        box.set_unusual(session, frame, False)
+        assert session.scalars(select(TubeReading).where(TubeReading.frame_id == frame.id)).all()
+
+    def test_a_tubes_box_goes_with_the_camera_to_the_new_photograph(self, session):
+        tube = a_tube(session)
+        jar = self.a_jar(session)
+        photograph(session, T0, None)
+        box.set_roi(session, jar, 0.2, 0.2, 0.2, 0.5, T0)
+        frame, _ = photograph(session, later(1), None)
+        frame.track_json = '{"camera": [0.0, -0.0167], "score": 4.0, "busy": 0.0}'
+        session.commit()
+        y = tube.y
+        box.set_roi(session, jar, 0.2, 0.2, 0.2, 0.5, later(1))
+        assert tube.y == pytest.approx(y - 0.0167, abs=0.0002) and tube.frame_id == frame.id
+
+    def test_not_when_the_cameras_place_is_not_known(self, session):
+        tube = a_tube(session)
+        jar = self.a_jar(session)
+        photograph(session, T0, None)
+        box.set_roi(session, jar, 0.2, 0.2, 0.2, 0.5, T0)
+        frame, _ = photograph(session, later(1), None)
+        frame.track_json = '{"camera": [0.0, -0.0167], "score": 40.0, "busy": null}'
+        session.commit()
+        y = tube.y
+        box.set_roi(session, jar, 0.2, 0.2, 0.2, 0.5, later(1))
+        assert tube.y == y
 
 
 # --- one place, the other, and both --------------------------------------------------
