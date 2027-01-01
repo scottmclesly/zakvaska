@@ -28,6 +28,11 @@ what the step was waiting for.
   page offers it). It is never guessed between two bakes.
 - **The rise is against the sample itself**: the lowest it stood in its
   first `BASE_WINDOW`. Nothing is stored as a percentage.
+- **The baker can put a level right** (1.46.0, `mark_level`): the tube's
+  line on The box page is dragged to the dough's top, as a jar's is, and
+  kept as a `TubeLabel`. The readings round it move by as much (`levels`,
+  the jars' own `box._corrected`), so the rise and its alert follow. The
+  `TubeReading` rows keep what the reader said.
 - **Done** (`ready_at`) is the second photograph running at or over the
   step's `rise_pct`, or a sample that has clearly stopped and turned down.
   That moment is what the alert is made from (`AlertKind.RISE_READY`), and
@@ -48,7 +53,7 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Bake, BakeStageLog, BoxFrame, BoxTube, TubeReading, TubeSample
+from app.models import Bake, BakeStageLog, BoxFrame, BoxTube, TubeLabel, TubeReading, TubeSample
 from app.models.enums import BakeStatus
 from app.services import tube_vision
 from app.services.tube_vision import ABSENT, EMPTY, SAMPLE, UNMARKED
@@ -86,6 +91,13 @@ SAME_DROP = 0.15
 RENEWED_DROP = 0.25
 GAP = timedelta(minutes=8)
 #: What a sample that is nobody's is, by the name the baker gave it.
+#: Dough climbs slowly between two photographs. Readings further apart than
+#: this, and staying so, are the reader having let go of what it took for
+#: the top: a mark on one side of that says nothing about the other.
+LEVEL_JUMP = 0.2
+#: How far from the bands a level can be said to stand, in band units.
+LEVEL_LOW, LEVEL_HIGH = -1.0, 3.0
+
 LEVAIN_WORDS = ("levain", "starter", "sponge", "preferment", "poolish")
 DOUGH_WORDS = ("dough",)
 
@@ -219,6 +231,20 @@ def _see(session: Session, tube: BoxTube, image: Image.Image, shift: tuple[float
 # --- reading a photograph ---------------------------------------------------------
 
 
+def _written(tube: BoxTube, frame: BoxFrame, seen: tube_vision.Seen, shift: tuple[float, float]) -> TubeReading:
+    """What was seen, as a row: the level, and where on the photograph the
+    two edges it was measured between stood."""
+    zero = seen.zero if seen.zero is not None else seen.marks.zero if seen.marks else None
+    full = seen.full if seen.full is not None else seen.marks.full if seen.marks else None
+    top = tube.y + shift[1]
+    return TubeReading(
+        tube_id=tube.id, frame_id=frame.id, taken_at=frame.taken_at,
+        state=seen.state, level=seen.level, confidence=seen.confidence,
+        zero_y=None if zero is None else round(top + zero * tube.h, 5),
+        full_y=None if full is None else round(top + full * tube.h, 5),
+    )
+
+
 def read_frame(
     session: Session, frame: BoxFrame, image: Image.Image, shift: tuple[float, float] = (0.0, 0.0),
 ) -> list[TubeReading]:
@@ -235,10 +261,7 @@ def read_frame(
             tube.marks_at = None if seen.guessed else frame.taken_at
         if seen.state != SAMPLE and open_sample(session, tube.id) is None and _last_state(session, tube.id) == seen.state:
             continue  # standing as it stood: nothing new to write down
-        reading = TubeReading(
-            tube_id=tube.id, frame_id=frame.id, taken_at=frame.taken_at,
-            state=seen.state, level=seen.level, confidence=seen.confidence,
-        )
+        reading = _written(tube, frame, seen, shift)
         session.add(reading)
         session.flush()
         readings.append(reading)
@@ -315,16 +338,14 @@ def reread_since(session: Session, tube: BoxTube, since: datetime) -> int:
             image.load()
         except (OSError, box.BoxError):
             continue
-        seen = _see(session, tube, image, _camera(frame))
+        camera = _camera(frame)
+        seen = _see(session, tube, image, camera)
         if seen is None:
             continue
         if seen.marks is not None:
             tube.zero, tube.full, tube.thick = seen.marks.zero, seen.marks.full, seen.marks.thick
             tube.marks_at = None if seen.guessed else frame.taken_at
-        session.add(TubeReading(
-            tube_id=tube.id, frame_id=frame.id, taken_at=frame.taken_at,
-            state=seen.state, level=seen.level, confidence=seen.confidence,
-        ))
+        session.add(_written(tube, frame, seen, camera))
         count += 1
     session.flush()
     return count
@@ -523,7 +544,12 @@ class Rise:
         return self.points[-1].at if self.points else None
 
 
-def points(session: Session, sample: TubeSample) -> list[Point]:
+def levels(session: Session, sample: TubeSample) -> list:
+    """The sample's readings with the baker's marks in them (`box.Level`):
+    a mark moves the readings round it by as much as it moved its own, as a
+    jar's does."""
+    from app.services import box  # it reads this module
+
     stmt = select(TubeReading).where(
         TubeReading.tube_id == sample.tube_id, TubeReading.taken_at >= sample.placed_at,
         TubeReading.state == SAMPLE, TubeReading.level.is_not(None),
@@ -531,11 +557,42 @@ def points(session: Session, sample: TubeSample) -> list[Point]:
     if sample.removed_at is not None:
         stmt = stmt.where(TubeReading.taken_at < sample.removed_at)
     readings = list(session.scalars(stmt))
+    marked = {
+        label.frame_id: label.level
+        for label in session.scalars(select(TubeLabel).where(TubeLabel.tube_id == sample.tube_id))
+    }
+    return box._corrected(readings, marked, jump=LEVEL_JUMP, low=LEVEL_LOW, high=LEVEL_HIGH)
+
+
+def points(session: Session, sample: TubeSample) -> list[Point]:
+    readings = levels(session, sample)
     if not readings:
         return []
     early = [r.level for r in readings if r.taken_at - sample.placed_at <= BASE_WINDOW]
     base = min(early or [readings[0].level])
     return [Point(r.taken_at, tube_vision.rise_percent(r.level, base)) for r in readings]
+
+
+def mark_level(session: Session, frame: BoxFrame, tube: BoxTube, level: float, now: datetime) -> TubeLabel:
+    """The baker says where the dough's top is in `tube` on `frame`, in band
+    units. Only a photograph the tube was read on with dough in it can be
+    marked: there is nothing else for the mark to put right."""
+    if not isinstance(level, (int, float)) or not math.isfinite(level) or not LEVEL_LOW <= level <= LEVEL_HIGH:
+        raise TubeError("A level is measured between the tube's two bands: 0 at the lower, 1 at the upper.")
+    read = session.scalars(select(TubeReading).where(
+        TubeReading.frame_id == frame.id, TubeReading.tube_id == tube.id, TubeReading.state == SAMPLE,
+    )).first()
+    if read is None:
+        raise TubeError("That tube was not read with dough in it on that photograph.")
+    label = session.scalars(
+        select(TubeLabel).where(TubeLabel.frame_id == frame.id, TubeLabel.tube_id == tube.id)
+    ).first()
+    if label is None:
+        label = TubeLabel(frame_id=frame.id, tube_id=tube.id)
+        session.add(label)
+    label.level, label.labelled_at = round(level, 4), now
+    session.commit()
+    return label
 
 
 def _ready(found: list[Point], target: int | None) -> tuple[datetime, str] | None:
@@ -896,10 +953,21 @@ class OnPhoto:
     bake: Bake | None
     #: What is in it, when the baker has said.
     label: str | None = None
+    #: The dough's top in band units, the baker's marks in it; and whether
+    #: this photograph is one the line can be dragged on (`mark_level`).
+    level: float | None = None
+    can_mark: bool = False
+    #: How far the line can be dragged: the foot and the top of the box.
+    low: float = 0.0
+    high: float = 1.0
 
     @property
     def mid(self) -> float:
         return self.x + self.w / 2
+
+    @property
+    def span(self) -> float:
+        return round(self.zero_y - self.full_y, 1)
 
 
 def on_photo(session: Session, frame: BoxFrame, now: datetime) -> list[OnPhoto]:
@@ -916,20 +984,35 @@ def on_photo(session: Session, frame: BoxFrame, now: datetime) -> list[OnPhoto]:
         sample = open_sample(session, tube.id)
         if sample is None and (last is None or last.state == ABSENT):
             continue
-        marked = tube.zero is not None and tube.full is not None
         top, height = (tube.y + dy) * frame.height, tube.h * frame.height
-        zero_y = top + tube.zero * height if marked else None
-        full_y = top + tube.full * height if marked else None
+        if last is not None and last.zero_y is not None and last.full_y is not None:
+            # Where the reading itself found the two edges: a tube stands a
+            # little off its marks, and the reader allowed for it.
+            zero_y, full_y = last.zero_y * frame.height, last.full_y * frame.height
+        elif tube.zero is not None and tube.full is not None:
+            zero_y, full_y = top + tube.zero * height, top + tube.full * height
+        else:
+            zero_y = full_y = None
+        marked = zero_y is not None and zero_y > full_y
         rise = bake = None
+        level = last.level if last is not None and last.state == SAMPLE else None
         if sample is not None:
             rise = rise_of(session, sample, target_of(session, sample), now)
             bake = session.get(Bake, sample.bake_id) if sample.bake_id else None
-        level = last.level if last is not None and last.state == SAMPLE else None
+            if level is not None:
+                level = next(
+                    (one.level for one in levels(session, sample) if one.taken_at == last.taken_at), level,
+                )
+        span = zero_y - full_y if marked else None
         out.append(OnPhoto(
             tube=tube, x=(tube.x + dx) * frame.width, w=tube.w * frame.width,
             zero_y=round(zero_y, 1) if marked else None, full_y=round(full_y, 1) if marked else None,
-            level_y=round(zero_y - level * (zero_y - full_y), 1) if marked and level is not None else None,
+            level_y=round(zero_y - level * span, 1) if marked and level is not None else None,
             state=last.state if last is not None else None, rise=rise, bake=bake,
             label=sample.label if sample is not None else None,
+            level=level,
+            can_mark=marked and level is not None and sample is not None and last.frame_id == frame.id,
+            low=round(max((zero_y - (top + height)) / span, LEVEL_LOW), 4) if marked else 0.0,
+            high=round(min((zero_y - top) / span, LEVEL_HIGH), 4) if marked else 1.0,
         ))
     return sorted(out, key=lambda one: one.x)

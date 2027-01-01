@@ -802,20 +802,25 @@ class Level:
 JUMP = 0.08
 
 
-def _corrected(readings: list[RiseReading], marked: dict[int, float]) -> list[Level]:
+def _corrected(
+    readings: list, marked: dict[int, float], *, jump: float = JUMP, low: float = 0.0, high: float = 1.0,
+) -> list[Level]:
     """The readings after one feed, put right by the levels the baker marked.
 
     A reader that is off is off the same way until it lets go of what it
     mistook for the top. So a mark moves the readings round it too, by as much
     as it moved its own, back and on to where the reader jumps; between two
-    marks the correction goes evenly from one to the other."""
+    marks the correction goes evenly from one to the other.
+
+    A tube's readings are put right the same way (`tubes.levels`), on their
+    own scale: `jump`, `low` and `high` are in the readings' units."""
     stretches: list[list[RiseReading]] = [[]]
     alone: list[list[RiseReading]] = []
     for i, reading in enumerate(readings):
         stretch = stretches[-1]
-        if stretch and all(abs(r.level - stretch[-1].level) > JUMP for r in readings[i: i + 3]):
+        if stretch and all(abs(r.level - stretch[-1].level) > jump for r in readings[i: i + 3]):
             stretches.append([reading])
-        elif stretch and abs(reading.level - stretch[-1].level) > JUMP:
+        elif stretch and abs(reading.level - stretch[-1].level) > jump:
             alone.append([reading])  # one misread: a mark on it is about it only
         else:
             stretch.append(reading)
@@ -830,7 +835,7 @@ def _corrected(readings: list[RiseReading], marked: dict[int, float]) -> list[Le
                 share = (r.taken_at - before[0]) / (after[0] - before[0]) if after[0] > before[0] else 0.0
                 off = before[1] + (after[1] - before[1]) * min(max(share, 0.0), 1.0)
             levels.append(Level(
-                r.taken_at, min(max(r.level + off, 0.0), 1.0),
+                r.taken_at, min(max(r.level + off, low), high),
                 1.0 if r.frame_id in marked else r.confidence, r.frame_id, r.frame_id in marked,
             ))
     return sorted(levels, key=lambda one: one.taken_at)

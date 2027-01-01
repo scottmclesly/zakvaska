@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 from sqlalchemy import select
 
 from app.config import get_settings
-from app.models import BoxTube, TubeReading, TubeSample
+from app.models import BoxTube, TubeLabel, TubeReading, TubeSample
 from app.models.alert import Alert
 from app.models.enums import AlertKind, IngredientRole
 from app.models.recipe import Recipe, RecipeIngredient, RecipeStage, RecipeVersion
@@ -1115,3 +1115,121 @@ class TestThePages:
         client.post("/settings/reminders", data={"sample_bulk_pct": "75", "sample_levain_pct": "0"})
         assert settings_store.sample_bulk_pct(session) == 75
         assert settings_store.sample_levain_pct(session) == 0
+
+
+class TestTheLinesAreWhereTheTubeIs:
+    """1.46.0. A tube put back a little off is read by its upper band, and
+    the page draws its lines there: on the real rings, not on the marks."""
+
+    @pytest.mark.parametrize("dy", [-8, 6, 10])
+    def test_a_tube_standing_off_its_marks(self, session, dy):
+        a_tube(session)
+        photograph(session, T0, None)
+        photograph(session, T0 + timedelta(minutes=5), 0.3, dy=dy)
+        (mark,) = tubes.on_photo(session, box.latest_frame(session), T0 + timedelta(minutes=6))
+        assert mark.full_y == pytest.approx(drawn.FULL + dy, abs=2.5)
+        assert mark.zero_y == pytest.approx(drawn.ZERO + dy, abs=2.5)
+        assert mark.level_y == pytest.approx(drawn.ZERO + dy - 0.3 * (drawn.ZERO - drawn.FULL), abs=2.5)
+
+    def test_a_reading_from_before_keeps_the_marks(self, session):
+        a_tube(session)
+        photograph(session, T0, None)
+        photograph(session, T0 + timedelta(minutes=5), 0.3)
+        for reading in session.scalars(select(TubeReading)):
+            reading.zero_y = reading.full_y = None
+        session.commit()
+        (mark,) = tubes.on_photo(session, box.latest_frame(session), T0 + timedelta(minutes=6))
+        assert mark.zero_y == pytest.approx(drawn.ZERO, abs=2.5) and mark.full_y == pytest.approx(drawn.FULL, abs=2.5)
+
+
+class TestTheLevelPutRight:
+    """1.46.0. The tube's line dragged to the dough's top, as a jar's is."""
+
+    def rising(self, session, levels=(0.0, 0.0, 0.1, 0.2)):
+        tube = a_tube(session)
+        photograph(session, T0, None)
+        for i, level in enumerate(levels):
+            photograph(session, T0 + timedelta(minutes=5 * (i + 1)), level)
+        return tube
+
+    def test_the_line_can_be_dragged(self, session):
+        self.rising(session)
+        (mark,) = tubes.on_photo(session, box.latest_frame(session), T0 + timedelta(minutes=21))
+        assert mark.can_mark and mark.level == pytest.approx(0.2, abs=0.05)
+        assert mark.low < 0 < 1 < mark.high
+
+    def test_a_mark_moves_the_level_and_the_ones_round_it(self, session):
+        tube = self.rising(session)
+        (sample,) = samples(session)
+        before = tubes.points(session, sample)[-1].pct
+        frame = box.latest_frame(session)
+        tubes.mark_level(session, frame, tube, 0.5, T0 + timedelta(minutes=21))
+        found = tubes.levels(session, sample)
+        assert found[-1].level == pytest.approx(0.5) and found[-1].marked
+        assert found[0].level == pytest.approx(0.3, abs=0.05)   # moved by as much
+        # Off the same way from the start, so the rise is as it was read.
+        assert tubes.points(session, sample)[-1].pct == pytest.approx(before * 1.0 / 1.3, abs=3)
+        (mark,) = tubes.on_photo(session, frame, T0 + timedelta(minutes=21))
+        assert mark.level == pytest.approx(0.5)
+        assert mark.level_y == pytest.approx(mark.zero_y - 0.5 * (mark.zero_y - mark.full_y), abs=0.2)
+        # The reader's own word is kept.
+        assert session.scalars(select(TubeReading).where(TubeReading.frame_id == frame.id)).one().level < 0.3
+
+    def test_the_rise_follows_a_mark(self, session):
+        """The reader took a smear for the top from the third photograph on:
+        a mark there puts the rise back."""
+        tube = self.rising(session, (0.0, 0.0, 0.6, 0.6))
+        (sample,) = samples(session)
+        assert tubes.points(session, sample)[-1].pct > 50
+        tubes.mark_level(session, box.latest_frame(session), tube, 0.05, T0 + timedelta(minutes=21))
+        pcts = [p.pct for p in tubes.points(session, sample)]
+        assert pcts[-1] == pytest.approx(5, abs=3) and pcts[-2] == pytest.approx(5, abs=3)
+        assert pcts[0] == pytest.approx(0, abs=3)   # before the jump: not its business
+
+    def test_the_alert_follows_a_mark(self, session):
+        tube = self.rising(session, (0.0, 0.0, 0.5, 0.55))
+        (sample,) = samples(session)
+        assert tubes.rise_of(session, sample, 100, T0 + timedelta(minutes=21)).ready_at is None
+        frame = box.latest_frame(session)
+        tubes.mark_level(session, frame, tube, 1.1, T0 + timedelta(minutes=21))
+        rise = tubes.rise_of(session, sample, 100, T0 + timedelta(minutes=21))
+        assert rise.ready_at == frame.taken_at and rise.ready_by == "target"
+
+    def test_marked_again_it_is_one_mark(self, session):
+        tube = self.rising(session)
+        frame = box.latest_frame(session)
+        tubes.mark_level(session, frame, tube, 0.5, T0)
+        tubes.mark_level(session, frame, tube, 0.4, T0)
+        assert session.scalars(select(TubeLabel)).one().level == 0.4
+
+    def test_a_mark_keeps_the_sample_and_its_name(self, session):
+        tube = self.rising(session)
+        tubes.name_sample(session, tube, "Market levain")
+        tubes.mark_level(session, box.latest_frame(session), tube, 0.5, T0)
+        (sample,) = samples(session)
+        assert sample.is_open and sample.label == "Market levain"
+
+    def test_only_a_tube_read_with_dough_in_it(self, session):
+        tube = a_tube(session)
+        photograph(session, T0, None)
+        with pytest.raises(tubes.TubeError):
+            tubes.mark_level(session, box.latest_frame(session), tube, 0.5, T0)
+        photograph(session, T0 + timedelta(minutes=5), 0.2)
+        with pytest.raises(tubes.TubeError):
+            tubes.mark_level(session, box.latest_frame(session), tube, 9.0, T0)
+
+    def test_the_page_draws_it_to_drag_and_saves_it(self, client, session):
+        tube = self.rising(session)
+        frame = box.latest_frame(session)
+        page = client.get("/box")
+        assert f'data-tube="{tube.id}"' in page.text and 'name="tube_id"' in page.text
+        answer = client.post(
+            "/box/tube/level", data={"frame_id": frame.id, "tube_id": str(tube.id), "jar_id": "", "level": "0.45"},
+            follow_redirects=False,
+        )
+        assert answer.status_code == 303 and answer.headers["location"] == "/box"
+        session.expire_all()
+        assert session.scalars(select(TubeLabel)).one().level == 0.45
+        assert client.post(
+            "/box/tube/level", data={"frame_id": frame.id, "tube_id": "99", "level": "0.45"},
+        ).status_code == 404

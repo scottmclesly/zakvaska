@@ -117,6 +117,12 @@ class Seen:
     #: worked out from the upper band over dough.
     marks: Marks | None = None
     guessed: bool = False
+    #: For a sample: the two edges its level was measured between, where
+    #: they stand on *this* photograph (shares of the box from its top). The
+    #: tube's marks moved by however far the upper band is from where it was
+    #: learnt, so they are what to draw, and the marks are not.
+    zero: float | None = None
+    full: float | None = None
 
 
 def _rows(image: Image.Image, roi: Roi) -> list[int]:
@@ -235,6 +241,7 @@ def _guess(
     return Seen(
         SAMPLE, round(level, 4), 0.6,
         Marks(zero=round(zero / n, 4), full=round(full / n, 4), thick=round(thick / n, 4)), guessed=True,
+        zero=round(zero / n, 4), full=round(full / n, 4),
     )
 
 
@@ -261,7 +268,9 @@ def read(
     if light < MIN_LIGHT:
         # Nothing bright anywhere up the tube: dough to the top, or no light
         # behind this place. Only a tube known to be there can be the first.
-        return Seen(SAMPLE, 1.5, 0.1) if marks is not None and max(rows) < MIN_LIGHT * 0.6 else None
+        if marks is not None and max(rows) < MIN_LIGHT * 0.6:
+            return Seen(SAMPLE, 1.5, 0.1, zero=marks.zero, full=marks.full)
+        return None
     runs = _runs([v < light * DARK for v in rows])
     floor = runs[-1] if runs and runs[-1][1] >= n - 3 else None
     # A band is a dip in the light that is not the dough or the tube's foot.
@@ -300,7 +309,7 @@ def read(
         if marks is not None and _same(seen, marks):
             # Filled short: the dough's top is under the lower band. The marks
             # are not learnt from it: a smear over dough can pass for a band.
-            return Seen(SAMPLE, round((lower[0] - floor[0]) / span, 4), 0.8)
+            return Seen(SAMPLE, round((lower[0] - floor[0]) / span, 4), 0.8, zero=seen.zero, full=seen.full)
     if marks is None:
         guess = _guess(rows, light, floor, bands, spacing)
         if guess is not None:
@@ -322,14 +331,18 @@ def read(
         level = (zero + shift - floor[0]) / span
         if level < -SAMPLE_FROM:
             return Seen(ABSENT, None, 0.4)  # a band, and nothing like a sample under it
-        return Seen(SAMPLE, round(level, 4), 0.9)
+        return Seen(
+            SAMPLE, round(level, 4), 0.9, zero=round((zero + shift) / n, 4), full=round((full + shift) / n, 4),
+        )
     # No upper band apart from the dough: the dough has reached it, or this
     # is not the tube at all.
     level = (zero - floor[0]) / span
     hidden = (marks.thick * n + BRIDGE + 1) / span
     if level >= 1 - hidden:
         # Behind the band it is at the band's edge, for all anyone can see.
-        return Seen(SAMPLE, 1.0 if level <= 1 + hidden else round(level, 4), 0.6)
+        return Seen(
+            SAMPLE, 1.0 if level <= 1 + hidden else round(level, 4), 0.6, zero=marks.zero, full=marks.full,
+        )
     return Seen(ABSENT, None, 0.4)
 
 

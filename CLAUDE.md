@@ -541,6 +541,17 @@ box, so a rise is done by what the camera saw. Things to hold to:
   tile in the jars' row, in standing order. A place with no tube in it
   (last read `absent`, no sample) gets neither; a tube that cannot be read
   gets its tile, saying "no bands", and no lines. No words on the photograph; not draggable.
+- **The lines are drawn where the reading found them** (1.46.0):
+  `TubeReading.zero_y`/`full_y` are the two edges on that photograph
+  (fractions of its height), the marks moved by how far the upper band
+  stood from them (`Seen.zero`/`full`). `on_photo` draws those, and the
+  tube's marks only for a reading that has none.
+- **The level is dragged like a jar's** (1.46.0, Scott, 2027-01-01):
+  `POST /box/tube/level` keeps a `TubeLabel` (`tubes.mark_level`), and
+  `tubes.levels` puts the sample's readings right through the jars' own
+  `box._corrected` (`LEVEL_JUMP`, band units, past either band). Rise,
+  card and alert read `levels`; the `TubeReading` rows keep what the
+  reader said. Only a photograph the tube was read on with dough in it.
 - The jar tracker leaves tube places out (`box_track.look(ignore=)`).
 - **A band is a dip in the light, dough is dark** (1.40.1, the first real
   tubes: marker-pen rings read at 0.5 to 0.76 of the light). `FAINT` finds

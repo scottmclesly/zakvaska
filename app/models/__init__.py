@@ -5,7 +5,7 @@ from app.models.assistant_chat import AssistantChat, AssistantMessage
 from app.models.bake import Bake, BakeIngredientUse, BakeResult, BakeStageLog
 from app.models.base import Base
 from app.models.box import (
-    BoxFrame, BoxReading, BoxTube, JarRoi, Probe, ProbeReading, RiseLabel, RiseReading, TubeReading, TubeSample,
+    BoxFrame, BoxReading, BoxTube, JarRoi, Probe, ProbeReading, RiseLabel, RiseReading, TubeLabel, TubeReading, TubeSample,
 )
 from app.models.brew import Brew, BrewCheck, BrewIngredientUse, BrewStep
 from app.models.cheese import (
@@ -105,6 +105,7 @@ __all__ = [
     "RecipeVersion",
     "BoxTube",
     "TubeReading",
+    "TubeLabel",
     "TubeSample",
     "RiseLabel",
     "RiseReading",

@@ -7,6 +7,26 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.46.0] - 2027-01-01
+
+### Added
+- **A sample tube's level can be dragged, like a jar's.** On The box page
+  the line at the top of the dough in a tube is now a handle: drag it to
+  where the dough really stands (or use the arrow keys) and press Save.
+  The readings round that photograph move by as much, so the rise, the
+  card and the alert all follow the corrected level. The line can go
+  below the lower band and above the upper one. What the camera read is
+  kept as it was; the sample, its name and its alert are untouched.
+
+### Fixed
+- **A tube's lines were drawn off its rings.** A tube put back a little
+  higher or lower than where its bands were learnt, or one whose box was
+  drawn again, was read correctly (the reader finds the upper ring and
+  measures from there) but drawn from the old marks, so all three lines
+  floated above or below the real rings and dough. Each reading now keeps
+  where the two rings stood on its own photograph, and the page draws
+  them there. It shows from the first photograph taken after updating.
+
 ## [1.45.0] - 2026-12-30
 
 ### Changed

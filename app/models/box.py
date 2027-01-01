@@ -204,6 +204,28 @@ class TubeReading(Base):
     # rise is worked out against the sample's own first levels when asked.
     level: Mapped[float | None] = mapped_column(Float)
     confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    # Where the two edges the level was measured between stood on this
+    # photograph, as fractions of its height: the fill line and double. The
+    # tube's marks moved to where its upper band really was, so these are
+    # what the page draws. Null when no edges were in it (and before 1.46.0).
+    zero_y: Mapped[float | None] = mapped_column(Float)
+    full_y: Mapped[float | None] = mapped_column(Float)
+
+
+class TubeLabel(Base):
+    """Where the dough's top really was in one tube on one photograph, by
+    the baker: the tube's line on The box page, dragged. A jar's `RiseLabel`
+    for a tube. The `TubeReading` keeps what the reader said."""
+
+    __tablename__ = "tube_label"
+    __table_args__ = (UniqueConstraint("frame_id", "tube_id", name="uq_tube_label_frame_tube"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    frame_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    tube_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    # In band units, like `TubeReading.level`.
+    level: Mapped[float] = mapped_column(Float, nullable=False)
+    labelled_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
 
 
 class TubeSample(Base):

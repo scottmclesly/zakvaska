@@ -80,7 +80,18 @@
         <title>{{ t.label or t.tube.name }}{% if t.rise and t.rise.now_pct is not none %}: risen {{ t.rise.now_pct | round | int }}%{% endif %}. The dashed line is where it was filled to, the upper one is double.</title>
         <path class="bx-mark-fed" d="M{{ (t.x - 5) | round(1) }} {{ t.zero_y }}h{{ (t.w + 10) | round(1) }}"/>
         <path class="bx-tube-full" d="M{{ (t.x - 5) | round(1) }} {{ t.full_y }}h{{ (t.w + 10) | round(1) }}"/>
-        {%- if t.level_y is not none %}
+        {%- if t.level_y is not none and t.can_mark %}
+        {#- The dough's top, to drag like a jar's (static/js/box_marks.js):
+            its scale is the two bands, and it can go past either. -#}
+        <g class="bx-mark-level" transform="translate(0 {{ t.level_y }})" tabindex="0" role="slider" aria-orientation="vertical"
+           aria-label="{{ t.label or t.tube.name }}: the top of the dough" aria-valuemin="{{ (t.low * 100) | round | int }}" aria-valuemax="{{ (t.high * 100) | round | int }}" aria-valuenow="{{ (t.level * 100) | round | int }}"
+           data-tube="{{ t.tube.id }}" data-level="{{ t.level }}" data-top="{{ t.full_y }}" data-high="{{ t.span }}" data-min="{{ t.low }}" data-max="{{ t.high }}">
+          <title>{{ t.label or t.tube.name }}: the top of the dough. Drag it if it is off.</title>
+          <path class="bx-mark-hit" d="M{{ (t.x - 8) | round(1) }} 0h{{ (t.w + 16) | round(1) }}"/>
+          <path class="bx-mark-case" d="M{{ (t.x - 3) | round(1) }} 0h{{ (t.w + 6) | round(1) }}"/>
+          <path class="bx-mark-line" d="M{{ (t.x - 3) | round(1) }} 0h{{ (t.w + 6) | round(1) }}"/>
+        </g>
+        {%- elif t.level_y is not none %}
         <path class="bx-mark-case" d="M{{ (t.x - 3) | round(1) }} {{ t.level_y }}h{{ (t.w + 6) | round(1) }}"/>
         <path class="bx-mark-line" d="M{{ (t.x - 3) | round(1) }} {{ t.level_y }}h{{ (t.w + 6) | round(1) }}"/>
         {%- endif %}
@@ -88,10 +99,10 @@
       {%- endif %}
       {%- endfor %}
     </svg>
-    {%- if marks %}
+    {%- if marks or tube_marks %}
     <form class="bx-fix" id="bx-fix" method="post" action="/box/level" hidden>
       <input type="hidden" name="frame_id" value="{{ box.frame.id }}">
-      <input type="hidden" name="jar_id"><input type="hidden" name="level">
+      <input type="hidden" name="jar_id"><input type="hidden" name="tube_id"><input type="hidden" name="level">
       <button class="btn btn-small" type="submit">Save</button>
       <button class="btn btn-small btn-secondary" type="button" id="bx-fix-back" aria-label="Put it back">&times;</button>
     </form>

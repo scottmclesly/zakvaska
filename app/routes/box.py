@@ -171,6 +171,22 @@ def level_save(
     return _see_other("/box")
 
 
+@router.post("/box/tube/level")
+def tube_level_save(
+    ctx: Ctx, frame_id: Annotated[int, Form()], tube_id: Annotated[str, Form()], level: Annotated[str, Form()],
+):
+    """A tube's line on the photograph was dragged to the dough's top, as a
+    jar's is: the sample's rise, and the alert made from it, follow."""
+    frame = ctx.session.get(BoxFrame, frame_id)
+    if frame is None:
+        raise HTTPException(status_code=404, detail="No such frame")
+    try:
+        tubes.mark_level(ctx.session, frame, _load_tube(ctx, tube_id), f.req_float(level, field="Level"), ctx.now)
+    except tubes.TubeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _see_other("/box")
+
+
 @router.get("/box/setup", response_class=HTMLResponse)
 def setup_page(request: Request, ctx: Ctx, error: str = ""):
     frame = box.latest_frame(ctx.session)
