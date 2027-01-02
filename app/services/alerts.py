@@ -194,6 +194,10 @@ def _reconcile_stages(
     from app.services import tubes
 
     for bake in followalong.live_bakes(session):
+        # A bake under way with no hours on it gets them here, so one begun
+        # before it could be, or through an assistant, is laid out by the
+        # next tick.
+        followalong.lay_out(session, bake, now=now)
         for log in bake.stage_logs:
             due = followalong.stage_due_moments(log)
             if tubes.watching(session, log, now):

@@ -7,6 +7,22 @@ follow [Semantic Versioning](https://semver.org/).
 The section for a version is also its release notes: the release workflow
 copies it onto the GitHub Release.
 
+## [1.47.0] - 2027-01-01
+
+### Added
+- **"The day" is drawn for every bake under way**, not only one made
+  through "Plan a bake". A bake begun with "Bake this" had its steps and
+  no hours, so its page showed no day, no "Right now" panel and no Replan
+  button. From its first tapped step it is now laid on the clock: finished
+  steps where they really happened, the step in hand from when it really
+  began, and the steps to come chained after it. "Bake next day", the home
+  page and the kitchen clock follow, as for a planned bake.
+- **A bake already under way is laid out too**, within a minute of
+  updating. Nothing that was recorded changes: real starts and finishes,
+  notes, the sample tube and the supplies stay as they were. The hours
+  are counted from now, never from a time gone by, so no alert is sent
+  for a step that is already late.
+
 ## [1.46.0] - 2027-01-01
 
 ### Added

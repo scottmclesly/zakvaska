@@ -1540,9 +1540,30 @@ class TestFoldSets:
 
     def test_nothing_is_due_until_the_bulk_has_a_start(self, session):
         bake = recipe_bake(session, self.STAGES)
-        tick(session, local(2026, 6, 13, 13))
 
         assert followalong.fold_moments(bulk_of(bake)) == ()
+        assert stage_alerts(session, AlertKind.FOLD_DUE) == []
+
+    def test_a_bake_under_way_counts_from_where_the_tick_laid_it(self, session):
+        """1.47.0: the tick gives an unplanned bake its hours, from now, so
+        the folds are ahead of it and none has come due."""
+        bake = recipe_bake(session, self.STAGES)
+        now = local(2026, 6, 13, 13)
+        result = tick(session, now)
+
+        bulk = bulk_of(bake)
+        assert bulk.planned_start == now + timedelta(minutes=30)
+        assert followalong.fold_moments(bulk) == tuple(
+            bulk.planned_start + timedelta(minutes=30 * n) for n in (1, 2, 3, 4)
+        )
+        assert result.fired == []
+
+    def test_a_bake_left_for_a_day_is_not_laid_out(self, session):
+        """Nobody is baking it: hours from now would only be alerts."""
+        bake = recipe_bake(session, self.STAGES)
+        tick(session, local(2026, 6, 14, 13))
+
+        assert not followalong.has_plan(bake)
         assert stage_alerts(session, AlertKind.FOLD_DUE) == []
 
     def test_four_sets_half_an_hour_apart_from_the_start(self, session):

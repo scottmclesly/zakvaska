@@ -346,6 +346,42 @@ def has_plan(bake: Bake) -> bool:
     return any(log.planned_start is not None for log in bake.stage_logs)
 
 
+def on_the_clock(bake: Bake) -> bool:
+    """Whether there is a day to draw: a plan, or a step that really began."""
+    return any(
+        log.planned_start is not None or log.actual_start is not None
+        for log in bake.stage_logs
+    )
+
+
+def lay_out(session: Session, bake: Bake, *, now: datetime) -> bool:
+    """Give a bake under way that was never planned its plan, once.
+
+    A bake begun with "Bake this" has its steps and their lengths and no
+    hours. From the moment it is under way it is laid on the clock as
+    `replan` would lay it: the step in hand from when it really began, the
+    steps to come chained after it, and nothing that already happened
+    touched. Always from `now`, never from an hour gone by, so a bake met
+    half-way through gets no moments in the past and so no alert for one.
+
+    Says whether it wrote anything. A bake with a plan is left alone: its
+    hours are the baker's, moved only by "Replan". So is one nobody has
+    touched for `STAGE_GRACE_H`: it was left, not baked, and hours counted
+    from now would only be reminders to fold a dough that is not there.
+    """
+    if bake.status is not BakeStatus.IN_PROGRESS or has_plan(bake):
+        return False
+    touched = [bake.started_at] + [
+        at
+        for log in bake.stage_logs
+        for at in (log.actual_start, log.actual_end)
+    ]
+    last = max((at for at in touched if at is not None), default=None)
+    if last is None or now - last > timedelta(hours=STAGE_GRACE_H):
+        return False
+    return replan(session, bake, now=now) > 0
+
+
 @dataclass(frozen=True)
 class Clash:
     """A step still to come that lands somewhere the baker is not.

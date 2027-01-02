@@ -262,6 +262,8 @@ def create_bake(
     # What it takes out of the cupboard: every line whose name is a
     # supply's is written down now, and the baker is asked about the rest.
     supplies.match_bake(ctx.session, bake)
+    # Begun now: its steps go on the clock, so the page has a day to draw.
+    followalong.lay_out(ctx.session, bake, now=ctx.now)
     ctx.session.commit()
     if supplies.bake_lines(ctx.session, bake) and ingredient_service.all_ingredients(ctx.session):
         return _see_other(f"/bakes/{bake.id}/supplies")
@@ -314,7 +316,7 @@ def _follow_context(ctx: ViewContext, bake) -> dict:
     but what is underway and what clashes are read off the clock and the
     busy blocks, which may have been edited since the bake began.
     """
-    if not followalong.has_plan(bake):
+    if not followalong.on_the_clock(bake):
         return {
             "now_view": None, "timeline": None,
             "preheat_at": None, "preheat_lead_min": None,
@@ -465,6 +467,7 @@ def stage_start(ctx: Ctx, bake_id: int, log_id: int):
     bake = _load(ctx, bake_id)
     log = _load_stage(ctx, bake, log_id)
     bake_service.start_stage(ctx.session, bake, log, ctx.now)
+    followalong.lay_out(ctx.session, bake, now=ctx.now)
     # Doing the step is as good an answer to its alert as dismissing it.
     alert_service.acknowledge_for_stage(ctx.session, log.id, ctx.now)
     ctx.session.commit()
@@ -476,6 +479,7 @@ def stage_end(ctx: Ctx, bake_id: int, log_id: int):
     bake = _load(ctx, bake_id)
     log = _load_stage(ctx, bake, log_id)
     bake_service.end_stage(ctx.session, bake, log, ctx.now)
+    followalong.lay_out(ctx.session, bake, now=ctx.now)
     alert_service.acknowledge_for_stage(ctx.session, log.id, ctx.now)
     ctx.session.commit()
     return _see_other(f"/bakes/{bake.id}")

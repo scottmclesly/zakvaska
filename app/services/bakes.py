@@ -173,8 +173,8 @@ def start_bake(
                 name=stage.name,
                 planned_min=stage.duration_min,
                 planned_temp_c=stage.temp_c,
-                # No planned times here, so these wait for the step to be
-                # tapped started and count from then.
+                # No planned times here: `followalong.lay_out` gives the
+                # steps their hours once the bake is under way.
                 **followalong.midway_reminders(
                     session, key=None, name=stage.name, method=method,
                     minutes=stage.duration_min, version=version,

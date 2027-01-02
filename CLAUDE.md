@@ -66,6 +66,13 @@ Comparing jars and iterating recipes is the point, so the data must be structure
   (`_generic_specs`) is only for a version with none. The one figure not taken from the
   recipe is the levain rise, which always comes from the timing model and the planner's
   ratio and temperature. Never infer a pan, kneading or a bake time from a blank field.
+- **Every bake under way is on the clock** (1.47.0). A bake begun with "Bake
+  this" has no hours; `followalong.lay_out` gives it them once, as `replan`
+  would, when it is begun, on a tapped step, and in `alerts._reconcile_stages`
+  for one already going. Always from now, so it makes no moment in the past
+  and no alert; never a bake that has a plan, nor one untouched for
+  `STAGE_GRACE_H`. The page draws the day for any
+  bake with a plan or a step really begun (`followalong.on_the_clock`).
 - **Hints are data.** Every tip the app gives a baker is a `Hint` in
   `app/data/hints.py`; `app/services/hints.py` decides which step, stage or page
   it belongs to (a bake's step by `step_key`, a recipe's stage by name). Templates
