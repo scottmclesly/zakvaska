@@ -145,6 +145,19 @@ class TestABakeAlreadyHalfWay:
         assert proof.planned_start == now + timedelta(minutes=30)
         assert oven.planned_start == now + timedelta(minutes=150)
 
+    def test_the_scheduler_keeps_what_the_tick_laid_out(self, session):
+        """The scheduler commits a pass only when it changed something, and
+        a pass that fired no alert used to roll the hours back."""
+        from app.services import scheduler
+
+        bake, _ = _half_way(session)
+
+        result = scheduler.reconcile_now()
+
+        assert result.laid_out == 1
+        assert result.changed
+        assert _logs(session, bake.id)[2].planned_start is not None
+
     def test_nothing_recorded_is_changed(self, session):
         bake, began = _half_way(session)
 

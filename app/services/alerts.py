@@ -43,10 +43,13 @@ class ReconcileResult:
     created: list[Alert] = field(default_factory=list)
     fired: list[Alert] = field(default_factory=list)
     dropped: int = 0
+    #: Bakes under way that were given their hours on this pass. A change
+    #: like any other: the tick commits only when something changed.
+    laid_out: int = 0
 
     @property
     def changed(self) -> bool:
-        return bool(self.created or self.fired or self.dropped)
+        return bool(self.created or self.fired or self.dropped or self.laid_out)
 
 
 def _pending_alerts(session: Session, jar_id: int) -> list[Alert]:
@@ -197,7 +200,8 @@ def _reconcile_stages(
         # A bake under way with no hours on it gets them here, so one begun
         # before it could be, or through an assistant, is laid out by the
         # next tick.
-        followalong.lay_out(session, bake, now=now)
+        if followalong.lay_out(session, bake, now=now):
+            result.laid_out += 1
         for log in bake.stage_logs:
             due = followalong.stage_due_moments(log)
             if tubes.watching(session, log, now):
